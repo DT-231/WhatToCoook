@@ -1,12 +1,16 @@
 import { Button } from './Button';
-import s from './ui.module.css';
 
 type Props = { message: string; retryLabel?: string; onRetry?: () => void };
 
 export function ErrorState({ message, retryLabel, onRetry }: Props) {
   return (
-    <div className={s.state} role="alert">
-      <div className={`${s.stateIcon} ${s.stateError}`} aria-hidden="true">!</div>
+    <div className="flex flex-col items-center gap-4 px-4 py-12 text-center" role="alert">
+      <div
+        className="grid size-16 place-items-center rounded-full border-3 border-ink bg-red font-display text-2xl leading-[normal] font-extrabold shadow-nb"
+        aria-hidden="true"
+      >
+        !
+      </div>
       <p>{message}</p>
       {onRetry && <Button onClick={onRetry}>{retryLabel}</Button>}
     </div>

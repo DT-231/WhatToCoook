@@ -1,9 +1,12 @@
-import s from './ui.module.css';
-
 export function EmptyState({ message }: { message: string }) {
   return (
-    <div className={s.state}>
-      <div className={s.stateIcon} aria-hidden="true">?</div>
+    <div className="flex flex-col items-center gap-4 px-4 py-12 text-center">
+      <div
+        className="grid size-16 place-items-center rounded-full border-3 border-ink bg-yellow font-display text-2xl leading-[normal] font-extrabold shadow-nb"
+        aria-hidden="true"
+      >
+        ?
+      </div>
       <p>{message}</p>
     </div>
   );

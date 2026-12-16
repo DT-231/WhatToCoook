@@ -49,11 +49,35 @@
   --space-7: 48px;
   --space-8: 64px;
 
-  /* Type. Verify the Vietnamese subset is loaded (e.g. Google Fonts &subset=vietnamese). */
-  --font-display: "Space Grotesk", "Be Vietnam Pro", system-ui, sans-serif;
-  --font-body: "Be Vietnam Pro", "Inter", system-ui, sans-serif;
-  --font-mono: "Space Mono", ui-monospace, monospace;
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur: 120ms;
+}
 
+@theme static {
+  --color-*: initial;
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-paper: var(--paper);
+  --color-white: var(--white);
+  --color-disabled-bg: var(--disabled-bg);
+  --color-yellow: var(--yellow);
+  --color-pink: var(--pink);
+  --color-blue: var(--blue);
+  --color-green: var(--green);
+  --color-orange: var(--orange);
+  --color-lavender: var(--lavender);
+  --color-red: var(--red);
+  --color-focus: var(--focus);
+  --color-error-bg: color-mix(in srgb, var(--red) 25%, var(--white));
+
+  /* Verify the Vietnamese subset is loaded via next/font in [locale]/layout.tsx */
+  --font-display: var(--f-display, 'Space Grotesk'), 'Be Vietnam Pro', system-ui, sans-serif;
+  --font-body: var(--f-body, 'Be Vietnam Pro'), 'Inter', system-ui, sans-serif;
+  --font-mono: 'Space Mono', ui-monospace, monospace;
+  --font-sans: var(--font-body);
+
+  --text-*: initial;
   --text-xs: 0.8125rem;
   --text-sm: 0.9375rem;
   --text-base: 1.0625rem;
@@ -61,52 +85,18 @@
   --text-xl: 1.625rem;
   --text-2xl: 2.25rem;
   --text-3xl: clamp(2.5rem, 6vw, 4rem);
+
   --leading-tight: 1.1;
   --leading-body: 1.55;
 
-  /* Motion */
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --dur: 120ms;
-}
+  --radius-*: initial;
+  --radius-nb: var(--radius);
+  --radius-full: var(--radius-pill);
 
-/* Base */
-body {
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font-body);
-  font-size: var(--text-base);
-  line-height: var(--leading-body);
-}
-h1, h2, h3, h4 {
-  font-family: var(--font-display);
-  font-weight: 800;
-  line-height: var(--leading-tight);
-  letter-spacing: -0.01em;
-}
-
-/* Focus (never remove) */
-:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 3px;
-}
-
-/* Reusable pressable surface: apply to buttons, cards that are clickable */
-.nb-press {
-  border: var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
-}
-.nb-press:hover {
-  transform: translate(-2px, -2px);
-  box-shadow: var(--shadow-hover);
-}
-.nb-press:active {
-  transform: translate(4px, 4px);
-  box-shadow: var(--shadow-none);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; }
-  .nb-press:hover, .nb-press:active { transform: none; }
+  --shadow-*: initial;
+  --shadow-nb-sm: var(--shadow-sm);
+  --shadow-nb: var(--shadow);
+  --shadow-nb-lg: var(--shadow-lg);
+  --shadow-nb-hover: var(--shadow-hover);
+  --shadow-nb-none: var(--shadow-none);
 }
