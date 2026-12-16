@@ -1,0 +1,19 @@
+{
+  "nav": { "home": "Trang chủ", "language": "Ngôn ngữ", "policy": "Chính sách" },
+  "app": { "name": "WhatToCook", "tagline": "Có gì trong bếp, nấu món đó." },
+  "home": { "placeholder": "Chọn nguyên liệu để tìm món (sắp có)." },
+  "common": { "retry": "Thử lại" },
+  "msg": {
+    "m01": "Chưa tìm thấy nguyên liệu. Thử tên khác.",
+    "m02": "Chưa có món để hiển thị với lựa chọn này.",
+    "m03": "Chưa tải được dữ liệu. Thử lại.",
+    "m04": "Nội dung không còn khả dụng.",
+    "m05": "Vui lòng đăng nhập để tiếp tục.",
+    "m06": "Vui lòng bổ sung thông tin được đánh dấu.",
+    "m07": "Không thể xem video tại đây. Mở video gốc.",
+    "m08": "Đã nhận yêu cầu của bạn.",
+    "m09": "Dữ liệu đã thay đổi. Hãy xem lại trước khi lưu.",
+    "m10": "Kiểm tra lại định lượng theo khẩu phần trước khi nấu.",
+    "m11": "Xóa bài này? Bài sẽ không còn hiển thị công khai."
+  }
+}
