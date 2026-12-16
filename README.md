@@ -2,7 +2,6 @@
 
 Web tìm món theo nguyên liệu đang có (VI/EN), kèm trang admin cho PO.
 Stack: Next.js + TypeScript (`apps/web`), Spring Boot 3 + JPA + Flyway (`apps/api`), PostgreSQL.
-Kiến trúc: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Yêu cầu
 
@@ -40,12 +39,3 @@ cd apps/web && npm ci && npm run dev    # FE :3000 (cài dependencies từ lockf
   - FE: `cd apps/web && npm ci && npm run lint && npm run typecheck && npm test`
 - **Cổng 5432 bị chiếm** (đã có Postgres khác trên máy): sửa `DB_PORT=5433` và `DATABASE_URL=jdbc:postgresql://localhost:5433/whattocook` trong `.env` (hoặc truyền qua biến môi trường), chạy `docker compose up -d db`, kiểm với `localhost:5433` trong `psql`, rồi chạy BE như trên.
 - **Dừng DB:** `docker compose down` (thêm `-v` để xóa dữ liệu).
-
-## Tài liệu
-
-- Nghiệp vụ: [docs/FEATURE-SPEC.md](docs/FEATURE-SPEC.md), [specs/admin-scope.md](specs/admin-scope.md), [docs/MVP-PLAN.md](docs/MVP-PLAN.md)
-- Build specs và theo dõi task: [specs/build/README.md](specs/build/README.md), [TRACKER](specs/build/TRACKER.md)
-- Quy ước code: [specs/build/CONVENTIONS.md](specs/build/CONVENTIONS.md)
-- Dữ liệu mẫu: [data/README.md](data/README.md)
-
-# WhatToCoook
