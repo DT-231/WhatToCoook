@@ -1,0 +1,57 @@
+server:
+  port: 8080
+  shutdown: graceful
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${SESSION_COOKIE_SECURE:false}
+
+spring:
+  application:
+    name: whattocook-api
+  datasource:
+    # Request: pooled URL. Migration/dump: direct URL (xem Neon pooling).
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:${DB_PORT:5432}/whattocook}
+    username: ${DATABASE_USER:whattocook}
+    password: ${DATABASE_PASSWORD:whattocook}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:5}   # nhỏ vì Neon Free / Render 512MB
+      minimum-idle: 0                        # không giữ Neon thức
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate                     # Flyway sở hữu schema, JPA chỉ kiểm
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+whattocook:
+  # Bootstrap PO (không public sign-up). Đổi qua biến môi trường, không commit mật khẩu thật.
+  admin:
+    username: ${ADMIN_USERNAME:admin}
+    password: ${ADMIN_PASSWORD:change-me}
+  web-origin: ${WEB_ORIGIN:http://localhost:3000}
+  matching:
+    max-selected-ingredients: 100
+    max-results: 50
+
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+    import: optional:file:${whattocook.env-file:.env}[.properties]
