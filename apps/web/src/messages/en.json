@@ -1,0 +1,19 @@
+{
+  "nav": { "home": "Home", "language": "Language", "policy": "Policy" },
+  "app": { "name": "WhatToCook", "tagline": "Cook what's in your kitchen." },
+  "home": { "placeholder": "Pick ingredients to find recipes (coming soon)." },
+  "common": { "retry": "Try again" },
+  "msg": {
+    "m01": "Ingredient not found. Try another name.",
+    "m02": "No recipes to show for this selection.",
+    "m03": "Could not load data. Try again.",
+    "m04": "This content is no longer available.",
+    "m05": "Please sign in to continue.",
+    "m06": "Please complete the highlighted fields.",
+    "m07": "Video unavailable here. Open the original video.",
+    "m08": "Your submission has been received.",
+    "m09": "This information has changed. Review it before saving.",
+    "m10": "Check quantities for the serving size before cooking.",
+    "m11": "Delete this recipe? It will no longer be publicly available."
+  }
+}

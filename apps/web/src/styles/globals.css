@@ -1,0 +1,13 @@
+@import './tokens.css';
+
+/* Font tải qua next/font (có subset tiếng Việt) ghi đè token */
+:root {
+  --font-display: var(--f-display), 'Be Vietnam Pro', system-ui, sans-serif;
+  --font-body: var(--f-body), 'Inter', system-ui, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+main { flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: var(--space-5) var(--space-4); }
+@media (min-width: 768px) { main { padding-inline: var(--space-5); } }
+a { color: inherit; }
