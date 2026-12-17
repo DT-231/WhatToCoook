@@ -48,6 +48,10 @@ whattocook:
   matching:
     max-selected-ingredients: 100
     max-results: 50
+  # OPEN: Q04 — giới hạn mặc định số dòng nguyên liệu và số bước mỗi công thức
+  limits:
+    max-ingredients: 50
+    max-steps: 30
 
 ---
 spring:
