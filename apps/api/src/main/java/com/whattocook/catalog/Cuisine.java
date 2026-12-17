@@ -17,6 +17,12 @@ public class Cuisine {
 
     protected Cuisine() {}
 
+    public Cuisine(String id, String nameVi, String nameEn) {
+        this.id = id;
+        this.nameVi = nameVi;
+        this.nameEn = nameEn;
+    }
+
     public String getId() { return id; }
     public String getNameVi() { return nameVi; }
     public String getNameEn() { return nameEn; }

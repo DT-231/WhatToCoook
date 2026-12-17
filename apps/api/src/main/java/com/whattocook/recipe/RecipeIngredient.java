@@ -35,6 +35,16 @@ public class RecipeIngredient {
 
     protected RecipeIngredient() {}
 
+    public RecipeIngredient(
+            int position, String ingredientId, String amountText, String unitId, String role, boolean optional) {
+        this.position = position;
+        this.ingredientId = ingredientId;
+        this.amountText = amountText;
+        this.unitId = unitId;
+        this.role = role;
+        this.optional = optional;
+    }
+
     /** Dùng cho test logic thuần; dữ liệu thật đến từ DB. */
     static RecipeIngredient of(String ingredientId, boolean main, boolean optional) {
         RecipeIngredient ri = new RecipeIngredient();
