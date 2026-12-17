@@ -38,7 +38,29 @@ jobs:
           rm -f "${archive}"
 
       - name: Scan full Git history for secrets (redacted)
-        run: /tmp/gitleaks git --no-banner --no-color --redact=100 -v --config .gitleaks.toml .
+        run: |
+          set -euo pipefail
+          in_worktree="$(git rev-parse --is-inside-work-tree)"
+          is_shallow="$(git rev-parse --is-shallow-repository)"
+          commit_count="$(git rev-list --all --count)"
+          if [ "${in_worktree}" != "true" ] || [ "${is_shallow}" != "false" ] || [ "${commit_count}" -le 0 ]; then
+            echo "::error title=secret-scan::Valid non-shallow Git worktree with >=1 commit is required." >&2
+            exit 1
+          fi
+          err_log="$(mktemp)"
+          trap 'rm -f "${err_log}"' EXIT
+          set +e
+          /tmp/gitleaks git --no-banner --no-color --redact=100 -v --config .gitleaks.toml . 2>"${err_log}"
+          rc=$?
+          set -e
+          cat "${err_log}" >&2
+          if [ "${rc}" -ne 0 ]; then
+            exit "${rc}"
+          fi
+          if grep -Eq '(^| )(ERR|FTL) ' "${err_log}" || ! grep -Eq '(^| )INF [1-9][0-9]* commits scanned\.' "${err_log}"; then
+            echo "::error title=secret-scan::Gitleaks reported a git/scanner error or 0 scanned commits." >&2
+            exit 1
+          fi
 
   dependency-scan:
     if: github.event_name != 'schedule'
@@ -85,8 +107,7 @@ jobs:
               echo "> **Warning (non-blocking in phase 1):** \`npm audit\` exited with code \`${rc}\`. Review advisories below before promoting \`dependency-scan\` to a blocking check."
               echo ""
               echo "~~~~text"
-              printf '%s\n' "${audit_out}" | head -c 200000
-              echo ""
+              printf '%s\n' "${audit_out:0:200000}"
               echo "~~~~"
             fi
           } >> "${summary_file}"
