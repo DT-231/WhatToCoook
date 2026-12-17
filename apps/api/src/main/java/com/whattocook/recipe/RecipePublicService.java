@@ -14,6 +14,7 @@ import com.whattocook.recipe.RecipeRepository.PublicStepRow;
 import java.util.Comparator;
 import java.util.List;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -39,7 +40,8 @@ public class RecipePublicService {
                 && id.codePointCount(0, id.length()) <= RecipeValidator.MAX_ID_LENGTH;
     }
 
-    @Transactional(readOnly = true)
+    // Giữ cùng một MVCC snapshot xuyên 3 câu SELECT header/ingredients/steps khi PO đồng thời sửa/rút/xóa món.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public RecipeDetailDto getApprovedRecipe(String id) {
         if (!isLookupCandidate(id)) {
             throw RecipePublicController.recipeNotFound();

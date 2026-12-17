@@ -16,6 +16,7 @@ import com.whattocook.importer.ImportReport;
 import com.whattocook.importer.JsonImportService;
 import jakarta.persistence.EntityManagerFactory;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -26,6 +27,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -47,6 +56,9 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @AutoConfigureMockMvc
 @Import(RecipePublicControllerIT.SqlCountConfig.class)
@@ -54,14 +66,28 @@ class RecipePublicControllerIT extends AbstractPostgresIT {
 
     static final class SqlRecorder {
         private final List<String> statements = new CopyOnWriteArrayList<>();
+        private final AtomicReference<Consumer<String>> beforePrepareHook = new AtomicReference<>();
 
         void clear() {
             statements.clear();
         }
 
+        void setBeforePrepareHook(Consumer<String> hook) {
+            beforePrepareHook.set(hook);
+        }
+
+        void clearBeforePrepareHook() {
+            beforePrepareHook.set(null);
+        }
+
         void record(String sql) {
             if (sql != null) {
-                statements.add(sql.trim());
+                String trimmed = sql.trim();
+                statements.add(trimmed);
+                Consumer<String> hook = beforePrepareHook.get();
+                if (hook != null) {
+                    hook.accept(trimmed);
+                }
             }
         }
 
@@ -123,14 +149,19 @@ class RecipePublicControllerIT extends AbstractPostgresIT {
     @Autowired SqlRecorder sqlRecorder;
     @Autowired EntityManagerFactory emf;
     @Autowired JsonImportService jsonImportService;
+    @Autowired PlatformTransactionManager txManager;
 
     @BeforeEach
     void resetBefore() {
+        sqlRecorder.clearBeforePrepareHook();
+        sqlRecorder.clear();
         cleanAllTables();
     }
 
     @AfterEach
     void resetAfter() {
+        sqlRecorder.clearBeforePrepareHook();
+        sqlRecorder.clear();
         cleanAllTables();
     }
 
@@ -305,6 +336,51 @@ class RecipePublicControllerIT extends AbstractPostgresIT {
                 .getResponse()
                 .getContentAsString();
         assertThat(objectMapper.readTree(enBody).get("source").get("accessedOn").isNull()).isTrue();
+
+        // Regex (?!match$) chỉ loại trừ đúng "match" (giữ 405), không chặn slug bắt đầu bằng "match" như "matcha"; ID đúng biên 64 code points trả 200
+        String exact64CodePointId = "a".repeat(60) + "-\uD83E\uDD5A-z";
+        assertThat(exact64CodePointId.codePointCount(0, exact64CodePointId.length()))
+                .isEqualTo(RecipeValidator.MAX_ID_LENGTH);
+        assertThat(exact64CodePointId.length()).isEqualTo(65);
+        jdbc.update(
+                """
+                INSERT INTO recipe (id, title, language, cuisine_id, servings, status, source_title, source_url)
+                VALUES
+                    ('matcha', 'Matcha Latte', 'en', 'korean', 1, 'approved', 'Tea Notes', 'https://example.com/matcha'),
+                    (?, 'Món biên 64 code points', 'vi', 'vietnamese', 1, 'approved', 'Nguồn biên', 'https://example.com/64')
+                """,
+                exact64CodePointId);
+        jdbc.update(
+                """
+                INSERT INTO recipe_ingredient (recipe_id, position, ingredient_id, amount_text, unit_id, role, optional)
+                VALUES
+                    ('matcha', 1, 'sugar', '1', 'tbsp', 'secondary', FALSE),
+                    (?, 1, 'egg', '1', 'piece', 'main', FALSE)
+                """,
+                exact64CodePointId);
+        jdbc.update(
+                """
+                INSERT INTO recipe_step (recipe_id, position, content)
+                VALUES
+                    ('matcha', 1, 'Whisk matcha with hot water.'),
+                    (?, 1, 'Luộc chín.')
+                """,
+                exact64CodePointId);
+
+        mvc.perform(get("/api/public/recipes/match")).andExpect(status().isMethodNotAllowed());
+        mvc.perform(get("/api/public/recipes/matcha"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.id").value("matcha"))
+                .andExpect(jsonPath("$.title").value("Matcha Latte"))
+                .andExpect(jsonPath("$.ingredients.length()").value(1))
+                .andExpect(jsonPath("$.steps.length()").value(1));
+        mvc.perform(get("/api/public/recipes/{id}", exact64CodePointId))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.id").value(exact64CodePointId))
+                .andExpect(jsonPath("$.ingredients.length()").value(1))
+                .andExpect(jsonPath("$.steps.length()").value(1));
     }
 
     @Test
@@ -646,6 +722,189 @@ class RecipePublicControllerIT extends AbstractPostgresIT {
             assertThat(code).isIn(401, 403);
             assertThat(sqlRecorder.statements()).isEmpty();
             assertThat(stats.getPrepareStatementCount()).isZero();
+        }
+    }
+
+    @Test
+    void concurrentEditOrWithdrawalCommittedAfterHeaderSelectCannotReturnTornDetailAndNextRequestAfterWithdrawIs404()
+            throws Exception {
+        seedBaseCatalog();
+        String recipeId = "snapshot-consistent-recipe";
+        jdbc.update(
+                """
+                INSERT INTO recipe (
+                    id, title, language, cuisine_id, servings, status,
+                    source_title, source_url, source_accessed_on, version, updated_at
+                ) VALUES (
+                    ?, 'Canh cà chua trứng v1', 'vi', 'vietnamese', 2, 'approved',
+                    'Nguồn v1', 'https://example.com/v1', DATE '2026-12-15', 1, TIMESTAMPTZ '2026-12-17T08:00:00Z'
+                )
+                """,
+                recipeId);
+        jdbc.update(
+                """
+                INSERT INTO recipe_ingredient (recipe_id, position, ingredient_id, amount_text, unit_id, role, optional)
+                VALUES
+                    (?, 1, 'egg', '2', 'piece', 'main', FALSE),
+                    (?, 2, 'tomato', '3', 'piece', 'main', FALSE)
+                """,
+                recipeId,
+                recipeId);
+        jdbc.update(
+                """
+                INSERT INTO recipe_step (recipe_id, position, content)
+                VALUES
+                    (?, 1, 'Bước v1-1: Đánh trứng.'),
+                    (?, 2, 'Bước v1-2: Nấu canh cà chua.')
+                """,
+                recipeId,
+                recipeId);
+
+        // 1. PO commit sửa công thức ở transaction riêng ngay sau header SELECT và trước child SELECTs -> request đang chạy vẫn trả trọn vẹn bản v1
+        MvcResult duringEdit = performDetailGetWithConcurrentCommitAfterHeaderSelect(recipeId, () -> {
+            jdbc.update(
+                    """
+                    UPDATE recipe
+                       SET title = 'Canh hành lá v2',
+                           cuisine_id = 'korean',
+                           servings = 5,
+                           source_title = 'Nguồn v2',
+                           source_url = 'https://example.com/v2',
+                           source_accessed_on = DATE '2026-12-17',
+                           version = 2,
+                           updated_at = TIMESTAMPTZ '2026-12-17T11:30:00Z'
+                     WHERE id = ?
+                    """,
+                    recipeId);
+            jdbc.update("DELETE FROM recipe_ingredient WHERE recipe_id = ?", recipeId);
+            jdbc.update(
+                    """
+                    INSERT INTO recipe_ingredient (recipe_id, position, ingredient_id, amount_text, unit_id, role, optional)
+                    VALUES (?, 1, 'scallion', '9', 'tbsp', 'secondary', TRUE)
+                    """,
+                    recipeId);
+            jdbc.update("DELETE FROM recipe_step WHERE recipe_id = ?", recipeId);
+            jdbc.update(
+                    "INSERT INTO recipe_step (recipe_id, position, content) VALUES (?, 1, 'Bước v2-1: Rắc hành.')",
+                    recipeId);
+        });
+
+        assertThat(duringEdit.getResponse().getStatus()).isEqualTo(200);
+        assertThat(duringEdit.getResponse().getHeaderValues(HttpHeaders.CACHE_CONTROL)).containsExactly("no-store");
+        JsonNode v1Json = objectMapper.readTree(duringEdit.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(v1Json.get("title").asText()).isEqualTo("Canh cà chua trứng v1");
+        assertThat(v1Json.get("servings").asInt()).isEqualTo(2);
+        assertThat(v1Json.get("cuisine").get("id").asText()).isEqualTo("vietnamese");
+        assertThat(v1Json.get("source").get("title").asText()).isEqualTo("Nguồn v1");
+        assertThat(Instant.parse(v1Json.get("updatedAt").asText())).isEqualTo(Instant.parse("2026-12-17T08:00:00Z"));
+        assertThat(v1Json.get("ingredients")).hasSize(2);
+        assertThat(v1Json.get("ingredients").get(0).get("ingredient").get("id").asText()).isEqualTo("egg");
+        assertThat(v1Json.get("ingredients").get(1).get("ingredient").get("id").asText()).isEqualTo("tomato");
+        assertThat(v1Json.get("steps")).hasSize(2);
+        assertThat(v1Json.get("steps").get(0).get("content").asText()).isEqualTo("Bước v1-1: Đánh trứng.");
+        assertThat(v1Json.get("steps").get(1).get("content").asText()).isEqualTo("Bước v1-2: Nấu canh cà chua.");
+
+        // Request kế tiếp đọc trọn vẹn bản v2 đã commit
+        mvc.perform(get("/api/public/recipes/{id}", recipeId))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.title").value("Canh hành lá v2"))
+                .andExpect(jsonPath("$.servings").value(5))
+                .andExpect(jsonPath("$.cuisine.id").value("korean"))
+                .andExpect(jsonPath("$.ingredients.length()").value(1))
+                .andExpect(jsonPath("$.ingredients[0].ingredient.id").value("scallion"))
+                .andExpect(jsonPath("$.steps.length()").value(1))
+                .andExpect(jsonPath("$.steps[0].content").value("Bước v2-1: Rắc hành."));
+
+        // 2. PO commit rút món (approved -> withdrawn) ngay sau header SELECT và trước child SELECTs -> không trả 200 rỗng ingredients/steps
+        MvcResult duringWithdraw = performDetailGetWithConcurrentCommitAfterHeaderSelect(
+                recipeId,
+                () -> jdbc.update(
+                        """
+                        UPDATE recipe
+                           SET status = 'withdrawn',
+                               review_notes = 'Ghi chú nội bộ PO vừa rút món khi đang có người đọc',
+                               version = 3,
+                               updated_at = TIMESTAMPTZ '2026-12-17T12:00:00Z'
+                         WHERE id = ?
+                        """,
+                        recipeId));
+
+        assertThat(duringWithdraw.getResponse().getStatus()).isEqualTo(200);
+        assertThat(duringWithdraw.getResponse().getHeaderValues(HttpHeaders.CACHE_CONTROL)).containsExactly("no-store");
+        String duringWithdrawBody = duringWithdraw.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(duringWithdrawBody).doesNotContain("Ghi chú nội bộ PO vừa rút món khi đang có người đọc");
+        JsonNode v2Snapshot = objectMapper.readTree(duringWithdrawBody);
+        assertThat(collectAllKeys(v2Snapshot)).doesNotContain("reviewNotes", "review_notes", "status", "version");
+        assertThat(v2Snapshot.get("title").asText()).isEqualTo("Canh hành lá v2");
+        assertThat(v2Snapshot.get("servings").asInt()).isEqualTo(5);
+        assertThat(v2Snapshot.get("ingredients")).hasSize(1);
+        assertThat(v2Snapshot.get("ingredients").get(0).get("ingredient").get("id").asText()).isEqualTo("scallion");
+        assertThat(v2Snapshot.get("steps")).hasSize(1);
+        assertThat(v2Snapshot.get("steps").get(0).get("content").asText()).isEqualTo("Bước v2-1: Rắc hành.");
+
+        // Request tiếp theo sau khi rút trả đúng 404 NOT_FOUND đồng nhất và biến mất khỏi /recipes/ids
+        String unknown404 = assert404NotFoundAndReadBody("unknown-after-concurrent-withdrawal");
+        String withdrawn404 = assert404NotFoundAndReadBody(recipeId);
+        assertThat(withdrawn404)
+                .isEqualTo(unknown404)
+                .doesNotContain(recipeId, "Ghi chú nội bộ PO vừa rút món khi đang có người đọc");
+        mvc.perform(get("/api/public/recipes/ids"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$").isEmpty());
+    }
+
+    private MvcResult performDetailGetWithConcurrentCommitAfterHeaderSelect(
+            String recipeId, Runnable concurrentMutation) throws Exception {
+        Thread requestThread = Thread.currentThread();
+        AtomicBoolean hooked = new AtomicBoolean(false);
+        CountDownLatch headerSelected = new CountDownLatch(1);
+        CountDownLatch mutationCommitted = new CountDownLatch(1);
+
+        sqlRecorder.setBeforePrepareHook(sql -> {
+            if (Thread.currentThread() == requestThread
+                    && sql.toLowerCase(Locale.ROOT).contains("recipe_ingredient")
+                    && hooked.compareAndSet(false, true)) {
+                headerSelected.countDown();
+                try {
+                    assertThat(mutationCommitted.await(10, TimeUnit.SECONDS))
+                            .as("Concurrent PO transaction must commit before child queries execute")
+                            .isTrue();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(ex);
+                }
+            }
+        });
+
+        ExecutorService writer = Executors.newSingleThreadExecutor();
+        Future<?> writerFuture = writer.submit(() -> {
+            try {
+                assertThat(headerSelected.await(10, TimeUnit.SECONDS))
+                        .as("Detail request must complete header SELECT and reach child SELECT hook")
+                        .isTrue();
+                TransactionTemplate separateTx = new TransactionTemplate(txManager);
+                separateTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                separateTx.executeWithoutResult(tx -> concurrentMutation.run());
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(ex);
+            } finally {
+                mutationCommitted.countDown();
+            }
+        });
+
+        try {
+            MvcResult result = mvc.perform(get("/api/public/recipes/{id}", recipeId)).andReturn();
+            assertThat(hooked.get()).as("Hook between header SELECT and child SELECTs must fire").isTrue();
+            writerFuture.get(10, TimeUnit.SECONDS);
+            return result;
+        } finally {
+            sqlRecorder.clearBeforePrepareHook();
+            headerSelected.countDown();
+            mutationCommitted.countDown();
+            writer.shutdownNow();
         }
     }
 
