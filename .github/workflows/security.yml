@@ -1,0 +1,139 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 3 * * 1'
+
+permissions: {}
+
+jobs:
+  secret-scan:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Gitleaks CLI
+        env:
+          GITLEAKS_VERSION: '8.30.1'
+          GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+        run: |
+          set -euo pipefail
+          archive="/tmp/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL --retry 3 -o "${archive}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check -
+          tar -xzf "${archive}" -C /tmp gitleaks
+          chmod +x /tmp/gitleaks
+          rm -f "${archive}"
+
+      - name: Scan full Git history for secrets (redacted)
+        run: /tmp/gitleaks git --no-banner --no-color --redact=100 -v --config .gitleaks.toml .
+
+  dependency-scan:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Dependency Review (PR warning mode)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          fail-on-severity: high
+          warn-only: true
+
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Audit web production dependencies (warning mode)
+        working-directory: apps/web
+        env:
+          NO_COLOR: '1'
+          npm_config_color: 'false'
+        run: |
+          set +e
+          audit_out="$(npm audit --omit=dev --audit-level=high 2>&1)"
+          rc=$?
+          set -e
+          printf '%s\n' "${audit_out}"
+          summary_file="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          {
+            echo "### Web Production Dependency Audit (\`npm audit --omit=dev --audit-level=high\`)"
+            echo ""
+            if [ "${rc}" -eq 0 ]; then
+              echo "No high or critical vulnerabilities reported in \`apps/web\` production dependencies."
+            else
+              echo "> **Warning (non-blocking in phase 1):** \`npm audit\` exited with code \`${rc}\`. Review advisories below before promoting \`dependency-scan\` to a blocking check."
+              echo ""
+              echo "~~~~text"
+              printf '%s\n' "${audit_out}" | head -c 200000
+              echo ""
+              echo "~~~~"
+            fi
+          } >> "${summary_file}"
+          if [ "${rc}" -ne 0 ]; then
+            echo "::warning title=npm audit (apps/web)::High/critical production dependency advisories or audit error detected (exit ${rc}; non-blocking in phase 1 — see Job Summary)."
+          fi
+
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: java-kotlin
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v6.0.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: apps/api/pom.xml
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4.36.2
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Compile backend (apps/api)
+        if: matrix.language == 'java-kotlin'
+        working-directory: apps/api
+        run: ./mvnw -B -DskipTests compile
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4.36.2
+        with:
+          category: /language:${{ matrix.language }}

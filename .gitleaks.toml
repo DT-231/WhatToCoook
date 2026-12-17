@@ -1,0 +1,15 @@
+title = "WhatToCook Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Allow only the exact local sample values in root .env.example"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^\.env\.example$''',
+]
+regexes = [
+  '''^(?:change-me|whattocook)$''',
+]
