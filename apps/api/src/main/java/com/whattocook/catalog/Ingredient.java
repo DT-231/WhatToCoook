@@ -8,6 +8,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -29,6 +30,17 @@ public class Ingredient {
     private Set<String> aliases = new LinkedHashSet<>();
 
     protected Ingredient() {}
+
+    public Ingredient(
+            String id, String nameVi, String nameEn, boolean defaultAvailable, Collection<String> aliases) {
+        this.id = id;
+        this.nameVi = nameVi;
+        this.nameEn = nameEn;
+        this.defaultAvailable = defaultAvailable;
+        if (aliases != null) {
+            this.aliases.addAll(aliases);
+        }
+    }
 
     public String getId() { return id; }
     public String getNameVi() { return nameVi; }

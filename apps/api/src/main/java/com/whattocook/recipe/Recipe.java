@@ -1,5 +1,6 @@
 package com.whattocook.recipe;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -12,6 +13,7 @@ import jakarta.persistence.OrderBy;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.hibernate.annotations.BatchSize;
@@ -43,12 +45,18 @@ public class Recipe {
     @Column(name = "source_url")
     private String sourceUrl;
 
+    @Column(name = "source_accessed_on")
+    private LocalDate sourceAccessedOn;
+
+    @Column(name = "review_notes")
+    private String reviewNotes;
+
     // Optimistic locking cho sửa/duyệt
     @Version
     private long version;
 
-    @OneToMany(fetch = FetchType.LAZY)
-    @JoinColumn(name = "recipe_id")
+    @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @JoinColumn(name = "recipe_id", nullable = false)
     @OrderBy("position ASC")
     @BatchSize(size = 50)
     private List<RecipeIngredient> ingredients = new ArrayList<>();
@@ -62,6 +70,37 @@ public class Recipe {
 
     protected Recipe() {}
 
+    public Recipe(
+            String id,
+            String title,
+            String language,
+            String cuisineId,
+            int servings,
+            RecipeStatus status,
+            String sourceTitle,
+            String sourceUrl,
+            LocalDate sourceAccessedOn,
+            String reviewNotes,
+            List<RecipeIngredient> ingredients,
+            List<String> steps) {
+        this.id = id;
+        this.title = title;
+        this.language = language;
+        this.cuisineId = cuisineId;
+        this.servings = servings;
+        this.status = status;
+        this.sourceTitle = sourceTitle;
+        this.sourceUrl = sourceUrl;
+        this.sourceAccessedOn = sourceAccessedOn;
+        this.reviewNotes = reviewNotes;
+        if (ingredients != null) {
+            this.ingredients.addAll(ingredients);
+        }
+        if (steps != null) {
+            this.steps.addAll(steps);
+        }
+    }
+
     public String getId() { return id; }
     public String getTitle() { return title; }
     public String getLanguage() { return language; }
@@ -70,6 +109,8 @@ public class Recipe {
     public RecipeStatus getStatus() { return status; }
     public String getSourceTitle() { return sourceTitle; }
     public String getSourceUrl() { return sourceUrl; }
+    public LocalDate getSourceAccessedOn() { return sourceAccessedOn; }
+    public String getReviewNotes() { return reviewNotes; }
     public long getVersion() { return version; }
     public List<RecipeIngredient> getIngredients() { return ingredients; }
     public List<String> getSteps() { return steps; }

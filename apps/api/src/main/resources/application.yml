@@ -59,3 +59,11 @@ spring:
     activate:
       on-profile: local
     import: optional:file:${whattocook.env-file:.env}[.properties]
+
+---
+spring:
+  config:
+    activate:
+      on-profile: import
+  main:
+    web-application-type: none
