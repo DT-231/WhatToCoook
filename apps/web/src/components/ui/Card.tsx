@@ -1,6 +1,10 @@
 import type { HTMLAttributes } from 'react';
-import s from './ui.module.css';
 
 export function Card({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={[s.card, className].filter(Boolean).join(' ')} {...rest} />;
+  return (
+    <div
+      className={['rounded-nb border-3 border-ink bg-white p-4 shadow-nb md:p-6', className].filter(Boolean).join(' ')}
+      {...rest}
+    />
+  );
 }

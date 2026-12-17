@@ -29,7 +29,7 @@ export default async function LocaleLayout({
     <html lang={locale} className={`${display.variable} ${body.variable}`}>
       <body>
         <Header locale={locale} m={m} />
-        <main>{children}</main>
+        <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-6 md:px-6">{children}</main>
         <Footer locale={locale} m={m} />
       </body>
     </html>

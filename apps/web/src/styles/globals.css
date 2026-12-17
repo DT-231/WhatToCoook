@@ -1,13 +1,40 @@
+@import 'tailwindcss';
 @import './tokens.css';
 
-/* Font tải qua next/font (có subset tiếng Việt) ghi đè token */
-:root {
-  --font-display: var(--f-display), 'Be Vietnam Pro', system-ui, sans-serif;
-  --font-body: var(--f-body), 'Inter', system-ui, sans-serif;
+@layer base {
+  body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: var(--text-base);
+    line-height: var(--leading-body);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    font-weight: 800;
+    line-height: var(--leading-tight);
+    letter-spacing: -0.01em;
+  }
+
+  h1 { font-size: 2em; margin-block: 0.67em; }
+  h2 { font-size: 1.5em; margin-block: 0.83em; }
+  h3 { font-size: 1.17em; margin-block: 1em; }
+  h4 { font-size: 1em; margin-block: 1.33em; }
+  p { margin-block: 1em; }
+
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
 }
 
-*, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
-main { flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: var(--space-5) var(--space-4); }
-@media (min-width: 768px) { main { padding-inline: var(--space-5); } }
-a { color: inherit; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
