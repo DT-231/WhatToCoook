@@ -13,6 +13,7 @@ import jakarta.persistence.OrderBy;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,6 +55,9 @@ public class Recipe {
     // Optimistic locking cho sửa/duyệt
     @Version
     private long version;
+
+    @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
+    private Instant updatedAt;
 
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @JoinColumn(name = "recipe_id", nullable = false)
@@ -112,6 +116,7 @@ public class Recipe {
     public LocalDate getSourceAccessedOn() { return sourceAccessedOn; }
     public String getReviewNotes() { return reviewNotes; }
     public long getVersion() { return version; }
+    public Instant getUpdatedAt() { return updatedAt; }
     public List<RecipeIngredient> getIngredients() { return ingredients; }
     public List<String> getSteps() { return steps; }
 }
