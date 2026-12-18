@@ -31,7 +31,7 @@ export const DEFAULT_INGREDIENT_SEARCH_LIMIT = 10;
 const PREFERRED_SPICE_ORDER = ['salt', 'sugar', 'fish-sauce', 'cooking-oil'] as const;
 const viCollator = new Intl.Collator('vi', { usage: 'sort' });
 
-// OPEN: Q19 — khớp NameNormalizer backend: NFC + gộp khoảng trắng ECMAScript + lowercase, giữ nguyên dấu tiếng Việt
+// Q19 đã chốt (PO 18/12/2026): khớp NameNormalizer backend — NFC + trim/gộp khoảng trắng ECMAScript thành 1 dấu cách + lowercase, giữ dấu tiếng Việt và khoảng cách giữa từ
 export const normalizeIngredientText = (value: string): string =>
   value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
 

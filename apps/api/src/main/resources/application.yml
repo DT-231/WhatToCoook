@@ -49,6 +49,7 @@ whattocook:
   matching:
     max-selected-ingredients: 100
     max-results: 50
+    max-query-length: 200
     # OPEN: Q04 — mặc định nguyên liệu optional không tính là thiếu
     optional-counts-as-missing: false
   catalog:

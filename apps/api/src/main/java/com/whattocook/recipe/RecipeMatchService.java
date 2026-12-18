@@ -13,6 +13,8 @@ import com.whattocook.recipe.MatchingController.MatchResponse;
 import com.whattocook.recipe.MatchingController.MatchedRecipeDto;
 import com.whattocook.recipe.MatchingService.Candidate;
 import com.whattocook.recipe.MatchingService.Match;
+import com.whattocook.recipe.MatchingService.TitleCandidate;
+import com.whattocook.recipe.RecipeRepository.PublicRecipeSummaryRow;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -44,15 +46,66 @@ public class RecipeMatchService {
         this.optionalCountsAsMissing = optionalCountsAsMissing;
     }
 
+    // shortcut: batch-loads approved recipe summaries (or by cuisine) to rank by normalized title in memory, move pre-filtering to indexed SQL column when approved recipes > 1000
+    @Transactional(readOnly = true)
+    public MatchResponse searchByName(String query, String cuisineId, int limit) {
+        if (cuisineId != null) {
+            requireCuisine(cuisineId);
+        }
+
+        List<PublicRecipeSummaryRow> rows = (cuisineId == null)
+                ? recipes.findPublicSummariesByStatus(RecipeStatus.APPROVED)
+                : recipes.findPublicSummariesByStatusAndCuisineId(RecipeStatus.APPROVED, cuisineId);
+
+        List<TitleCandidate> candidates = new ArrayList<>(rows.size());
+        Map<String, PublicRecipeSummaryRow> rowsById = new HashMap<>(rows.size());
+        for (PublicRecipeSummaryRow row : rows) {
+            candidates.add(new TitleCandidate(row.getId(), row.getTitle()));
+            rowsById.put(row.getId(), row);
+        }
+
+        List<String> rankedIds = MatchingService.rankByName(candidates, query, limit);
+        List<MatchedRecipeDto> results = new ArrayList<>(rankedIds.size());
+        for (String id : rankedIds) {
+            PublicRecipeSummaryRow row = Objects.requireNonNull(rowsById.get(id));
+            RefDto cuisineDto = new RefDto(
+                    row.getCuisineId(), new Name(row.getCuisineNameVi(), row.getCuisineNameEn()));
+            results.add(new MatchedRecipeDto(
+                    row.getId(),
+                    row.getTitle(),
+                    row.getLanguage(),
+                    cuisineDto,
+                    null,
+                    null,
+                    List.of(),
+                    List.of(),
+                    null));
+        }
+
+        return new MatchResponse(List.copyOf(results), List.of(), false);
+    }
+
     // shortcut: batch-loads approved recipes (or by cuisine) to rank in memory, move pre-filtering to SQL when approved recipes > 1000
     @Transactional(readOnly = true)
     public MatchResponse match(List<String> available, String cuisineId, int limit) {
-        Cuisine filteredCuisine = null;
-        if (cuisineId != null) {
-            filteredCuisine = cuisines.findById(cuisineId)
-                    .orElseThrow(() -> MatchingController.validationFailed(List.of(
-                            new FieldError("cuisineId", UNKNOWN_CUISINE, "Nhóm ẩm thực không tồn tại"))));
-        }
+        return matchWithKitchen(null, available, cuisineId, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public MatchResponse matchByNameAndKitchen(
+            String query, List<String> available, String cuisineId, int limit) {
+        return matchWithKitchen(Objects.requireNonNull(query, "query"), available, cuisineId, limit);
+    }
+
+    private Cuisine requireCuisine(String cuisineId) {
+        return cuisines.findById(cuisineId)
+                .orElseThrow(() -> MatchingController.validationFailed(List.of(
+                        new FieldError("cuisineId", UNKNOWN_CUISINE, "Nhóm ẩm thực không tồn tại"))));
+    }
+
+    private MatchResponse matchWithKitchen(
+            String queryOrNull, List<String> available, String cuisineId, int limit) {
+        Cuisine filteredCuisine = (cuisineId == null) ? null : requireCuisine(cuisineId);
 
         List<Recipe> approved = (cuisineId == null)
                 ? recipes.findAllByStatusWithIngredients(RecipeStatus.APPROVED)
@@ -66,7 +119,10 @@ public class RecipeMatchService {
             recipesById.put(r.getId(), r);
         }
 
-        List<Match> matches = MatchingService.rank(candidates, distinctAvailable, limit, optionalCountsAsMissing);
+        List<Match> matches = (queryOrNull == null)
+                ? MatchingService.rank(candidates, distinctAvailable, limit, optionalCountsAsMissing)
+                : MatchingService.rankByNameAndKitchen(
+                        candidates, queryOrNull, distinctAvailable, limit, optionalCountsAsMissing);
 
         Map<String, RefDto> cuisinesById;
         if (filteredCuisine != null) {

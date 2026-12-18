@@ -76,7 +76,7 @@ class IngredientSearchTest {
                 new Ingredient("tomato", "Cà chua", "Tomato", false, List.of()),
                 new Ingredient("sugar", "Đường", "Sugar", true, List.of()));
 
-        // OPEN: Q19 — không bỏ dấu tiếng Việt
+        // Q19 đã chốt (PO 18/12/2026): giữ nguyên dấu tiếng Việt; tìm không dấu ngoài phạm vi đợt này
         assertThat(CatalogService.rankSearch(items, "ca", 10)).isEmpty();
         assertThat(CatalogService.rankSearch(items, "duong", 10)).isEmpty();
 

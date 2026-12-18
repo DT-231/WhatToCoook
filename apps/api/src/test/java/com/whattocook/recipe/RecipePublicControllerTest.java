@@ -372,7 +372,7 @@ class RecipePublicControllerTest {
                 assertThat(syntaxErrors).as("HQL syntax for " + method.getName()).isEmpty();
             }
         }
-        assertThat(checkedQueries).isEqualTo(6);
+        assertThat(checkedQueries).isEqualTo(8);
     }
 
     private static ApprovedIdRow idRow(String id) {

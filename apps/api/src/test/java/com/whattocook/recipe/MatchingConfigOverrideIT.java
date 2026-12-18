@@ -31,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
         properties = {
             "whattocook.matching.max-selected-ingredients=3",
             "whattocook.matching.max-results=2",
+            "whattocook.matching.max-query-length=4",
             "whattocook.matching.optional-counts-as-missing=true",
             "spring.jpa.properties.jakarta.persistence.query.timeout=1000"
         })
@@ -123,6 +124,20 @@ class MatchingConfigOverrideIT extends AbstractPostgresIT {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].field").value("limit"))
                 .andExpect(jsonPath("$.errors[0].code").value("LIMIT_EXCEEDED"));
+
+        // max-query-length=4 code points: 4 code points -> 200 OK; 5 code points -> 400 VALIDATION_FAILED (q: TOO_LONG)
+        mvc.perform(post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"ngò!\"}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"12345\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value("q"))
+                .andExpect(jsonPath("$.errors[0].code").value("TOO_LONG"));
     }
 
     @Test

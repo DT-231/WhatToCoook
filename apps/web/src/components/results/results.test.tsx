@@ -20,6 +20,7 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ locale: mockLocaleParam }),
 }));
 
+import Home from '@/app/[locale]/page';
 import ResultsLoading from '@/app/[locale]/results/loading';
 import ResultsPage, { generateMetadata } from '@/app/[locale]/results/page';
 import { EditKitchenLink, ResultsErrorCard } from './ResultsInteractive';
@@ -338,7 +339,7 @@ describe('Results SSR empty states, error states, limit-exceeded validation, and
     expect(filteredHtml).toContain('data-empty-kind="filtered"');
     expect(filteredHtml).toContain('Nhóm ẩm thực &quot;Hàn&quot;');
     expect(filteredHtml).toContain('data-clear-filter-href="/vi/results?i=egg,tomato&amp;off=fish-sauce"');
-    expect(filteredHtml).toContain('href="/vi?i=egg,tomato&amp;off=fish-sauce"');
+    expect(filteredHtml).toContain('href="/vi?i=egg,tomato&amp;off=fish-sauce&amp;cuisine=korean"');
 
     // 2. Unfiltered ("Tất cả") with zero approved recipes in DB
     const unfilteredHtml = renderToStaticMarkup(
@@ -470,11 +471,11 @@ describe('Results SSR empty states, error states, limit-exceeded validation, and
     expect(outageHtml).not.toContain('href="/vi?i="');
 
     // Extract actual props passed by ResultsPage to BOTH Summary EditKitchenLink and ResultsErrorCard
-    const summaryCard = outageTree.props.children[2] as ReactElement<{ children: ReactElement[] }>;
+    const summaryCard = outageTree.props.children[3] as ReactElement<{ children: ReactElement[] }>;
     const summaryEditEl = summaryCard.props.children[1] as ReactElement<
       Parameters<typeof EditKitchenLink>[0]
     >;
-    const errorCardEl = outageTree.props.children[3] as ReactElement<
+    const errorCardEl = outageTree.props.children[4] as ReactElement<
       Parameters<typeof ResultsErrorCard>[0]
     >;
     expect(summaryEditEl.type).toBe(EditKitchenLink);
@@ -516,5 +517,305 @@ describe('Results SSR empty states, error states, limit-exceeded validation, and
     expect(explicitEmptyLink.props.href).toBe('/vi?i=');
     explicitEmptyLink.props.onClick();
     expect(storage.getItem(KITCHEN_STORAGE_KEY)).toBe('{"selected":[],"off":[]}');
+  });
+});
+
+describe('T12 Name-only and Combined Name+Kitchen SSR contract, clear-to-kitchen, errors, and locale invariance', () => {
+  it('Name-only (?q=...) posts without available, hides missing conclusions (US-29 AC03), preserves backend order, and keeps kitchen+cuisine in clear/filter links', async () => {
+    const nameOnlyResults: MatchedRecipe[] = [
+      {
+        id: 'pho-exact',
+        title: 'Phở',
+        language: 'vi',
+        cuisine: { id: 'vietnamese', name: { vi: 'Việt', en: 'Vietnamese' } },
+        group: null,
+        groupLabel: null,
+        missingMain: [],
+        missingSecondary: [],
+        missingTotal: null,
+      },
+      {
+        id: 'pho-bo',
+        title: 'Phở bò tái lăn',
+        language: 'vi',
+        cuisine: null,
+        group: null,
+        groupLabel: null,
+        missingMain: [],
+        missingSecondary: [],
+        missingTotal: null,
+      },
+    ];
+    const calls = stubCatalogAndMatch(
+      () =>
+        new Response(
+          JSON.stringify({ results: nameOnlyResults, ignoredIds: [], quantityNotice: false }),
+          { status: 200 },
+        ),
+    );
+
+    const htmlVi = renderToStaticMarkup(
+      await ResultsPage({
+        params: Promise.resolve({ locale: 'vi' }),
+        searchParams: Promise.resolve({
+          q: '  phở  ',
+          i: 'egg,tomato',
+          off: 'fish-sauce',
+          cuisine: 'vietnamese',
+        }),
+      }),
+    );
+
+    // Backend receives ONLY q + cuisineId, never unconfirmed available
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).toEqual({
+      q: '  phở  ',
+      cuisineId: 'vietnamese',
+    });
+
+    const vi = getMessages('vi');
+    expect(htmlVi).toContain('data-name-only-results="true"');
+    expect(htmlVi).toContain('data-name-only-note="true"');
+    expect(htmlVi).toContain(vi.nameSearch.nameOnlyNoMissingNote);
+    expect(htmlVi.indexOf('Phở</h3>')).toBeLessThan(htmlVi.indexOf('Phở bò tái lăn</h3>'));
+
+    // US-29 AC03: no missing badge, no ready badge, no MSG-10 quantity banner, no group headers, no missing= on detail link
+    expect(htmlVi).not.toContain('data-quantity-notice="true"');
+    expect(htmlVi).not.toContain('data-result-group=');
+    expect(htmlVi).not.toContain(vi.results.readyBadge);
+    expect(htmlVi).not.toContain(vi.results.missingListLabel);
+    expect(htmlVi).toContain('data-missing-shown="false"');
+    expect(htmlVi).toContain(
+      'href="/vi/recipes/pho-exact?i=egg,tomato&amp;off=fish-sauce&amp;q=%20%20ph%E1%BB%9F%20%20&amp;cuisine=vietnamese"',
+    );
+    // Clear keyword href returns straight to kitchen mode preserving i, off, and cuisine
+    expect(htmlVi).toContain(
+      'data-clear-href="/vi/results?i=egg,tomato&amp;off=fish-sauce&amp;cuisine=vietnamese"',
+    );
+
+    // EN locale translates UI chrome but keeps Vietnamese recipe titles verbatim (BR-09 / US-29 AC06)
+    const htmlEn = renderToStaticMarkup(
+      await ResultsPage({
+        params: Promise.resolve({ locale: 'en' }),
+        searchParams: Promise.resolve({
+          q: 'phở',
+          i: 'egg,tomato',
+          off: 'fish-sauce',
+          cuisine: 'vietnamese',
+        }),
+      }),
+    );
+    const en = getMessages('en');
+    expect(htmlEn).toContain(en.nameSearch.tabByName);
+    expect(htmlEn).toContain(en.nameSearch.nameOnlyNoMissingNote);
+    expect(htmlEn).toContain('Phở bò tái lăn');
+    expect(htmlEn).toContain('Unclassified');
+  });
+
+  it('Combined Name + Kitchen (?q=...&k=1) posts q + available, renders T07 missing groups + MSG-10, and handles empty/error/empty-query states cleanly', async () => {
+    const calls = stubCatalogAndMatch(
+      () =>
+        new Response(
+          JSON.stringify({
+            results: [RECIPE_A, RECIPE_C],
+            ignoredIds: [],
+            quantityNotice: true,
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const combinedHtml = renderToStaticMarkup(
+      await ResultsPage({
+        params: Promise.resolve({ locale: 'vi' }),
+        searchParams: Promise.resolve({
+          q: 'trứng',
+          k: '1',
+          i: 'egg,tomato',
+          off: 'fish-sauce',
+        }),
+      }),
+    );
+    expect(calls[1]?.body).toEqual({
+      q: 'trứng',
+      available: ['egg', 'tomato', 'salt', 'sugar', 'cooking-oil'],
+    });
+    const vi = getMessages('vi');
+    expect(combinedHtml).toContain('data-quantity-notice="true"');
+    expect(combinedHtml).toContain(vi.results.group1Title);
+    expect(combinedHtml).toContain(vi.results.group2Title);
+    expect(combinedHtml).toContain(
+      'href="/vi/recipes/recipe-a?i=egg,tomato&amp;off=fish-sauce&amp;q=tr%E1%BB%A9ng&amp;k=1&amp;missing=scallion"',
+    );
+
+    // Empty-query Name mode (?mode=name) makes 0 match POST calls and leaks no sample/draft suggestions
+    const emptyQueryCalls = stubCatalogAndMatch(
+      () => new Response(JSON.stringify({ results: [], ignoredIds: [], quantityNotice: false }), { status: 200 }),
+    );
+    const promptHtml = renderToStaticMarkup(
+      await ResultsPage({
+        params: Promise.resolve({ locale: 'vi' }),
+        searchParams: Promise.resolve({ mode: 'name' }),
+      }),
+    );
+    expect(emptyQueryCalls).toHaveLength(1);
+    expect(promptHtml).toContain('data-empty-query-prompt="true"');
+    expect(promptHtml).toContain(vi.nameSearch.emptyQueryTitle);
+
+    // No match in Name mode -> MSG-02 + clear-keyword preserving kitchen + cuisine
+    stubCatalogAndMatch(
+      () => new Response(JSON.stringify({ results: [], ignoredIds: [], quantityNotice: false }), { status: 200 }),
+    );
+    const noMatchHtml = renderToStaticMarkup(
+      await ResultsPage({
+        params: Promise.resolve({ locale: 'vi' }),
+        searchParams: Promise.resolve({ q: 'phởbò', i: 'egg', cuisine: 'korean' }),
+      }),
+    );
+    expect(noMatchHtml).toContain(vi.msg.m02);
+    expect(noMatchHtml).not.toContain(vi.msg.m03);
+    expect(noMatchHtml).toContain('data-clear-href="/vi/results?i=egg&amp;cuisine=korean"');
+    expect(noMatchHtml).toContain('data-clear-filter-href="/vi/results?i=egg&amp;q=ph%E1%BB%9Fb%C3%B2"');
+
+    // Backend 500 in Name mode -> MSG-03 + Retry (never MSG-02), keeping input value & clear-keyword href
+    stubCatalogAndMatch(() => new Response('Server error', { status: 500 }));
+    const errHtml = renderToStaticMarkup(
+      await ResultsPage({
+        params: Promise.resolve({ locale: 'vi' }),
+        searchParams: Promise.resolve({ q: 'canh', i: 'egg', off: 'fish-sauce', cuisine: 'vietnamese' }),
+      }),
+    );
+    expect(errHtml).toContain(vi.msg.m03);
+    expect(errHtml).toContain(vi.common.retry);
+    expect(errHtml).not.toContain(vi.msg.m02);
+    expect(errHtml).toContain('value="canh"');
+    expect(errHtml).toContain(
+      'data-clear-href="/vi/results?i=egg&amp;off=fish-sauce&amp;cuisine=vietnamese"',
+    );
+    // Error card EditKitchenLink preserves q, k=1, kitchen, and cuisine
+    expect(errHtml).toContain(
+      'href="/vi?i=egg&amp;off=fish-sauce&amp;q=canh&amp;k=1&amp;cuisine=vietnamese"',
+    );
+  });
+
+  it('T12 R1: preserves q/k=1/cuisine across EditKitchenLink -> Home KitchenPicker submit, retains dq draft across locale SSR, and suppresses cleared >200-char warning', async () => {
+    stubCatalogAndMatch(
+      () =>
+        new Response(
+          JSON.stringify({ results: [RECIPE_A], ignoredIds: [], quantityNotice: true }),
+          { status: 200 },
+        ),
+    );
+
+    // 1. Combined Name+Kitchen + Cuisine results render EditKitchenLink preserving i, off, q, k=1, and cuisine
+    const combinedWithCuisineHtml = renderToStaticMarkup(
+      await ResultsPage({
+        params: Promise.resolve({ locale: 'vi' }),
+        searchParams: Promise.resolve({
+          i: 'egg,tomato',
+          off: 'fish-sauce',
+          q: 'phở',
+          k: '1',
+          cuisine: 'vietnamese',
+        }),
+      }),
+    );
+    expect(combinedWithCuisineHtml).toContain(
+      'href="/vi?i=egg,tomato&amp;off=fish-sauce&amp;q=ph%E1%BB%9F&amp;k=1&amp;cuisine=vietnamese"',
+    );
+
+    // 2. Following that EditKitchenLink to Home opens Kitchen Editor (combobox visible) AND submits back to q=phở&k=1&cuisine=vietnamese
+    const homeEditHtml = renderToStaticMarkup(
+      await Home({
+        params: Promise.resolve({ locale: 'vi' }),
+        searchParams: Promise.resolve({
+          q: 'phở',
+          k: '1',
+          cuisine: 'vietnamese',
+        }),
+      }),
+    );
+    expect(homeEditHtml).toContain('role="combobox"');
+    expect(homeEditHtml).toContain(
+      'data-results-href="/vi/results?q=ph%E1%BB%9F&amp;k=1&amp;cuisine=vietnamese"',
+    );
+
+    // 3. Home Name mode with unsubmitted dq draft (?mode=name&k=1&dq=phở): input pre-filled, explicit ingredient tab href drops q/k=1, EditKitchenLink keeps q/k=1, idle hint shown
+    const homeDraftEnHtml = renderToStaticMarkup(
+      await Home({
+        params: Promise.resolve({ locale: 'en' }),
+        searchParams: Promise.resolve({ mode: 'name', k: '1', dq: 'phở', cuisine: 'vietnamese' }),
+      }),
+    );
+    const en = getMessages('en');
+    expect(homeDraftEnHtml).toContain('id="recipe-name-query"');
+    expect(homeDraftEnHtml).toContain('value="phở"');
+    expect(homeDraftEnHtml).toContain('data-mode-href="/en?cuisine=vietnamese"');
+    expect(homeDraftEnHtml).toContain('href="/en?q=ph%E1%BB%9F&amp;k=1&amp;cuisine=vietnamese"');
+    expect(homeDraftEnHtml).toContain(en.nameSearch.useKitchenIdleHint);
+
+    // 4. Results with committed q="canh" and unsubmitted dq="phở bò" queries backend for "canh", keeps hint on committed "canh", while EditKitchenLink & input preserve draft "phở bò"
+    const draftCalls = stubCatalogAndMatch(
+      () =>
+        new Response(
+          JSON.stringify({ results: [RECIPE_A], ignoredIds: [], quantityNotice: true }),
+          { status: 200 },
+        ),
+    );
+    const resultsDraftEnHtml = renderToStaticMarkup(
+      await ResultsPage({
+        params: Promise.resolve({ locale: 'en' }),
+        searchParams: Promise.resolve({
+          i: 'egg',
+          off: 'fish-sauce',
+          q: 'canh',
+          dq: 'phở bò',
+          k: '1',
+          cuisine: 'vietnamese',
+        }),
+      }),
+    );
+    expect(draftCalls[1]?.body).toMatchObject({ q: 'canh', cuisineId: 'vietnamese' });
+    expect(resultsDraftEnHtml).toContain('value="phở bò"');
+    expect(resultsDraftEnHtml).toContain(
+      en.nameSearch.useKitchenActiveHint.replace('{query}', 'canh').replaceAll('"', '&quot;'),
+    );
+    expect(resultsDraftEnHtml).not.toContain(
+      en.nameSearch.useKitchenActiveHint.replace('{query}', 'phở bò').replaceAll('"', '&quot;'),
+    );
+    expect(resultsDraftEnHtml).toContain(
+      'href="/en?i=egg&amp;off=fish-sauce&amp;q=ph%E1%BB%9F%20b%C3%B2&amp;k=1&amp;cuisine=vietnamese"',
+    );
+
+    // 5. Server initialError (>200 chars) appears when q is 201 chars, and is suppressed once dq draft is valid length
+    const q201 = 'a'.repeat(201);
+    stubCatalogAndMatch(
+      () =>
+        new Response(
+          JSON.stringify({
+            code: 'VALIDATION_FAILED',
+            detail: 'Too long',
+            errors: [{ field: 'q', code: 'TOO_LONG', message: 'Over 200' }],
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+    const tooLongHtml = renderToStaticMarkup(
+      await ResultsPage({
+        params: Promise.resolve({ locale: 'vi' }),
+        searchParams: Promise.resolve({ q: q201 }),
+      }),
+    );
+    expect(tooLongHtml).toContain('id="recipe-name-query-error"');
+    expect(tooLongHtml).toContain('aria-invalid="true"');
+
+    const editedValidDraftHtml = renderToStaticMarkup(
+      await ResultsPage({
+        params: Promise.resolve({ locale: 'vi' }),
+        searchParams: Promise.resolve({ q: q201, dq: 'phở' }),
+      }),
+    );
+    expect(editedValidDraftHtml).toContain('value="phở"');
+    expect(editedValidDraftHtml).not.toContain('id="recipe-name-query-error"');
   });
 });

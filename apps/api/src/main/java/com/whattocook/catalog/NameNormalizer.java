@@ -7,7 +7,7 @@ import java.util.Objects;
 /**
  * Chuẩn hóa tên và alias danh mục khớp đúng hàm {@code normalize} của {@code scripts/check-data.mjs}:
  * NFC -> trim khoảng trắng ECMAScript -> gộp dãy khoảng trắng ECMAScript thành 1 dấu cách -> lowercase.
- * Giữ nguyên dấu tiếng Việt (OPEN: Q19 / BR-08).
+ * Giữ nguyên dấu tiếng Việt và khoảng cách giữa các từ (Q19 đã chốt PO 18/12/2026; BR-08, BR-19).
  */
 public final class NameNormalizer {
 
@@ -58,7 +58,7 @@ public final class NameNormalizer {
         return value.substring(start, end);
     }
 
-    // OPEN: Q19 — không bỏ dấu tiếng Việt khi chưa chốt tìm không dấu
+    // Q19 đã chốt (PO 18/12/2026): giữ nguyên dấu tiếng Việt và khoảng cách giữa từ; tìm không dấu ngoài phạm vi đợt này
     public static String normalize(String value) {
         Objects.requireNonNull(value, "value");
         String nfc = Normalizer.normalize(value, Normalizer.Form.NFC);

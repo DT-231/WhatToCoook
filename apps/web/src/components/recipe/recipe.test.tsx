@@ -474,4 +474,61 @@ describe('SourceNote SEC-45 URL safety, 404 vs 5xx boundaries, and retry recover
     expect(mockRouterRefresh).toHaveBeenCalledTimes(1);
     expect(resetSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('T12: suppresses unconfirmed missing summary when opened from Name-only search while preserving q and k=1 on Back to Results', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        calls.push(url);
+        if (url.endsWith(`/api/public/recipes/${FIXTURE_RECIPE.id}`)) {
+          return new Response(JSON.stringify(FIXTURE_RECIPE), { status: 200 });
+        }
+        if (url.endsWith('/api/public/catalog')) {
+          return new Response(JSON.stringify(FIXTURE_CATALOG), { status: 200 });
+        }
+        return new Response('Unexpected', { status: 500 });
+      }),
+    );
+
+    // 1. Name-only context (?q=canh&i=egg&cuisine=vietnamese without k=1): 0 match POST, no missing summary, Back link preserves q+i+cuisine
+    const nameOnlyHtml = renderToStaticMarkup(
+      await RecipeDetailPage({
+        params: Promise.resolve({ locale: 'vi', id: FIXTURE_RECIPE.id }),
+        searchParams: Promise.resolve({ q: 'canh', i: 'egg', cuisine: 'vietnamese' }),
+      }),
+    );
+    expect(calls.some((u) => u.endsWith('/api/public/recipes/match'))).toBe(false);
+    expect(nameOnlyHtml).not.toContain('data-missing-summary="true"');
+    expect(nameOnlyHtml).not.toContain(getMessages('vi').recipe.kitchenPreserved);
+    expect(nameOnlyHtml).toContain(
+      'href="/vi/results?i=egg&amp;q=canh&amp;cuisine=vietnamese"',
+    );
+    expect(nameOnlyHtml).toContain(
+      'href="/vi?i=egg&amp;q=canh&amp;k=1&amp;cuisine=vietnamese"',
+    );
+
+    // 2. Combined Name+Kitchen context (?q=canh&k=1&i=egg&missing=garlic): shows missing summary and Back/Edit links preserve q+k=1+i+cuisine
+    const combinedHtml = renderToStaticMarkup(
+      await RecipeDetailPage({
+        params: Promise.resolve({ locale: 'vi', id: FIXTURE_RECIPE.id }),
+        searchParams: Promise.resolve({
+          q: 'canh',
+          k: '1',
+          i: 'egg',
+          cuisine: 'vietnamese',
+          missing: 'garlic',
+        }),
+      }),
+    );
+    expect(combinedHtml).toContain('data-missing-summary="true"');
+    expect(combinedHtml).toContain(getMessages('vi').recipe.kitchenPreserved);
+    expect(combinedHtml).toContain(
+      'href="/vi/results?i=egg&amp;q=canh&amp;k=1&amp;cuisine=vietnamese"',
+    );
+    expect(combinedHtml).toContain(
+      'href="/vi?i=egg&amp;q=canh&amp;k=1&amp;cuisine=vietnamese"',
+    );
+  });
 });

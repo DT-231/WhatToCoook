@@ -17,6 +17,9 @@ export function RecipeKitchenSync({
   hasUrlKitchen,
   hasMissingParam,
   cuisineId,
+  query = null,
+  useKitchen = true,
+  isNameOnlyContext = false,
 }: {
   locale: Locale;
   recipeId: string;
@@ -24,6 +27,9 @@ export function RecipeKitchenSync({
   hasUrlKitchen: boolean;
   hasMissingParam: boolean;
   cuisineId: string | null;
+  query?: string | null;
+  useKitchen?: boolean;
+  isNameOnlyContext?: boolean;
 }) {
   const router = useRouter();
 
@@ -32,7 +38,7 @@ export function RecipeKitchenSync({
       updateKitchenStore(() => kitchen);
       return;
     }
-    if (hasMissingParam) {
+    if (hasMissingParam || isNameOnlyContext) {
       return;
     }
     const stored = readKitchenStorage();
@@ -41,10 +47,23 @@ export function RecipeKitchenSync({
         buildRecipeDetailHref(locale, recipeId, {
           kitchen: stored,
           cuisineId,
+          query,
+          useKitchen,
         }),
       );
     }
-  }, [locale, recipeId, kitchen, hasUrlKitchen, hasMissingParam, cuisineId, router]);
+  }, [
+    locale,
+    recipeId,
+    kitchen,
+    hasUrlKitchen,
+    hasMissingParam,
+    cuisineId,
+    query,
+    useKitchen,
+    isNameOnlyContext,
+    router,
+  ]);
 
   return null;
 }

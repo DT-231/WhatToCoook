@@ -5,7 +5,11 @@ import { useRef, useTransition, type KeyboardEvent } from 'react';
 import type { Locale, Messages } from '@/lib/i18n';
 import type { CatalogRef } from '@/lib/kitchen/catalog';
 import type { KitchenState } from '@/lib/kitchen/store';
-import { buildResultsFilterHref } from '@/lib/results/match';
+import {
+  buildResultsFilterHref,
+  sanitizeRecipeDraft,
+  type ResultsUrlContext,
+} from '@/lib/results/match';
 
 type Props = {
   locale: Locale;
@@ -14,6 +18,7 @@ type Props = {
   activeCuisineId: string | null;
   kitchen: KitchenState;
   preserveExplicitEmpty?: boolean;
+  searchContext?: ResultsUrlContext;
 };
 
 export function CuisineFilter({
@@ -23,6 +28,7 @@ export function CuisineFilter({
   activeCuisineId,
   kitchen,
   preserveExplicitEmpty = false,
+  searchContext,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -33,13 +39,19 @@ export function CuisineFilter({
       id: null as string | null,
       key: 'all',
       label: m.results.cuisineAll,
-      href: buildResultsFilterHref(locale, kitchen, null, preserveExplicitEmpty),
+      href: buildResultsFilterHref(locale, kitchen, null, preserveExplicitEmpty, searchContext),
     },
     ...cuisines.map((cuisine) => ({
       id: cuisine.id,
       key: cuisine.id,
       label: cuisine.name[locale],
-      href: buildResultsFilterHref(locale, kitchen, cuisine.id, preserveExplicitEmpty),
+      href: buildResultsFilterHref(
+        locale,
+        kitchen,
+        cuisine.id,
+        preserveExplicitEmpty,
+        searchContext,
+      ),
     })),
   ];
 
@@ -91,7 +103,20 @@ export function CuisineFilter({
               onKeyDown={(event) => handleKeyDown(event, index)}
               onClick={() => {
                 if (isActive) return;
-                startTransition(() => router.push(option.href));
+                let targetHref = option.href;
+                if (typeof window !== 'undefined' && searchContext?.mode === 'name') {
+                  const liveParams = new URLSearchParams(window.location.search);
+                  if (liveParams.has('dq')) {
+                    targetHref = buildResultsFilterHref(
+                      locale,
+                      kitchen,
+                      option.id,
+                      preserveExplicitEmpty,
+                      { ...searchContext, draftQuery: sanitizeRecipeDraft(liveParams.get('dq')) },
+                    );
+                  }
+                }
+                startTransition(() => router.push(targetHref));
               }}
               className={[
                 'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border-3 border-ink px-4 py-2 font-display text-sm leading-[normal] font-bold text-ink shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) motion-reduce:transition-none',

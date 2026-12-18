@@ -202,6 +202,24 @@ class PublicExposureIT extends AbstractPostgresIT {
                 post("/api/public/recipes/match")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"available\":[\"beef\"],\"cuisineId\":\"korean\"}"),
+                post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"SEC43\"}"),
+                post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"Bún bò\"}"),
+                post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"Cơm tấm\"}"),
+                post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"Phở\"}"),
+                post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"SEC43\",\"available\":[\"beef\"]}"),
+                post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"Phở\",\"available\":[\"beef\",\"rice-noodle\"]}"),
                 get("/api/public/recipes/ids"),
                 get("/api/public/recipes/{id}", APPROVED_ID));
 

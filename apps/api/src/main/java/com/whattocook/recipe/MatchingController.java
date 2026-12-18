@@ -15,6 +15,7 @@ import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -29,11 +30,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class MatchingController {
 
     public record MatchRequest(
+            @JsonDeserialize(using = StrictJson.StrictString.class) String q,
             @JsonFormat(without = JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
             @JsonDeserialize(contentUsing = StrictJson.StrictString.class)
             List<String> available,
             @JsonDeserialize(using = StrictJson.StrictString.class) String cuisineId,
             @JsonDeserialize(using = StrictJson.StrictInteger.class) Integer limit) {
+
+        public MatchRequest(List<String> available, String cuisineId, Integer limit) {
+            this(null, available, cuisineId, limit);
+        }
 
         public MatchRequest {
             available = available == null ? null : Collections.unmodifiableList(new ArrayList<>(available));
@@ -45,11 +51,11 @@ public class MatchingController {
             String title,
             String language,
             RefDto cuisine,
-            int group,
+            Integer group,
             String groupLabel,
             List<RefDto> missingMain,
             List<RefDto> missingSecondary,
-            int missingTotal) {}
+            Integer missingTotal) {}
 
     public record MatchResponse(List<MatchedRecipeDto> results, List<String> ignoredIds, boolean quantityNotice) {}
 
@@ -58,17 +64,25 @@ public class MatchingController {
     private final RecipeMatchService matchService;
     private final int maxSelectedIngredients;
     private final int maxResults;
+    private final int maxQueryLength;
 
+    public MatchingController(RecipeMatchService matchService, int maxSelectedIngredients, int maxResults) {
+        this(matchService, maxSelectedIngredients, maxResults, RecipeValidator.MAX_TITLE_LENGTH);
+    }
+
+    @Autowired
     public MatchingController(
             RecipeMatchService matchService,
             @Value("${whattocook.matching.max-selected-ingredients:100}") int maxSelectedIngredients,
-            @Value("${whattocook.matching.max-results:50}") int maxResults) {
-        if (maxSelectedIngredients <= 0 || maxResults <= 0) {
+            @Value("${whattocook.matching.max-results:50}") int maxResults,
+            @Value("${whattocook.matching.max-query-length:200}") int maxQueryLength) {
+        if (maxSelectedIngredients <= 0 || maxResults <= 0 || maxQueryLength <= 0) {
             throw new IllegalArgumentException("Invalid whattocook.matching configuration");
         }
         this.matchService = matchService;
         this.maxSelectedIngredients = maxSelectedIngredients;
         this.maxResults = maxResults;
+        this.maxQueryLength = maxQueryLength;
     }
 
     @PostMapping("/recipes/match")
@@ -78,9 +92,24 @@ public class MatchingController {
         }
         List<FieldError> errors = new ArrayList<>();
 
+        String rawQ = request.q();
+        String query = null;
+        if (rawQ != null) {
+            if (!NameNormalizer.hasText(rawQ)) {
+                errors.add(new FieldError("q", REQUIRED, "Từ khóa tìm món không được để trống"));
+            } else if (rawQ.codePointCount(0, rawQ.length()) > maxQueryLength) {
+                errors.add(new FieldError(
+                        "q", TOO_LONG, "Từ khóa tìm món vượt quá " + maxQueryLength + " ký tự"));
+            } else {
+                query = rawQ;
+            }
+        }
+
         List<String> available = request.available();
         if (available == null) {
-            errors.add(new FieldError("available", REQUIRED, "Danh sách nguyên liệu không được để trống"));
+            if (rawQ == null) {
+                errors.add(new FieldError("available", REQUIRED, "Danh sách nguyên liệu không được để trống"));
+            }
         } else if (available.size() > maxSelectedIngredients) {
             errors.add(new FieldError(
                     "available",
@@ -128,7 +157,13 @@ public class MatchingController {
             throw validationFailed(errors);
         }
 
-        return matchService.match(available, cuisineId, effectiveLimit);
+        if (query == null) {
+            return matchService.match(available, cuisineId, effectiveLimit);
+        }
+        if (available == null) {
+            return matchService.searchByName(query, cuisineId, effectiveLimit);
+        }
+        return matchService.matchByNameAndKitchen(query, available, cuisineId, effectiveLimit);
     }
 
     static ErrorResponseException validationFailed(List<FieldError> errors) {
