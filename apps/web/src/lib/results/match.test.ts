@@ -221,6 +221,12 @@ describe('backend order preservation and URL builders for filter, edit kitchen, 
         cuisineId: null,
         missingIds: [],
       }),
+    ).toBe('/vi/recipes/ready-dish?missing=');
+    expect(
+      buildRecipeDetailHref('vi', 'ready-dish', {
+        kitchen: { selected: [], off: [] },
+        cuisineId: null,
+      }),
     ).toBe('/vi/recipes/ready-dish');
   });
 });
