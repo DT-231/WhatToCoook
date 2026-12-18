@@ -14,6 +14,7 @@ import {
   buildResultsHref,
   getKitchenServerSnapshot,
   getKitchenSnapshot,
+  hasKitchenUrlParams,
   reconcileKitchenWithCatalog,
   removeIngredientFromKitchen,
   subscribeKitchenStore,
@@ -70,6 +71,17 @@ export function KitchenPicker({ locale, m, catalog }: Props) {
   const applyKitchenChange = (updater: (prev: KitchenState) => KitchenState) => {
     if (!catalog) return;
     updateKitchenStore((prev) => reconcileKitchenWithCatalog(updater(prev), catalog.ingredients));
+    if (typeof window !== 'undefined' && hasKitchenUrlParams(window.location.search)) {
+      const params = new URLSearchParams(window.location.search);
+      params.delete('i');
+      params.delete('off');
+      const remaining = params.toString();
+      window.history?.replaceState?.(
+        window.history.state,
+        '',
+        remaining ? `${window.location.pathname}?${remaining}` : window.location.pathname,
+      );
+    }
   };
 
   const resultsHref = buildResultsHref(locale, kitchen);
