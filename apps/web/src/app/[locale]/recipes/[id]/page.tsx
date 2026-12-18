@@ -205,10 +205,14 @@ export default async function RecipeDetailPage({ params, searchParams }: PagePro
   let effectiveKitchen = parsedSearch.rawKitchen;
   let effectiveCuisineId = parsedSearch.cuisineId;
   let effectiveExplicitEmpty = parsedSearch.explicitEmptyKitchen;
-  let hasMatchingContext = parsedSearch.hasMissingParam;
+  let hasMatchingContext = !parsedSearch.isNameOnlyContext && parsedSearch.hasMissingParam;
   let backendMissingIds = parsedSearch.urlMissingIds;
 
-  if (!parsedSearch.hasMissingParam && parsedSearch.hasUrlKitchen) {
+  if (
+    !parsedSearch.isNameOnlyContext &&
+    !parsedSearch.hasMissingParam &&
+    parsedSearch.hasUrlKitchen
+  ) {
     const resolved = await loadBackendMissingForUrlKitchen(recipe, rawSearch);
     if (resolved) {
       effectiveKitchen = resolved.kitchen;
@@ -219,7 +223,10 @@ export default async function RecipeDetailPage({ params, searchParams }: PagePro
     }
   }
 
-  const hasNavigationKitchen = parsedSearch.hasUrlKitchen || parsedSearch.hasMissingParam;
+  const hasNavigationKitchen =
+    parsedSearch.hasUrlKitchen ||
+    parsedSearch.hasMissingParam ||
+    parsedSearch.query.length > 0;
   const contentLocale = resolveRecipeContentLocale(recipe.language, locale);
   const cuisineLabel = pickLocalizedName(recipe.cuisine, locale);
   const servingsLabel = formatServingsLabel(recipe.servings, m);
@@ -235,6 +242,9 @@ export default async function RecipeDetailPage({ params, searchParams }: PagePro
     effectiveKitchen,
     effectiveCuisineId,
     effectiveExplicitEmpty,
+    parsedSearch.query.length > 0
+      ? { mode: 'name', query: parsedSearch.query, useKitchen: parsedSearch.useKitchen }
+      : undefined,
   );
   const backHref = hasNavigationKitchen ? resultsHref : `/${locale}`;
   const backLabel = hasNavigationKitchen ? m.recipe.backToResults : m.recipe.backToHome;
@@ -262,6 +272,9 @@ export default async function RecipeDetailPage({ params, searchParams }: PagePro
         hasUrlKitchen={parsedSearch.hasUrlKitchen}
         hasMissingParam={parsedSearch.hasMissingParam}
         cuisineId={effectiveCuisineId}
+        query={parsedSearch.query || null}
+        useKitchen={parsedSearch.useKitchen}
+        isNameOnlyContext={parsedSearch.isNameOnlyContext}
       />
 
       <nav
@@ -273,7 +286,7 @@ export default async function RecipeDetailPage({ params, searchParams }: PagePro
           <span aria-hidden="true">←</span>
           <span>{backLabel}</span>
         </Link>
-        {hasNavigationKitchen && (
+        {hasNavigationKitchen && !parsedSearch.isNameOnlyContext && (
           <span className="text-sm font-bold text-ink-muted">{m.recipe.kitchenPreserved}</span>
         )}
       </nav>
@@ -429,6 +442,9 @@ export default async function RecipeDetailPage({ params, searchParams }: PagePro
           hasUrlKitchen={parsedSearch.hasUrlKitchen}
           label={m.results.editKitchen}
           preserveExplicitEmpty={effectiveExplicitEmpty}
+          cuisineId={effectiveCuisineId}
+          query={parsedSearch.query || null}
+          useKitchen={parsedSearch.query.length > 0 ? true : false}
           className="w-full sm:w-auto"
         />
       </div>

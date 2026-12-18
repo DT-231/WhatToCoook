@@ -10,6 +10,9 @@ type Props = {
   kitchen: KitchenState;
   cuisineId: string | null;
   preserveExplicitEmpty?: boolean;
+  query?: string | null;
+  useKitchen?: boolean;
+  showMissing?: boolean;
 };
 
 export function RecipeCard({
@@ -19,10 +22,16 @@ export function RecipeCard({
   kitchen,
   cuisineId,
   preserveExplicitEmpty = false,
+  query = null,
+  useKitchen = true,
+  showMissing,
 }: Props) {
   const titleId = `recipe-title-${recipe.id}`;
   const cuisineLabel = recipe.cuisine?.name?.[locale]?.trim() || null;
-  const hasMissingItems = recipe.missingMain.length > 0 || recipe.missingSecondary.length > 0;
+  const shouldShowMissing =
+    showMissing ?? (recipe.group !== null && recipe.missingTotal !== null);
+  const hasMissingItems =
+    shouldShowMissing && (recipe.missingMain.length > 0 || recipe.missingSecondary.length > 0);
   const missingIds = [
     ...recipe.missingMain.map((item) => item.id),
     ...recipe.missingSecondary.map((item) => item.id),
@@ -30,14 +39,17 @@ export function RecipeCard({
   const detailHref = buildRecipeDetailHref(locale, recipe.id, {
     kitchen,
     cuisineId,
-    missingIds,
+    missingIds: shouldShowMissing ? missingIds : undefined,
     preserveExplicitEmpty,
+    query,
+    useKitchen: shouldShowMissing ? useKitchen : false,
   });
 
   return (
     <article
       aria-labelledby={titleId}
       data-recipe-id={recipe.id}
+      data-missing-shown={shouldShowMissing ? 'true' : 'false'}
       className="flex h-full flex-col justify-between gap-4 rounded-nb border-3 border-ink bg-white p-4 shadow-nb-lg md:p-5"
     >
       <div className="flex flex-col gap-3">
@@ -49,16 +61,17 @@ export function RecipeCard({
           >
             {recipe.title}
           </h3>
-          {recipe.missingTotal === 0 ? (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-nb border-2 border-ink bg-green px-2.5 py-1 font-display text-xs leading-[normal] font-bold text-ink">
-              <span aria-hidden="true">✓</span>
-              <span>{m.results.readyBadge}</span>
-            </span>
-          ) : (
-            <span className="inline-flex shrink-0 items-center rounded-nb border-2 border-ink bg-orange px-2.5 py-1 font-display text-xs leading-[normal] font-bold text-ink">
-              {m.results.missingCountBadge.replace('{count}', String(recipe.missingTotal))}
-            </span>
-          )}
+          {shouldShowMissing &&
+            (recipe.missingTotal === 0 ? (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-nb border-2 border-ink bg-green px-2.5 py-1 font-display text-xs leading-[normal] font-bold text-ink">
+                <span aria-hidden="true">✓</span>
+                <span>{m.results.readyBadge}</span>
+              </span>
+            ) : (
+              <span className="inline-flex shrink-0 items-center rounded-nb border-2 border-ink bg-orange px-2.5 py-1 font-display text-xs leading-[normal] font-bold text-ink">
+                {m.results.missingCountBadge.replace('{count}', String(recipe.missingTotal ?? 0))}
+              </span>
+            ))}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

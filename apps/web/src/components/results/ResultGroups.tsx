@@ -10,6 +10,7 @@ type Props = {
   kitchen: KitchenState;
   cuisineId: string | null;
   preserveExplicitEmpty?: boolean;
+  query?: string | null;
 };
 
 function resolveGroupTitle(group: number, groupLabel: string, m: Messages): string {
@@ -34,6 +35,7 @@ export function ResultGroups({
   kitchen,
   cuisineId,
   preserveExplicitEmpty = false,
+  query = null,
 }: Props) {
   const sections = groupMatchedRecipes(results);
 
@@ -78,6 +80,9 @@ export function ResultGroups({
                   kitchen={kitchen}
                   cuisineId={cuisineId}
                   preserveExplicitEmpty={preserveExplicitEmpty}
+                  query={query}
+                  useKitchen={true}
+                  showMissing={true}
                 />
               ))}
             </div>

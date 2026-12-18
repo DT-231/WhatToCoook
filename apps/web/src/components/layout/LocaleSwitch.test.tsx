@@ -79,4 +79,24 @@ it('DEF-T10-02 regression: omits stale i/off bootstrap query params when switchi
   mockPathname = '/vi';
   clickButton('EN');
   expect(push.mock.calls).toEqual([['/en']]);
+
+  // T12: preserves q, dq draft, k=1, kitchen, and cuisine on /results, and preserves mode=name&k=1&dq=... on Home without stale i/off
+  expect(
+    buildLocaleSwitchHref(
+      '/vi/results',
+      'en',
+      '?i=egg&off=fish-sauce&q=ph%E1%BB%9F%20b%C3%B2&k=1&cuisine=vietnamese',
+    ),
+  ).toBe('/en/results?i=egg&off=fish-sauce&q=ph%E1%BB%9F%20b%C3%B2&k=1&cuisine=vietnamese');
+  expect(
+    buildLocaleSwitchHref(
+      '/vi/results',
+      'en',
+      '?i=egg&off=fish-sauce&q=canh&k=1&cuisine=vietnamese&dq=ph%E1%BB%9F',
+    ),
+  ).toBe('/en/results?i=egg&off=fish-sauce&q=canh&k=1&cuisine=vietnamese&dq=ph%E1%BB%9F');
+  expect(buildLocaleSwitchHref('/vi', 'en', '?i=egg&mode=name&k=1')).toBe('/en?mode=name&k=1');
+  expect(buildLocaleSwitchHref('/vi', 'en', '?i=egg&mode=name&dq=ph%E1%BB%9F')).toBe(
+    '/en?mode=name&dq=ph%E1%BB%9F',
+  );
 });

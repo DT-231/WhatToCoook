@@ -17,9 +17,12 @@ class NameNormalizerTest {
         String multiMark = " \u2028 Đa\u0323\u0302u \u2029\u202F Phu\u0323 \u000B\f\r ";
         assertThat(NameNormalizer.normalize(multiMark)).isEqualTo("đậu phụ");
 
-        // OPEN: Q19 — không bỏ dấu tiếng Việt
+        // Q19 đã chốt (PO 18/12/2026): giữ dấu tiếng Việt và giữ đúng 1 dấu cách giữa các từ
         assertThat(NameNormalizer.normalize("Cà chua")).isNotEqualTo("ca chua");
         assertThat(NameNormalizer.normalize("Đường")).isEqualTo("đường").isNotEqualTo("duong");
+        assertThat(NameNormalizer.normalize("  PHỞ   BÒ  "))
+                .isEqualTo("phở bò")
+                .isNotEqualTo("phởbò");
     }
 
     @Test

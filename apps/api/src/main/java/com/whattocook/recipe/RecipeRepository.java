@@ -14,6 +14,20 @@ public interface RecipeRepository extends JpaRepository<Recipe, String> {
         String getId();
     }
 
+    interface PublicRecipeSummaryRow {
+        String getId();
+
+        String getTitle();
+
+        String getLanguage();
+
+        String getCuisineId();
+
+        String getCuisineNameVi();
+
+        String getCuisineNameEn();
+    }
+
     interface PublicRecipeHeaderRow {
         String getId();
 
@@ -85,6 +99,35 @@ public interface RecipeRepository extends JpaRepository<Recipe, String> {
             order by r.id asc
             """)
     List<ApprovedIdRow> findApprovedIds(@Param("status") RecipeStatus status);
+
+    @Query("""
+            select r.id as id,
+                   r.title as title,
+                   r.language as language,
+                   c.id as cuisineId,
+                   c.nameVi as cuisineNameVi,
+                   c.nameEn as cuisineNameEn
+            from Recipe r
+            join Cuisine c on c.id = r.cuisineId
+            where r.status = :status
+            order by r.id asc
+            """)
+    List<PublicRecipeSummaryRow> findPublicSummariesByStatus(@Param("status") RecipeStatus status);
+
+    @Query("""
+            select r.id as id,
+                   r.title as title,
+                   r.language as language,
+                   c.id as cuisineId,
+                   c.nameVi as cuisineNameVi,
+                   c.nameEn as cuisineNameEn
+            from Recipe r
+            join Cuisine c on c.id = r.cuisineId
+            where r.status = :status and r.cuisineId = :cuisineId
+            order by r.id asc
+            """)
+    List<PublicRecipeSummaryRow> findPublicSummariesByStatusAndCuisineId(
+            @Param("status") RecipeStatus status, @Param("cuisineId") String cuisineId);
 
     @Query("""
             select r.id as id,

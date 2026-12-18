@@ -458,10 +458,25 @@ class MatchingControllerIT extends AbstractPostgresIT {
         assertThat(sqlRecorder.statements()).isEmpty();
         assertThat(stats.getPrepareStatementCount()).isZero();
 
+        // Biên 200 Unicode code points supplementary cho q -> 200 OK
+        String query200 = "\uD83C\uDF5C".repeat(200);
+        mvc.perform(post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("q", query200))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results").isEmpty())
+                .andExpect(jsonPath("$.quantityNotice").value(false));
+
         // Các input sai ràng buộc -> 400 VALIDATION_FAILED, 0 SQL query
         for (String invalidSemanticJson : List.of(
                 "{}",
                 "{\"available\":null}",
+                "{\"q\":null}",
+                "{\"q\":\"\"}",
+                "{\"q\":\"   \\t\\n \"}",
+                "{\"q\":\"" + "p".repeat(201) + "\"}",
+                "{\"q\":\"\",\"available\":[\"egg\"]}",
+                "{\"q\":\"" + "p".repeat(201) + "\",\"available\":[\"egg\"]}",
                 "{\"available\":[\"\"]}",
                 "{\"available\":[\"   \"]}",
                 "{\"available\":[\"egg\",null]}",
@@ -493,7 +508,10 @@ class MatchingControllerIT extends AbstractPostgresIT {
                 "{\"available\":[\"egg\"],\"cuisineId\":[\"vietnamese\"]}",
                 "{\"available\":[\"egg\"],\"limit\":\"10\"}",
                 "{\"available\":[\"egg\"],\"limit\":1.5}",
-                "{\"available\":[\"egg\"],\"limit\":true}")) {
+                "{\"available\":[\"egg\"],\"limit\":true}",
+                "{\"q\":123}",
+                "{\"q\":true}",
+                "{\"q\":[\"phở\"]}")) {
             sqlRecorder.clear();
             mvc.perform(post("/api/public/recipes/match")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -630,6 +648,251 @@ class MatchingControllerIT extends AbstractPostgresIT {
         assertThat(sqlRecorder.statements()).hasSize(sqlCount40).hasSizeLessThanOrEqualTo(3);
         assertThat(stats.getPrepareStatementCount()).isEqualTo(3);
         assertSinglePositionOrderKey(sqlRecorder.statements());
+    }
+
+    @Test
+    void nameSearchAndCombinedNameKitchenEnforceQ19RulesExcludeHiddenStatesAndStayIndependentOfInsertOrder()
+            throws Exception {
+        seedBaseCatalog();
+        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+
+        record SeedIng(String id, String role, boolean optional) {}
+        record SeedRecipe(
+                String id,
+                String title,
+                String cuisineId,
+                String status,
+                List<SeedIng> ingredients) {}
+
+        String nfdPhoBoTitle = "  Pho\u031B\u0309\t\tbo\u0300  ";
+        List<SeedRecipe> fixture = List.of(
+                new SeedRecipe(
+                        "pho-contains-z",
+                        "Mì xào phở",
+                        "vietnamese",
+                        "approved",
+                        List.of(new SeedIng("egg", "main", false))),
+                new SeedRecipe(
+                        "pho-contains-a",
+                        "Bánh phở trộn",
+                        "vietnamese",
+                        "approved",
+                        List.of(
+                                new SeedIng("egg", "main", false),
+                                new SeedIng("fish-sauce", "secondary", false))),
+                new SeedRecipe(
+                        "pho-prefix-z",
+                        "Phở bò",
+                        "vietnamese",
+                        "approved",
+                        List.of(
+                                new SeedIng("pork", "main", false),
+                                new SeedIng("garlic", "secondary", false))),
+                new SeedRecipe(
+                        "pho-prefix-a",
+                        nfdPhoBoTitle,
+                        "vietnamese",
+                        "approved",
+                        List.of(new SeedIng("scallion", "secondary", false))),
+                new SeedRecipe(
+                        "pho-kr",
+                        "Phở cay Hàn",
+                        "korean",
+                        "approved",
+                        List.of(
+                                new SeedIng("pork", "main", false),
+                                new SeedIng("scallion", "secondary", false),
+                                new SeedIng("garlic", "secondary", false),
+                                new SeedIng("pepper", "secondary", false))),
+                new SeedRecipe(
+                        "pho-exact",
+                        "Phở",
+                        "vietnamese",
+                        "approved",
+                        List.of(
+                                new SeedIng("pork", "main", false),
+                                new SeedIng("scallion", "secondary", false),
+                                new SeedIng("garlic", "secondary", false),
+                                new SeedIng("pepper", "secondary", false),
+                                new SeedIng("coriander", "secondary", false),
+                                new SeedIng("tomato", "main", false))),
+                new SeedRecipe(
+                        "non-pho-ready",
+                        "Trứng chiên hành",
+                        "vietnamese",
+                        "approved",
+                        List.of(new SeedIng("egg", "main", false))),
+                new SeedRecipe(
+                        "hidden-draft-pho",
+                        "Phở",
+                        "vietnamese",
+                        "draft",
+                        List.of(new SeedIng("egg", "main", false))),
+                new SeedRecipe(
+                        "hidden-withdrawn-pho-bo",
+                        "Phở bò",
+                        "vietnamese",
+                        "withdrawn",
+                        List.of(new SeedIng("egg", "main", false))));
+
+        Runnable insertForward = () -> {
+            for (SeedRecipe r : fixture) {
+                jdbc.update(
+                        "INSERT INTO recipe (id, title, language, cuisine_id, servings, status, review_notes) VALUES (?, ?, 'vi', ?, 2, ?, ?)",
+                        r.id(),
+                        r.title(),
+                        r.cuisineId(),
+                        r.status(),
+                        "approved".equals(r.status()) ? null : "HIDDEN_NOTE_" + r.id());
+                int pos = 1;
+                for (SeedIng ing : r.ingredients()) {
+                    jdbc.update(
+                            "INSERT INTO recipe_ingredient (recipe_id, position, ingredient_id, amount_text, unit_id, role, optional) VALUES (?, ?, ?, '1', NULL, ?, ?)",
+                            r.id(),
+                            pos++,
+                            ing.id(),
+                            ing.role(),
+                            ing.optional());
+                }
+            }
+        };
+
+        insertForward.run();
+
+        // 1. Chỉ tên (NFC query): exact -> prefix -> contains -> normalizedTitle -> ID; không suy diễn mức thiếu; <= 2 SQL không chạm recipe_ingredient
+        stats.clear();
+        sqlRecorder.clear();
+        String nfcNameOnlyBody = mvc.perform(post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"  PH\\u1EDE  \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quantityNotice").value(false))
+                .andExpect(jsonPath("$.ignoredIds").isEmpty())
+                .andExpect(jsonPath("$.results.length()").value(6))
+                .andExpect(jsonPath("$.results[0].id").value("pho-exact"))
+                .andExpect(jsonPath("$.results[0].group").value((Object) null))
+                .andExpect(jsonPath("$.results[0].groupLabel").value((Object) null))
+                .andExpect(jsonPath("$.results[0].missingTotal").value((Object) null))
+                .andExpect(jsonPath("$.results[0].missingMain").isEmpty())
+                .andExpect(jsonPath("$.results[0].missingSecondary").isEmpty())
+                .andExpect(jsonPath("$.results[1].id").value("pho-prefix-a"))
+                .andExpect(jsonPath("$.results[1].title").value(nfdPhoBoTitle))
+                .andExpect(jsonPath("$.results[2].id").value("pho-prefix-z"))
+                .andExpect(jsonPath("$.results[3].id").value("pho-kr"))
+                .andExpect(jsonPath("$.results[4].id").value("pho-contains-a"))
+                .andExpect(jsonPath("$.results[5].id").value("pho-contains-z"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(sqlRecorder.statements()).hasSizeLessThanOrEqualTo(2);
+        assertThat(sqlRecorder.statements())
+                .noneMatch(sql -> sql.toLowerCase(Locale.ROOT).contains("recipe_ingredient"));
+        assertThat(nfcNameOnlyBody).doesNotContain("hidden-draft-pho", "hidden-withdrawn-pho-bo", "HIDDEN_NOTE_");
+
+        // 2. Chiều ngược NFD query ("pho\u031B\u0309") trả y hệt kết quả NFC
+        String nfdNameOnlyBody = mvc.perform(post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"pho\\u031B\\u0309\"}"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(nfdNameOnlyBody).isEqualTo(nfcNameOnlyBody);
+
+        // 3. Khoảng trắng & giữ dấu: "  PHỞ   BÒ  " khớp cả title NFC lẫn title NFD có tab; "phởbò" và "pho" trả rỗng []
+        mvc.perform(post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"  PH\\u1EDE   B\\u00D2  \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results.length()").value(2))
+                .andExpect(jsonPath("$.results[0].id").value("pho-prefix-a"))
+                .andExpect(jsonPath("$.results[1].id").value("pho-prefix-z"));
+
+        for (String nonMatchingQ : List.of("phởbò", "pho", "pho bo")) {
+            mvc.perform(post("/api/public/recipes/match")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("q", nonMatchingQ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.results").isEmpty())
+                    .andExpect(jsonPath("$.quantityNotice").value(false));
+        }
+
+        // 4. Tên + bếp (tắt Nước mắm): lọc tên "phở" trước (loại non-pho-ready), rồi xếp đúng nhóm thiếu T07 (không ưu tiên exact "Phở" ở group 3 lên trước contains/prefix ít thiếu hơn)
+        stats.clear();
+        sqlRecorder.clear();
+        String combinedWithoutFishSauce = mvc.perform(post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"phở\",\"available\":[\"egg\",\"salt\",\"sugar\",\"cooking-oil\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quantityNotice").value(true))
+                .andExpect(jsonPath("$.results.length()").value(6))
+                // Group 0: pho-contains-z ("Mì xào phở", chỉ cần egg)
+                .andExpect(jsonPath("$.results[0].id").value("pho-contains-z"))
+                .andExpect(jsonPath("$.results[0].group").value(0))
+                .andExpect(jsonPath("$.results[0].missingTotal").value(0))
+                // Group 1, 0 chính thiếu, 1 phụ thiếu: "Bánh phở trộn" (thiếu fish-sauce) < "phở bò" (pho-prefix-a, thiếu scallion)
+                .andExpect(jsonPath("$.results[1].id").value("pho-contains-a"))
+                .andExpect(jsonPath("$.results[1].group").value(1))
+                .andExpect(jsonPath("$.results[1].missingSecondary[0].id").value("fish-sauce"))
+                .andExpect(jsonPath("$.results[2].id").value("pho-prefix-a"))
+                .andExpect(jsonPath("$.results[2].group").value(1))
+                .andExpect(jsonPath("$.results[2].missingSecondary[0].id").value("scallion"))
+                // Group 1, 1 chính thiếu + 1 phụ thiếu: pho-prefix-z
+                .andExpect(jsonPath("$.results[3].id").value("pho-prefix-z"))
+                .andExpect(jsonPath("$.results[3].group").value(1))
+                .andExpect(jsonPath("$.results[3].missingTotal").value(2))
+                // Group 2 (thiếu 4): pho-kr
+                .andExpect(jsonPath("$.results[4].id").value("pho-kr"))
+                .andExpect(jsonPath("$.results[4].group").value(2))
+                // Group 3 (thiếu 6): pho-exact đứng cuối dù khớp chính xác tên "Phở"
+                .andExpect(jsonPath("$.results[5].id").value("pho-exact"))
+                .andExpect(jsonPath("$.results[5].group").value(3))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(sqlRecorder.statements()).hasSizeLessThanOrEqualTo(3);
+
+        // 5. Đảo ngược thứ tự INSERT trong PostgreSQL vẫn trả byte-for-byte cùng kết quả cho cả Chỉ tên và Tên + bếp
+        jdbc.execute("TRUNCATE TABLE recipe_step, recipe_ingredient, recipe RESTART IDENTITY CASCADE");
+        List<SeedRecipe> reversedFixture = new ArrayList<>(fixture);
+        Collections.reverse(reversedFixture);
+        for (SeedRecipe r : reversedFixture) {
+            jdbc.update(
+                    "INSERT INTO recipe (id, title, language, cuisine_id, servings, status) VALUES (?, ?, 'vi', ?, 2, ?)",
+                    r.id(),
+                    r.title(),
+                    r.cuisineId(),
+                    r.status());
+            int pos = 1;
+            for (SeedIng ing : r.ingredients()) {
+                jdbc.update(
+                        "INSERT INTO recipe_ingredient (recipe_id, position, ingredient_id, amount_text, unit_id, role, optional) VALUES (?, ?, ?, '1', NULL, ?, ?)",
+                        r.id(),
+                        pos++,
+                        ing.id(),
+                        ing.role(),
+                        ing.optional());
+            }
+        }
+
+        String reversedNameOnlyBody = mvc.perform(post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"  PH\\u1EDE  \"}"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(reversedNameOnlyBody).isEqualTo(nfcNameOnlyBody);
+
+        String reversedCombinedBody = mvc.perform(post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"phở\",\"available\":[\"egg\",\"salt\",\"sugar\",\"cooking-oil\"]}"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(reversedCombinedBody).isEqualTo(combinedWithoutFishSauce);
     }
 
     private static void assertSinglePositionOrderKey(List<String> statements) {

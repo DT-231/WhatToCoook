@@ -191,10 +191,15 @@ export function parseRecipeDetailSearch(rawSearch: RawSearchParams | URLSearchPa
   explicitEmptyKitchen: boolean;
   hasMissingParam: boolean;
   urlMissingIds: string[];
+  query: string;
+  useKitchen: boolean;
+  isNameOnlyContext: boolean;
 } {
   const params = toUrlSearchParams(rawSearch);
-  const { rawKitchen, cuisineId, hasUrlKitchen, explicitEmptyKitchen } = parseResultsQuery(params);
-  const hasMissingParam = params.has('missing');
+  const { rawKitchen, cuisineId, hasUrlKitchen, explicitEmptyKitchen, query, useKitchen } =
+    parseResultsQuery(params);
+  const isNameOnlyContext = query.length > 0 && !useKitchen;
+  const hasMissingParam = !isNameOnlyContext && params.has('missing');
   const urlMissingIds = hasMissingParam
     ? dedupeIds(
         params.getAll('missing').flatMap((entry) => entry.split(',')),
@@ -208,6 +213,9 @@ export function parseRecipeDetailSearch(rawSearch: RawSearchParams | URLSearchPa
     explicitEmptyKitchen,
     hasMissingParam,
     urlMissingIds,
+    query,
+    useKitchen,
+    isNameOnlyContext,
   };
 }
 
