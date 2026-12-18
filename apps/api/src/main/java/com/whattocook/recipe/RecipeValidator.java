@@ -46,6 +46,7 @@ public class RecipeValidator {
     public static final int MAX_SOURCE_TITLE_LENGTH = 300;
     public static final int MAX_SOURCE_URL_LENGTH = 1000;
     public static final int MAX_AMOUNT_TEXT_LENGTH = 100;
+    public static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9-]{3,64}$");
 
     // OPEN: Q04 — giới hạn mặc định số dòng nguyên liệu và bước thực hiện
     public static final int DEFAULT_MAX_INGREDIENTS = 50;
@@ -265,6 +266,10 @@ public class RecipeValidator {
         } catch (IllegalArgumentException | IllegalStateException ex) {
             return false;
         }
+    }
+
+    public static boolean isValidSlug(String id) {
+        return id != null && SLUG_PATTERN.matcher(id).matches();
     }
 
     private static int codePointLength(String value) {

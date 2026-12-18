@@ -51,9 +51,19 @@ public class RecipePublicService {
                 .findPublicHeaderByIdAndStatus(id, RecipeStatus.APPROVED)
                 .orElseThrow(RecipePublicController::recipeNotFound);
 
-        List<IngredientLineDto> ingredients = recipes
-                .findPublicIngredientsByRecipeIdAndStatus(id, RecipeStatus.APPROVED)
-                .stream()
+        List<PublicIngredientLineRow> ingredientRows =
+                recipes.findPublicIngredientsByRecipeIdAndStatus(id, RecipeStatus.APPROVED);
+        List<PublicStepRow> stepRows =
+                recipes.findPublicStepsByRecipeIdAndStatus(id, RecipeStatus.APPROVED.dbValue());
+
+        return toDetailDto(header, ingredientRows, stepRows);
+    }
+
+    static RecipeDetailDto toDetailDto(
+            PublicRecipeHeaderRow header,
+            List<PublicIngredientLineRow> ingredientRows,
+            List<PublicStepRow> stepRows) {
+        List<IngredientLineDto> ingredients = ingredientRows.stream()
                 .sorted(Comparator.comparingInt(PublicIngredientLineRow::getPosition))
                 .map(row -> new IngredientLineDto(
                         row.getPosition(),
@@ -68,9 +78,7 @@ public class RecipePublicService {
                         Boolean.TRUE.equals(row.getOptional())))
                 .toList();
 
-        List<StepDto> steps = recipes
-                .findPublicStepsByRecipeIdAndStatus(id, RecipeStatus.APPROVED.dbValue())
-                .stream()
+        List<StepDto> steps = stepRows.stream()
                 .sorted(Comparator.comparingInt(PublicStepRow::getPosition))
                 .map(row -> new StepDto(row.getPosition(), row.getContent()))
                 .toList();

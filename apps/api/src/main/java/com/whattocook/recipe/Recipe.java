@@ -15,8 +15,10 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.hibernate.annotations.BatchSize;
 
 @Entity
@@ -56,7 +58,7 @@ public class Recipe {
     @Version
     private long version;
 
-    @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
+    @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
@@ -103,6 +105,62 @@ public class Recipe {
         if (steps != null) {
             this.steps.addAll(steps);
         }
+        this.updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    void updateContent(
+            String title,
+            String language,
+            String cuisineId,
+            int servings,
+            String sourceTitle,
+            String sourceUrl,
+            LocalDate sourceAccessedOn,
+            String reviewNotes,
+            List<RecipeIngredient> newIngredients,
+            List<String> newSteps,
+            Instant now) {
+        this.title = title;
+        this.language = language;
+        this.cuisineId = cuisineId;
+        this.servings = servings;
+        this.sourceTitle = sourceTitle;
+        this.sourceUrl = sourceUrl;
+        this.sourceAccessedOn = sourceAccessedOn;
+        this.reviewNotes = reviewNotes;
+        this.ingredients.clear();
+        if (newIngredients != null) {
+            this.ingredients.addAll(newIngredients);
+        }
+        this.steps.clear();
+        if (newSteps != null) {
+            this.steps.addAll(newSteps);
+        }
+        touchUpdatedAt(now);
+    }
+
+    void changeStatus(RecipeStatus newStatus, Instant now) {
+        this.status = Objects.requireNonNull(newStatus, "newStatus");
+        touchUpdatedAt(now);
+    }
+
+    private void touchUpdatedAt(Instant now) {
+        Instant candidate = (now == null ? Instant.now() : now).truncatedTo(ChronoUnit.MICROS);
+        if (this.updatedAt != null && !candidate.isAfter(this.updatedAt)) {
+            candidate = this.updatedAt.plusNanos(1_000);
+        }
+        this.updatedAt = candidate;
+    }
+
+    List<String> reviewNotesList() {
+        return parseReviewNotes(reviewNotes);
+    }
+
+    static List<String> parseReviewNotes(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        return List.of(raw.split("\n", -1));
     }
 
     public String getId() { return id; }

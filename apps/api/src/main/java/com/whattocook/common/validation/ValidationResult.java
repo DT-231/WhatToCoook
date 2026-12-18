@@ -17,6 +17,8 @@ public record ValidationResult(List<Violation> errors) {
     public static final String UNKNOWN_CUISINE = "UNKNOWN_CUISINE";
     public static final String UNKNOWN_INGREDIENT = "UNKNOWN_INGREDIENT";
     public static final String UNKNOWN_UNIT = "UNKNOWN_UNIT";
+    public static final String INVALID_ID = "INVALID_ID";
+    public static final String INVALID_PARAMETER = "INVALID_PARAMETER";
     public static final String INVALID_LANGUAGE = "INVALID_LANGUAGE";
     public static final String INVALID_SERVINGS = "INVALID_SERVINGS";
     public static final String INVALID_STATUS = "INVALID_STATUS";

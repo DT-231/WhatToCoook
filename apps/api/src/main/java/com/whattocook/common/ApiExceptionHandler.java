@@ -3,6 +3,7 @@ package com.whattocook.common;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -50,6 +51,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         }
         HttpStatus resolved = HttpStatus.resolve(status.value());
         return resolved != null ? resolved.name() : (status.is4xxClientError() ? "BAD_REQUEST" : "INTERNAL_ERROR");
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    ProblemDetail optimisticLockConflict(OptimisticLockingFailureException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "Nội dung đã thay đổi. Hãy xem lại trước khi tiếp tục.");
+        pd.setProperty("code", "STALE_VERSION");
+        return pd;
     }
 
     @ExceptionHandler(Exception.class)

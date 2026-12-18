@@ -44,6 +44,23 @@ public final class StrictJson {
         }
     }
 
+    public static final class StrictLong extends JsonDeserializer<Long> {
+        @Override
+        public Long deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
+            JsonToken token = p.currentToken();
+            if (token != JsonToken.VALUE_NUMBER_INT && token != JsonToken.VALUE_NUMBER_FLOAT) {
+                return (Long) ctxt.handleUnexpectedToken(Long.class, p);
+            }
+            BigDecimal decimal = p.getDecimalValue();
+            try {
+                return decimal.longValueExact();
+            } catch (ArithmeticException ex) {
+                return (Long) ctxt.handleWeirdNumberValue(
+                        Long.class, decimal, "Cần số nguyên trong miền Long");
+            }
+        }
+    }
+
     public static final class StrictBoolean extends JsonDeserializer<Boolean> {
         @Override
         public Boolean deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
