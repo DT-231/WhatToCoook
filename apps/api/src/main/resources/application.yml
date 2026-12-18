@@ -3,10 +3,17 @@ server:
   shutdown: graceful
   servlet:
     session:
+      timeout: ${SESSION_IDLE_TIMEOUT:30m}
+      persistent: false
       cookie:
         http-only: true
         same-site: lax
         secure: ${SESSION_COOKIE_SECURE:false}
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+    include-exception: false
 
 spring:
   application:
@@ -41,10 +48,21 @@ management:
         enabled: true
 
 whattocook:
-  # Bootstrap PO (không public sign-up). Đổi qua biến môi trường, không commit mật khẩu thật.
+  # Bootstrap PO một lần (không public sign-up). Đặt ADMIN_PASSWORD >= 15 ký tự khi bootstrap lần đầu hoặc reset.
   admin:
     username: ${ADMIN_USERNAME:admin}
-    password: ${ADMIN_PASSWORD:change-me}
+    password: ${ADMIN_PASSWORD:}
+  auth:
+    password-reset-enabled: ${ADMIN_PASSWORD_RESET_ENABLED:false}
+    password-min-length: ${ADMIN_PASSWORD_MIN_LENGTH:15}
+    session-absolute-timeout: ${SESSION_ABSOLUTE_TIMEOUT:8h}
+    rate-limit:
+      max-failures-per-username: ${AUTH_RATE_LIMIT_USERNAME_MAX:5}
+      max-failures-per-ip: ${AUTH_RATE_LIMIT_IP_MAX:20}
+      window: ${AUTH_RATE_LIMIT_WINDOW:5m}
+      max-tracked-keys: ${AUTH_RATE_LIMIT_MAX_KEYS:10000}
+  security:
+    trusted-proxies: ${TRUSTED_PROXIES:}
   web-origin: ${WEB_ORIGIN:http://localhost:3000}
   matching:
     max-selected-ingredients: 100

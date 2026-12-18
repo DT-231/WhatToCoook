@@ -18,10 +18,10 @@ class ApplicationStartsIT extends AbstractPostgresIT {
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    void flywayAppliedV1AndJpaValidated() {
-        // Context load đã chạy ddl-auto=validate; ở đây kiểm Flyway.
+    void flywayAppliedMigrationsAndJpaValidated() {
+        // Context load đã chạy ddl-auto=validate; ở đây kiểm Flyway (V1 + V2 admin_user).
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(1);
+                .isEqualTo(2);
     }
 
     @Test
@@ -37,7 +37,10 @@ class ApplicationStartsIT extends AbstractPostgresIT {
 
     @Test
     void adminIsRejectedWithoutLogin() throws Exception {
-        mvc.perform(get("/api/admin/anything")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/anything"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.trace").doesNotExist());
     }
 
     @Test
