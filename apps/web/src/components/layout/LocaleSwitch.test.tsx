@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
-import { LocaleSwitch } from './LocaleSwitch';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LocaleSwitch, buildLocaleSwitchHref } from './LocaleSwitch';
 
 let mockPathname = '/vi';
 const push = vi.fn();
@@ -12,6 +12,10 @@ vi.mock('next/navigation', () => ({
 
 beforeEach(() => {
   push.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 function clickButton(label: 'VI' | 'EN') {
@@ -42,4 +46,37 @@ it('preserves remaining path when switching between valid locales (/vi/zzz -> /e
   mockPathname = '/en/zzz';
   clickButton('VI');
   expect(push.mock.calls).toEqual([['/en/zzz'], ['/vi/zzz']]);
+});
+
+it('preserves kitchen and cuisine query parameters across locale switches on /results and subroutes', () => {
+  expect(
+    buildLocaleSwitchHref('/vi/results', 'en', '?i=egg,tomato&off=fish-sauce&cuisine=vietnamese'),
+  ).toBe('/en/results?i=egg,tomato&off=fish-sauce&cuisine=vietnamese');
+  expect(buildLocaleSwitchHref('/en/results', 'vi', '?i=')).toBe('/vi/results?i=');
+  expect(buildLocaleSwitchHref('/vi/results', 'en', '?')).toBe('/en/results');
+
+  vi.stubGlobal('window', {
+    location: { search: '?i=egg,tomato&off=fish-sauce&cuisine=korean' },
+  });
+  mockPathname = '/vi/results';
+  clickButton('EN');
+  mockPathname = '/en/results';
+  clickButton('VI');
+  expect(push.mock.calls).toEqual([
+    ['/en/results?i=egg,tomato&off=fish-sauce&cuisine=korean'],
+    ['/vi/results?i=egg,tomato&off=fish-sauce&cuisine=korean'],
+  ]);
+});
+
+it('DEF-T10-02 regression: omits stale i/off bootstrap query params when switching locale on home picker route', () => {
+  expect(buildLocaleSwitchHref('/vi', 'en', '?i=egg&off=fish-sauce')).toBe('/en');
+  expect(buildLocaleSwitchHref('/en', 'vi', '?i=')).toBe('/vi');
+  expect(buildLocaleSwitchHref('/vi', 'en', '?i=egg&off=fish-sauce&ref=1')).toBe('/en?ref=1');
+
+  vi.stubGlobal('window', {
+    location: { search: '?i=egg&off=fish-sauce' },
+  });
+  mockPathname = '/vi';
+  clickButton('EN');
+  expect(push.mock.calls).toEqual([['/en']]);
 });
