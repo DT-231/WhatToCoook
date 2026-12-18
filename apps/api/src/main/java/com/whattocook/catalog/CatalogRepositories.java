@@ -18,6 +18,12 @@ public final class CatalogRepositories {
         String getNameEn();
     }
 
+    public interface CatalogIdProjection {
+        String getKind();
+
+        String getId();
+    }
+
     public interface CuisineRepository extends JpaRepository<Cuisine, String> {}
 
     public interface UnitRepository extends JpaRepository<Unit, String> {
@@ -29,6 +35,17 @@ public final class CatalogRepositories {
                         """,
                 nativeQuery = true)
         List<RefProjection> findAllUnitsAndCuisines();
+
+        @Query(
+                value = """
+                        SELECT 'C' AS kind, id FROM cuisine
+                        UNION ALL
+                        SELECT 'U' AS kind, id FROM unit
+                        UNION ALL
+                        SELECT 'I' AS kind, id FROM ingredient
+                        """,
+                nativeQuery = true)
+        List<CatalogIdProjection> findAllCatalogIds();
     }
 
     public interface IngredientRepository extends JpaRepository<Ingredient, String> {
