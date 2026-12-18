@@ -185,7 +185,7 @@ function encodeSearchParts(
     parts.push(`off=${off.map(encodeURIComponent).join(',')}`);
   }
   for (const [key, value] of extra) {
-    if (value) parts.push(`${key}=${value}`);
+    if (value !== null && value !== undefined) parts.push(`${key}=${value}`);
   }
   return parts.length > 0 ? `?${parts.join('&')}` : '';
 }
@@ -224,12 +224,13 @@ export function buildRecipeDetailHref(
   },
 ): string {
   const cleanCuisine = sanitizeIngredientId(context.cuisineId);
+  const hasMissingContext = context.missingIds !== undefined;
   const cleanMissing = dedupeIds(context.missingIds ?? [], MAX_RESULTS_QUERY_IDS);
   const query = encodeSearchParts(
     context.kitchen,
     [
       ['cuisine', cleanCuisine ? encodeURIComponent(cleanCuisine) : null],
-      ['missing', cleanMissing.length > 0 ? cleanMissing.map(encodeURIComponent).join(',') : null],
+      ['missing', hasMissingContext ? cleanMissing.map(encodeURIComponent).join(',') : null],
     ],
     context.preserveExplicitEmpty,
   );
