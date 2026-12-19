@@ -8,15 +8,18 @@ vi.mock('next/font/google', () => ({
   Be_Vietnam_Pro: () => ({ variable: 'font-body-var' }),
 }));
 
+let mockPathname = '/admin';
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => mockPathname,
 }));
 
 import { metadata as adminLayoutMetadata } from '@/app/admin/layout';
 import { AdminForbiddenView } from '@/components/admin/AdminForbiddenView';
 import { AdminLoginForm } from '@/components/admin/AdminLoginForm';
 import { AdminOverview } from '@/components/admin/AdminOverview';
-import { AdminShell } from '@/components/admin/AdminShell';
+import { AdminShell, requestGuardedAdminLogout } from '@/components/admin/AdminShell';
 import {
   AdminApiError,
   adminFetch,
@@ -37,6 +40,7 @@ import {
   writeAdminDraft,
 } from '@/lib/admin/draftStore';
 import { buildAdminLoginHref, sanitizeAdminNextPath } from '@/lib/admin/navigation';
+import { installUnsavedPopStateGuard, readHistoryIndex } from '@/lib/admin/unsavedChanges';
 import { ADMIN_PATH_HEADER, proxy } from '@/proxy';
 
 describe('sanitizeAdminNextPath (SEC-46)', () => {
@@ -232,6 +236,46 @@ describe('draftStore sessionStorage & quota fallback', () => {
     expect(readRawAdminDraft('recipe')).toBeNull();
     expect(hasAnyAdminDraft()).toBe(false);
   });
+
+  it('recognizes T15 PersistedRecipeDraft create envelope with null baseVersion/baseUpdatedAt', () => {
+    writeAdminDraft('recipe:new', {
+      form: {
+        id: '',
+        title: 'Canh trứng mới',
+        language: 'vi',
+        cuisineId: '',
+        servings: '',
+        sourceTitle: '',
+        sourceUrl: '',
+        sourceAccessedOn: '',
+        reviewNotesText: '',
+        ingredients: [],
+        steps: [],
+      },
+      baseVersion: null,
+      baseUpdatedAt: null,
+    });
+    expect(hasAnyAdminDraft()).toBe(true);
+
+    writeAdminDraft('recipe:new', {
+      form: {
+        id: '',
+        title: '',
+        language: '',
+        cuisineId: '',
+        servings: '',
+        sourceTitle: '',
+        sourceUrl: '',
+        sourceAccessedOn: '',
+        reviewNotesText: '',
+        ingredients: [],
+        steps: [],
+      },
+      baseVersion: null,
+      baseUpdatedAt: null,
+    });
+    expect(hasAnyAdminDraft()).toBe(false);
+  });
 });
 
 describe('clientAuth CSRF & session-expired notification', () => {
@@ -386,6 +430,359 @@ describe('admin proxy.ts, noindex metadata, and UI components', () => {
     expect(shellHtml).toContain('po-owner');
     expect(shellHtml).toContain('Trạng thái phiên quản trị');
     expect(shellHtml).toContain('Kiểm tra phiên');
+    expect(shellHtml).toContain('Công thức');
+    expect(shellHtml).toContain('Sắp có');
     expect(shellHtml).not.toContain('sessionStorage');
+
+    mockPathname = '/admin/recipes/canh-ca-chua-trung';
+    const recipesActiveHtml = renderToStaticMarkup(
+      createElement(
+        AdminShell,
+        { user: { username: 'po-owner', roles: ['ROLE_ADMIN'] } } as ComponentProps<
+          typeof AdminShell
+        >,
+        createElement('div', null, 'body'),
+      ),
+    );
+    expect(recipesActiveHtml).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/admin\/recipes"/);
+    mockPathname = '/admin';
+  });
+
+  it('preserves ProblemDetail errors[] on AdminApiError for field validation mapping', async () => {
+    const fakeFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          type: 'about:blank',
+          title: 'Bad Request',
+          status: 400,
+          detail: 'Dữ liệu không hợp lệ',
+          code: 'VALIDATION_FAILED',
+          errors: [
+            { field: 'title', code: 'REQUIRED', message: 'Tên món không được để trống' },
+            {
+              field: 'ingredients[0].amountText',
+              code: 'INVALID_QUANTITY',
+              message: 'Định lượng dạng số phải lớn hơn 0',
+            },
+          ],
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    ) as unknown as typeof fetch;
+
+    await expect(adminFetch('/api/admin/recipes', { method: 'GET', fetchImpl: fakeFetch })).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      errors: [
+        { field: 'title', code: 'REQUIRED', message: 'Tên món không được để trống' },
+        {
+          field: 'ingredients[0].amountText',
+          code: 'INVALID_QUANTITY',
+          message: 'Định lượng dạng số phải lớn hơn 0',
+        },
+      ],
+    });
+  });
+});
+
+describe('installUnsavedPopStateGuard Back/Forward & Next.js history preservation', () => {
+  function createFakeHistoryWindow(initialState: unknown) {
+    const entries: Array<{ state: unknown; url: string }> = [
+      { state: initialState, url: '/admin/recipes/canh-trung' },
+    ];
+    let cursor = 0;
+    const captureListeners: Array<(e: PopStateEvent) => void> = [];
+    const bubbleListeners: Array<(e: PopStateEvent) => void> = [];
+
+    const dispatchPop = () => {
+      let immediateStopped = false;
+      const event = {
+        state: entries[cursor].state,
+        stopImmediatePropagation: () => {
+          immediateStopped = true;
+        },
+      } as unknown as PopStateEvent;
+      for (const fn of [...captureListeners]) {
+        if (immediateStopped) break;
+        fn(event);
+      }
+      if (!immediateStopped) {
+        for (const fn of [...bubbleListeners]) {
+          if (immediateStopped) break;
+          fn(event);
+        }
+      }
+    };
+
+    const history = {
+      get state() {
+        return entries[cursor].state;
+      },
+      pushState(data: unknown, _unused: string, url?: string | URL | null) {
+        entries.splice(cursor + 1);
+        entries.push({ state: data, url: String(url ?? entries[cursor].url) });
+        cursor = entries.length - 1;
+      },
+      replaceState(data: unknown, _unused: string, url?: string | URL | null) {
+        entries[cursor] = { state: data, url: String(url ?? entries[cursor].url) };
+      },
+      back() {
+        if (cursor > 0) {
+          cursor -= 1;
+          dispatchPop();
+        }
+      },
+      forward() {
+        if (cursor < entries.length - 1) {
+          cursor += 1;
+          dispatchPop();
+        }
+      },
+    };
+
+    const win = {
+      history,
+      addEventListener(type: string, listener: EventListenerOrEventListenerObject, capture?: boolean) {
+        if (type !== 'popstate' || typeof listener !== 'function') return;
+        if (capture) captureListeners.push(listener as (e: PopStateEvent) => void);
+        else bubbleListeners.push(listener as (e: PopStateEvent) => void);
+      },
+      removeEventListener(
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        capture?: boolean,
+      ) {
+        if (type !== 'popstate' || typeof listener !== 'function') return;
+        const list = capture ? captureListeners : bubbleListeners;
+        const idx = list.indexOf(listener as (e: PopStateEvent) => void);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+    };
+
+    return {
+      win,
+      getCursor: () => cursor,
+      getCurrentUrl: () => entries[cursor].url,
+      dispatchPop,
+    };
+  }
+
+  it('blocks both Forward and Back when dirty, restores original entry, preserves Next __NA state, and does not clobber outer wrappers', () => {
+    const nextTree = ['children', 'admin'];
+    const { win, getCursor, getCurrentUrl } = createFakeHistoryWindow({
+      __NA: true,
+      __PRIVATE_NEXTJS_INTERNALS_TREE: nextTree,
+    });
+    const nextBubblePopstate = vi.fn();
+    win.addEventListener('popstate', nextBubblePopstate as unknown as EventListener, false);
+
+    let dirty = false;
+    let pendingProceed: (() => void) | null = null;
+    const uninstall = installUnsavedPopStateGuard(
+      win,
+      () => dirty,
+      (proceed) => {
+        pendingProceed = proceed;
+      },
+    );
+
+    // Simulate AppRouter wrapping pushState AFTER UnsavedChangesProvider mounted
+    const innerPushState = win.history.pushState;
+    const outerPushState = vi.fn(function (
+      this: History,
+      data: unknown,
+      unused: string,
+      url?: string | URL | null,
+    ) {
+      return innerPushState.call(this, data, unused, url);
+    }) as History['pushState'];
+    win.history.pushState = outerPushState;
+
+    // Initial stamp preserved Next.js state
+    expect(win.history.state).toMatchObject({
+      __NA: true,
+      __PRIVATE_NEXTJS_INTERNALS_TREE: nextTree,
+    });
+    expect(readHistoryIndex(win.history.state)).toBeTypeOf('number');
+
+    // Clean navigate to preview, then clean Back to edit
+    win.history.pushState(
+      { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ['preview'] },
+      '',
+      '/admin/recipes/canh-trung/preview',
+    );
+    expect(getCurrentUrl()).toBe('/admin/recipes/canh-trung/preview');
+    expect(readHistoryIndex(win.history.state)).toBeTypeOf('number');
+
+    win.history.back();
+    expect(getCursor()).toBe(0);
+    expect(getCurrentUrl()).toBe('/admin/recipes/canh-trung');
+    expect(nextBubblePopstate).toHaveBeenCalledTimes(1);
+
+    // Rapid dirty flip -> Forward must be blocked via history.back() and warn
+    dirty = true;
+    win.history.forward();
+    expect(getCursor()).toBe(0);
+    expect(getCurrentUrl()).toBe('/admin/recipes/canh-trung');
+    expect(nextBubblePopstate).toHaveBeenCalledTimes(1);
+    expect(pendingProceed).not.toBeNull();
+
+    // Confirm leave -> proceeds Forward to preview
+    dirty = false;
+    (pendingProceed as (() => void) | null)?.();
+    pendingProceed = null;
+    expect(getCursor()).toBe(1);
+    expect(getCurrentUrl()).toBe('/admin/recipes/canh-trung/preview');
+    expect(nextBubblePopstate).toHaveBeenCalledTimes(2);
+
+    // Dirty Back from preview -> blocked via history.forward(), then confirm goes Back
+    dirty = true;
+    win.history.back();
+    expect(getCursor()).toBe(1);
+    expect(getCurrentUrl()).toBe('/admin/recipes/canh-trung/preview');
+    expect(nextBubblePopstate).toHaveBeenCalledTimes(2);
+    expect(pendingProceed).not.toBeNull();
+
+    dirty = false;
+    (pendingProceed as (() => void) | null)?.();
+    expect(getCursor()).toBe(0);
+    expect(getCurrentUrl()).toBe('/admin/recipes/canh-trung');
+    expect(nextBubblePopstate).toHaveBeenCalledTimes(3);
+
+    // Unmounting UnsavedChangesProvider must NOT overwrite AppRouter's outerPushState
+    uninstall();
+    expect(win.history.pushState).toBe(outerPushState);
+  });
+});
+
+describe('requestGuardedAdminLogout (T15-QA-04)', () => {
+  it('warns when dirty, leaves form/session/draft untouched on cancel, retains draft on failed confirm, and clears only on confirmed success', async () => {
+    resetAdminDraftStoreForTests();
+    writeAdminDraft('recipe:new', {
+      form: { id: '', title: 'UNSAVED BEFORE LOGOUT', language: 'vi', ingredients: [], steps: [] },
+      baseVersion: null,
+      baseUpdatedAt: null,
+    });
+
+    let dirty = true;
+    let pending: {
+      proceed: () => void;
+      returnFocusTo?: HTMLElement | null;
+      clearDirtyOnConfirm?: boolean;
+    } | null = null;
+    const requestLeave = (
+      proceed: () => void,
+      returnFocusTo?: HTMLElement | null,
+      options?: { clearDirtyOnConfirm?: boolean },
+    ) => {
+      if (!dirty) {
+        proceed();
+        return;
+      }
+      pending = { proceed, returnFocusTo, clearDirtyOnConfirm: options?.clearDirtyOnConfirm };
+    };
+
+    const fakeButton = { id: 'logout-btn' } as unknown as HTMLElement;
+    const logoutFetchFail = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/csrf') {
+        return new Response(JSON.stringify({ headerName: 'X-XSRF-TOKEN', token: 't1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ code: 'FORBIDDEN', detail: 'CSRF invalid' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/problem+json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const events: string[] = [];
+    requestGuardedAdminLogout({
+      requestLeave,
+      returnFocusTo: fakeButton,
+      logout: () => logoutAndClearAdminDrafts(logoutFetchFail),
+      onStart: () => events.push('start'),
+      onSuccess: () => {
+        dirty = false;
+        events.push('success');
+      },
+      onError: (msg) => events.push(`error:${msg}`),
+    });
+
+    // 1. Dirty click asks first without calling logout API or clearing draft
+    expect(pending).not.toBeNull();
+    expect(pending!.returnFocusTo).toBe(fakeButton);
+    expect(pending!.clearDirtyOnConfirm).toBe(false);
+    expect(logoutFetchFail).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+    expect(hasAnyAdminDraft()).toBe(true);
+
+    // Cancel leave: dismiss pending without calling proceed -> form/session/draft untouched
+    pending = null;
+    expect(dirty).toBe(true);
+    expect(hasAnyAdminDraft()).toBe(true);
+
+    // 2. Confirm leave when logout fails (403) -> retains dirty state and draft per T13
+    requestGuardedAdminLogout({
+      requestLeave,
+      returnFocusTo: fakeButton,
+      logout: () => logoutAndClearAdminDrafts(logoutFetchFail),
+      onStart: () => events.push('start'),
+      onSuccess: () => {
+        dirty = false;
+        events.push('success');
+      },
+      onError: (msg) => events.push(`error:${msg}`),
+    });
+    expect(pending).not.toBeNull();
+    const confirmFail = pending!.proceed;
+    pending = null;
+    confirmFail();
+    await vi.waitFor(() => expect(events).toContain('error:CSRF invalid'));
+    expect(dirty).toBe(true);
+    expect(hasAnyAdminDraft()).toBe(true);
+    expect(events).toEqual(['start', 'error:CSRF invalid']);
+
+    // 3. Confirm leave when logout succeeds (204) -> clears drafts and dirty state
+    const logoutFetchOk = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/csrf') {
+        return new Response(JSON.stringify({ headerName: 'X-XSRF-TOKEN', token: 't1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+
+    requestGuardedAdminLogout({
+      requestLeave,
+      returnFocusTo: fakeButton,
+      logout: () => logoutAndClearAdminDrafts(logoutFetchOk),
+      onStart: () => events.push('start2'),
+      onSuccess: () => {
+        dirty = false;
+        events.push('success2');
+      },
+      onError: (msg) => events.push(`error2:${msg}`),
+    });
+    expect(pending).not.toBeNull();
+    const confirmOk = pending!.proceed;
+    pending = null;
+    confirmOk();
+    await vi.waitFor(() => expect(events).toContain('success2'));
+    expect(dirty).toBe(false);
+    expect(hasAnyAdminDraft()).toBe(false);
+
+    // 4. Clean logout proceeds immediately without asking
+    requestGuardedAdminLogout({
+      requestLeave,
+      returnFocusTo: fakeButton,
+      logout: () => logoutAndClearAdminDrafts(logoutFetchOk),
+      onStart: () => events.push('clean-start'),
+      onSuccess: () => events.push('clean-success'),
+      onError: (msg) => events.push(`clean-error:${msg}`),
+    });
+    expect(pending).toBeNull();
+    await vi.waitFor(() => expect(events).toContain('clean-success'));
   });
 });

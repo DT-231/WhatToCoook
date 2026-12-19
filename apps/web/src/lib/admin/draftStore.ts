@@ -120,14 +120,38 @@ export function hasAnyAdminDraft(): boolean {
   return false;
 }
 
+function hasNonEmptyDirectFields(obj: Record<string, unknown>): boolean {
+  return Object.values(obj).some(
+    (v) => (typeof v === 'string' && v.trim().length > 0) || (Array.isArray(v) && v.length > 0),
+  );
+}
+
+function isRecipeDraftEnvelope(
+  record: Record<string, unknown>,
+): record is { form: Record<string, unknown> } {
+  return (
+    'form' in record &&
+    Boolean(record.form) &&
+    typeof record.form === 'object' &&
+    !Array.isArray(record.form) &&
+    'baseVersion' in record &&
+    'baseUpdatedAt' in record
+  );
+}
+
 function hasNonEmptyDraftContent(raw: string): boolean {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed === 'string') return parsed.trim().length > 0;
-    if (parsed && typeof parsed === 'object') {
-      return Object.values(parsed as Record<string, unknown>).some(
-        (v) => (typeof v === 'string' && v.trim().length > 0) || (Array.isArray(v) && v.length > 0),
-      );
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      if (hasNonEmptyDirectFields(record)) {
+        return true;
+      }
+      if (isRecipeDraftEnvelope(record)) {
+        return hasNonEmptyDirectFields(record.form);
+      }
+      return false;
     }
     return Boolean(parsed);
   } catch {

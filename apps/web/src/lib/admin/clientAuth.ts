@@ -1,3 +1,4 @@
+import type { FieldError } from '../api/client';
 import { clearAllAdminDrafts } from './draftStore';
 import type { AdminUser } from './serverAuth';
 
@@ -7,6 +8,7 @@ export class AdminApiError extends Error {
     readonly code: string,
     readonly detail: string,
     readonly retryAfterSeconds?: number,
+    readonly errors: FieldError[] = [],
   ) {
     super(detail || code);
   }
@@ -83,7 +85,7 @@ export async function fetchFreshCsrfToken(
 
 async function parseAdminApiError(res: Response): Promise<AdminApiError> {
   const pd = (await res.json().catch(() => null)) as
-    | { code?: unknown; detail?: unknown }
+    | { code?: unknown; detail?: unknown; errors?: unknown }
     | null;
   const code = typeof pd?.code === 'string' ? pd.code : `HTTP_${res.status}`;
   const detail =
@@ -98,11 +100,22 @@ async function parseAdminApiError(res: Response): Promise<AdminApiError> {
             : 'Chưa thực hiện được yêu cầu. Vui lòng thử lại.';
   const retryHeader = res.headers.get('retry-after');
   const parsedRetry = retryHeader ? Number.parseInt(retryHeader, 10) : Number.NaN;
+  const errors: FieldError[] = Array.isArray(pd?.errors)
+    ? pd.errors.filter(
+        (item): item is FieldError =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as Partial<FieldError>).field === 'string' &&
+          typeof (item as Partial<FieldError>).code === 'string' &&
+          typeof (item as Partial<FieldError>).message === 'string',
+      )
+    : [];
   return new AdminApiError(
     res.status,
     code,
     detail,
     Number.isFinite(parsedRetry) && parsedRetry > 0 ? parsedRetry : undefined,
+    errors,
   );
 }
 
