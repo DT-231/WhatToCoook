@@ -13,17 +13,42 @@ type Props = {
   locale: Locale;
   m: Messages;
   ingredients: readonly CatalogIngredient[];
-  selectedIds: ReadonlySet<string>;
-  offIds: ReadonlySet<string>;
+  selectedIds?: ReadonlySet<string>;
+  offIds?: ReadonlySet<string>;
   onSelect: (ingredient: CatalogIngredient) => void;
   inputRef?: RefObject<HTMLInputElement | null>;
+  mode?: 'kitchen' | 'catalog';
+  inputId?: string;
+  label?: string;
+  placeholder?: string;
+  hint?: string | null;
+  error?: string;
 };
 
-export function IngredientCombobox({ locale, m, ingredients, selectedIds, offIds, onSelect, inputRef }: Props) {
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
+
+export function IngredientCombobox({
+  locale,
+  m,
+  ingredients,
+  selectedIds = EMPTY_ID_SET,
+  offIds = EMPTY_ID_SET,
+  onSelect,
+  inputRef,
+  mode = 'kitchen',
+  inputId: customInputId,
+  label,
+  placeholder,
+  hint,
+  error,
+}: Props) {
   const baseId = useId();
-  const inputId = `${baseId}-input`;
+  const inputId = customInputId ?? `${baseId}-input`;
   const hintId = `${baseId}-hint`;
+  const errorId = `${inputId}-error`;
   const listboxId = `${baseId}-listbox`;
+  const isKitchenMode = mode === 'kitchen';
+  const resolvedHint = hint === undefined ? (isKitchenMode ? m.kitchen.searchHint : null) : hint;
 
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -117,7 +142,7 @@ export function IngredientCombobox({ locale, m, ingredients, selectedIds, offIds
       }}
     >
       <label htmlFor={inputId} className="font-display text-sm leading-[normal] font-bold text-ink">
-        {m.kitchen.searchLabel}
+        {label ?? m.kitchen.searchLabel}
       </label>
 
       <div className="relative">
@@ -139,12 +164,16 @@ export function IngredientCombobox({ locale, m, ingredients, selectedIds, offIds
           role="combobox"
           autoComplete="off"
           value={query}
-          placeholder={m.kitchen.searchPlaceholder}
+          placeholder={placeholder ?? m.kitchen.searchPlaceholder}
           aria-autocomplete="list"
           aria-expanded={showListbox}
           aria-controls={showListbox ? listboxId : undefined}
           aria-activedescendant={activeOptionId}
-          aria-describedby={hintId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={
+            [resolvedHint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') ||
+            undefined
+          }
           onChange={(event) => {
             const next = event.target.value;
             setQuery(next);
@@ -155,7 +184,10 @@ export function IngredientCombobox({ locale, m, ingredients, selectedIds, offIds
             if (hasQuery) setIsOpen(true);
           }}
           onKeyDown={handleKeyDown}
-          className="min-h-11 w-full rounded-nb border-3 border-ink bg-white py-3 pr-3.5 pl-10 text-base text-ink shadow-nb-sm placeholder:text-ink-muted focus-visible:shadow-nb"
+          className={[
+            'min-h-11 w-full rounded-nb border-3 bg-white py-3 pr-3.5 pl-10 text-base text-ink shadow-nb-sm placeholder:text-ink-muted focus-visible:shadow-nb',
+            error ? 'border-red' : 'border-ink',
+          ].join(' ')}
         />
       </div>
 
@@ -194,12 +226,12 @@ export function IngredientCombobox({ locale, m, ingredients, selectedIds, offIds
                   {sub && <span className="text-sm leading-snug text-ink-muted">{sub}</span>}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  {item.defaultAvailable && (
+                  {isKitchenMode && item.defaultAvailable && (
                     <span className="rounded-full border-2 border-ink bg-paper px-2 py-0.5 font-display text-xs leading-[normal] font-bold text-ink">
                       {m.kitchen.defaultStapleTag}
                     </span>
                   )}
-                  {isAlreadyActive && (
+                  {isKitchenMode && isAlreadyActive && (
                     <span className="rounded-full border-2 border-ink bg-green px-2 py-0.5 font-display text-xs leading-[normal] font-bold text-ink">
                       ✓ {m.kitchen.alreadySelected}
                     </span>
@@ -227,9 +259,17 @@ export function IngredientCombobox({ locale, m, ingredients, selectedIds, offIds
         </div>
       )}
 
-      <p id={hintId} className="m-0 text-sm leading-snug text-ink-muted">
-        {m.kitchen.searchHint}
-      </p>
+      {error && (
+        <p id={errorId} className="!m-0 rounded-nb bg-error-bg px-2 py-0.5 text-sm text-ink">
+          ⚠ {error}
+        </p>
+      )}
+
+      {resolvedHint && (
+        <p id={hintId} className="m-0 text-sm leading-snug text-ink-muted">
+          {resolvedHint}
+        </p>
+      )}
     </div>
   );
 }

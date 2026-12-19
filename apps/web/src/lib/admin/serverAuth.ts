@@ -15,19 +15,31 @@ function getApiBaseUrl(): string {
   return process.env.API_BASE_URL ?? 'http://localhost:8080';
 }
 
-export async function getServerAdminSession(): Promise<ServerAdminSession> {
+export async function readServerAdminRequestContext(): Promise<{
+  hadSessionCookie: boolean;
+  cookieHeader: string;
+  baseUrl: URL | null;
+}> {
   const cookieStore = await cookies();
   const allCookies = cookieStore.getAll();
   const hadSessionCookie = allCookies.some((c) => c.name === 'JSESSIONID' && c.value.length > 0);
   const cookieHeader = allCookies.map((c) => `${c.name}=${c.value}`).join('; ');
-
-  let targetUrl: URL;
+  let baseUrl: URL | null = null;
   try {
-    const base = new URL(getApiBaseUrl());
-    targetUrl = new URL('/api/auth/me', base.origin);
+    baseUrl = new URL(getApiBaseUrl());
   } catch {
+    baseUrl = null;
+  }
+  return { hadSessionCookie, cookieHeader, baseUrl };
+}
+
+export async function getServerAdminSession(): Promise<ServerAdminSession> {
+  const { hadSessionCookie, cookieHeader, baseUrl } = await readServerAdminRequestContext();
+  if (!baseUrl) {
     return { status: 'error' };
   }
+
+  const targetUrl = new URL('/api/auth/me', baseUrl.origin);
 
   try {
     const res = await fetch(targetUrl, {

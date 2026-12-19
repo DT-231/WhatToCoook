@@ -1,0 +1,572 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { AdminWithdrawModal } from '@/components/admin/AdminWithdrawModal';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { Toast } from '@/components/ui/Toast';
+import { AdminApiError } from '@/lib/admin/clientAuth';
+import {
+  ADMIN_STATUS_META,
+  formatAdminDateTime,
+  listAdminRecipes,
+  transitionAdminRecipeStatus,
+  type AdminRecipeListItem,
+  type AdminRecipeStatus,
+} from '@/lib/admin/recipes';
+import type { PublicCatalog } from '@/lib/kitchen/catalog';
+import { pickLocalizedName } from '@/lib/recipe/detail';
+
+const PAGE_SIZE = 20;
+
+const STATUS_FILTER_OPTIONS: ReadonlyArray<{ value: AdminRecipeStatus | ''; label: string }> = [
+  { value: '', label: 'Tất cả' },
+  { value: 'draft', label: 'Bản nháp' },
+  { value: 'approved', label: 'Đã đăng' },
+  { value: 'withdrawn', label: 'Đã rút' },
+];
+
+const actionLinkClass =
+  'inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-white px-3.5 py-2 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:bg-paper hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-1px,-1px)] motion-safe:active:[transform:translate(2px,2px)]';
+
+type Props = {
+  catalog: PublicCatalog | null;
+};
+
+export function AdminRecipeListClient({ catalog }: Props) {
+  const [statusFilter, setStatusFilter] = useState<AdminRecipeStatus | ''>('');
+  const [cuisineId, setCuisineId] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [committedQuery, setCommittedQuery] = useState('');
+  const [page, setPage] = useState(0);
+
+  const [items, setItems] = useState<AdminRecipeListItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
+
+  const [withdrawTarget, setWithdrawTarget] = useState<AdminRecipeListItem | null>(null);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const requestCounterRef = useRef(0);
+
+  const triggerReload = useCallback(() => {
+    setLoading(true);
+    setLoadError(null);
+    setReloadNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    const reqId = ++requestCounterRef.current;
+    listAdminRecipes({
+      status: statusFilter,
+      cuisineId: cuisineId || undefined,
+      q: committedQuery || undefined,
+      page,
+      size: PAGE_SIZE,
+    })
+      .then((res) => {
+        if (reqId !== requestCounterRef.current) return;
+        setItems(res.items);
+        setTotal(res.total);
+        setLoadError(null);
+      })
+      .catch((err) => {
+        if (reqId !== requestCounterRef.current) return;
+        if (err instanceof AdminApiError && err.status === 401) {
+          setLoadError('Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi bấm Thử lại để tải danh sách.');
+          return;
+        }
+        setLoadError(
+          err instanceof AdminApiError && err.status === 400
+            ? err.detail
+            : 'Chưa tải được dữ liệu. Thử lại.',
+        );
+      })
+      .finally(() => {
+        if (reqId === requestCounterRef.current) {
+          setLoading(false);
+        }
+      });
+  }, [statusFilter, cuisineId, committedQuery, page, reloadNonce]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  function handleSearchSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setLoading(true);
+    setLoadError(null);
+    setPage(0);
+    setCommittedQuery(searchInput.trim());
+    setReloadNonce((n) => n + 1);
+  }
+
+  function handleClearFilters() {
+    setLoading(true);
+    setLoadError(null);
+    setStatusFilter('');
+    setCuisineId('');
+    setSearchInput('');
+    setCommittedQuery('');
+    setPage(0);
+    setReloadNonce((n) => n + 1);
+  }
+
+  async function handleConfirmWithdraw(reason: string) {
+    if (!withdrawTarget || actionBusyId) return;
+    setWithdrawError(null);
+    setActionBusyId(withdrawTarget.id);
+    try {
+      await transitionAdminRecipeStatus(withdrawTarget.id, {
+        to: 'withdrawn',
+        version: withdrawTarget.version,
+        reason: reason || undefined,
+      });
+      const title = withdrawTarget.title;
+      setWithdrawTarget(null);
+      setToast({
+        tone: 'success',
+        message: `Đã ghi nhận quyết định. Đã rút công khai "${title}".`,
+      });
+      triggerReload();
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setWithdrawError('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại rồi thử lại.');
+      } else if (err instanceof AdminApiError && err.status === 409) {
+        setWithdrawError('Nội dung đã thay đổi. Hãy tải lại danh sách trước khi tiếp tục.');
+        triggerReload();
+      } else {
+        setWithdrawError(
+          err instanceof AdminApiError
+            ? err.detail
+            : 'Chưa rút công khai được. Vui lòng thử lại.',
+        );
+      }
+    } finally {
+      setActionBusyId(null);
+    }
+  }
+
+  async function handleRestoreToDraft(item: AdminRecipeListItem) {
+    if (actionBusyId) return;
+    setToast(null);
+    setActionBusyId(item.id);
+    try {
+      await transitionAdminRecipeStatus(item.id, {
+        to: 'draft',
+        version: item.version,
+      });
+      setToast({
+        tone: 'success',
+        message: `Đã khôi phục "${item.title}" về Bản nháp. Công thức vẫn chưa công khai cho tới khi được Công bố lại.`,
+      });
+      triggerReload();
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
+      if (err instanceof AdminApiError && err.status === 409) {
+        setToast({
+          tone: 'error',
+          message: 'Nội dung đã thay đổi. Đã tải lại danh sách mới nhất.',
+        });
+        triggerReload();
+      } else {
+        setToast({
+          tone: 'error',
+          message:
+            err instanceof AdminApiError
+              ? err.detail
+              : 'Chưa khôi phục được về nháp. Vui lòng thử lại.',
+        });
+      }
+    } finally {
+      setActionBusyId(null);
+    }
+  }
+
+  const hasActiveFilters = Boolean(statusFilter || cuisineId || committedQuery);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="!m-0 font-display text-xl leading-tight font-extrabold text-ink md:text-2xl">
+            Công thức
+          </h1>
+          <p className="!m-0 font-mono text-xs text-ink-muted">
+            {loading ? 'Đang tải danh sách…' : `${total} công thức`}
+          </p>
+        </div>
+
+        <Link
+          href="/admin/recipes/new"
+          className="inline-flex min-h-11 w-full items-center justify-center rounded-nb border-3 border-ink bg-orange px-5 py-2.5 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb-hover active:shadow-nb-none motion-safe:hover:[transform:translate(-2px,-2px)] motion-safe:active:[transform:translate(4px,4px)] sm:w-auto"
+        >
+          + Tạo công thức
+        </Link>
+      </div>
+
+      {toast && <Toast tone={toast.tone} message={toast.message} />}
+
+      <form onSubmit={handleSearchSubmit} className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 lg:flex-row">
+          <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:gap-0">
+            <label htmlFor="admin-recipe-search" className="sr-only">
+              Tìm theo tên món
+            </label>
+            <input
+              id="admin-recipe-search"
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Tìm theo tên món…"
+              className="min-h-11 min-w-0 flex-1 rounded-nb border-3 border-ink bg-white px-3.5 py-2.5 text-base text-ink shadow-nb-sm focus-visible:shadow-nb sm:rounded-r-none"
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              className="sm:rounded-l-none sm:border-l-0"
+            >
+              Tìm
+            </Button>
+          </div>
+
+          <div className="flex flex-col gap-1 lg:w-[240px]">
+            <label htmlFor="admin-recipe-cuisine-filter" className="sr-only">
+              Lọc nhóm ẩm thực
+            </label>
+            <select
+              id="admin-recipe-cuisine-filter"
+              value={cuisineId}
+              onChange={(e) => {
+                setLoading(true);
+                setLoadError(null);
+                setCuisineId(e.target.value);
+                setPage(0);
+              }}
+              className="min-h-11 w-full rounded-nb border-3 border-ink bg-white px-3 py-2.5 font-body text-sm font-bold text-ink shadow-nb-sm focus-visible:shadow-nb"
+            >
+              <option value="">Nhóm ẩm thực: Tất cả</option>
+              {(catalog?.cuisines ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {pickLocalizedName(c, 'vi') ?? c.id}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Lọc theo trạng thái">
+          {STATUS_FILTER_OPTIONS.map((opt) => {
+            const active = statusFilter === opt.value;
+            return (
+              <button
+                key={opt.value || 'all'}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setLoading(true);
+                  setLoadError(null);
+                  setStatusFilter(opt.value);
+                  setPage(0);
+                }}
+                className={[
+                  'inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-nb border-3 border-ink px-4 py-2 font-mono text-sm font-bold text-ink',
+                  active ? 'bg-yellow shadow-nb-sm' : 'bg-white hover:bg-paper',
+                ].join(' ')}
+              >
+                {active && <span aria-hidden="true">✓</span>}
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-nb border-2 border-ink bg-paper px-3.5 py-2 font-mono text-xs font-bold text-ink hover:bg-white"
+            >
+              Xóa bộ lọc
+            </button>
+          )}
+        </div>
+      </form>
+
+      {loading ? (
+        <Card className="flex flex-col gap-3 p-4" aria-busy="true" aria-label="Đang tải danh sách công thức">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="h-16 rounded-nb border-2 border-ink/30 bg-paper motion-safe:animate-pulse"
+            />
+          ))}
+        </Card>
+      ) : loadError ? (
+        <Card>
+          <ErrorState
+            message={loadError}
+            retryLabel="Thử lại"
+            onRetry={() => triggerReload()}
+          />
+        </Card>
+      ) : items.length === 0 ? (
+        <Card className="flex flex-col items-center gap-4 text-center">
+          <EmptyState
+            message={
+              hasActiveFilters
+                ? 'Không tìm thấy công thức phù hợp với bộ lọc hiện tại.'
+                : 'Chưa có công thức nào trong hệ thống.'
+            }
+          />
+          {hasActiveFilters ? (
+            <Button type="button" variant="secondary" onClick={handleClearFilters}>
+              Xóa bộ lọc
+            </Button>
+          ) : (
+            <Link
+              href="/admin/recipes/new"
+              className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-orange px-5 py-2.5 font-display text-sm font-bold text-ink no-underline shadow-nb"
+            >
+              + Tạo công thức đầu tiên
+            </Link>
+          )}
+        </Card>
+      ) : (
+        <>
+          {/* Bảng desktop >= 1024px */}
+          <div className="hidden overflow-hidden rounded-nb border-3 border-ink bg-white shadow-nb lg:block">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b-3 border-ink bg-yellow font-mono text-xs font-bold tracking-wider text-ink uppercase">
+                  <th scope="col" className="px-4 py-3">
+                    Tên món
+                  </th>
+                  <th scope="col" className="px-4 py-3">
+                    Nhóm
+                  </th>
+                  <th scope="col" className="px-4 py-3">
+                    Trạng thái
+                  </th>
+                  <th scope="col" className="px-4 py-3">
+                    Cập nhật
+                  </th>
+                  <th scope="col" className="px-4 py-3 text-right">
+                    Thao tác
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y-2 divide-ink">
+                {items.map((item) => {
+                  const statusMeta = ADMIN_STATUS_META[item.status] ?? {
+                    label: item.status,
+                    badgeClass: 'bg-white',
+                  };
+                  const busy = actionBusyId === item.id;
+                  const editHref = `/admin/recipes/${encodeURIComponent(item.id)}`;
+                  const previewHref = `/admin/recipes/${encodeURIComponent(item.id)}/preview`;
+
+                  return (
+                    <tr key={item.id} className="align-middle hover:bg-paper/45">
+                      <td className="max-w-[280px] px-4 py-3">
+                        <div className="font-display text-base leading-snug font-bold break-words text-ink">
+                          {item.title}
+                        </div>
+                        <div className="font-mono text-xs break-all text-ink-muted">
+                          {item.id}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-sm font-bold text-ink">
+                        {pickLocalizedName(item.cuisine, 'vi') ?? 'Chưa phân loại'}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex items-center rounded-full border-2 border-ink px-2.5 py-0.5 font-mono text-xs font-bold text-ink ${statusMeta.badgeClass}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-ink-muted">
+                        {formatAdminDateTime(item.updatedAt)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Link href={editHref} className={actionLinkClass}>
+                            Sửa
+                          </Link>
+                          <Link href={previewHref} className={actionLinkClass}>
+                            Xem trước
+                          </Link>
+                          {item.status === 'approved' && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={busy}
+                              onClick={() => {
+                                setWithdrawError(null);
+                                setWithdrawTarget(item);
+                              }}
+                              className="px-3.5 py-2 text-sm shadow-nb-sm"
+                            >
+                              Rút công khai
+                            </Button>
+                          )}
+                          {item.status === 'withdrawn' && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={busy}
+                              aria-busy={busy || undefined}
+                              onClick={() => void handleRestoreToDraft(item)}
+                              className="px-3.5 py-2 text-sm shadow-nb-sm"
+                            >
+                              {busy ? 'Đang khôi phục…' : 'Khôi phục về nháp'}
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Danh sách thẻ 375px / 768px */}
+          <div className="divide-y-2 divide-ink overflow-hidden rounded-nb border-3 border-ink bg-white shadow-nb lg:hidden">
+            {items.map((item) => {
+              const statusMeta = ADMIN_STATUS_META[item.status] ?? {
+                label: item.status,
+                badgeClass: 'bg-white',
+              };
+              const busy = actionBusyId === item.id;
+              const editHref = `/admin/recipes/${encodeURIComponent(item.id)}`;
+              const previewHref = `/admin/recipes/${encodeURIComponent(item.id)}/preview`;
+
+              return (
+                <article key={item.id} className="flex flex-col gap-3 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <h2 className="!m-0 font-display text-base leading-snug font-extrabold break-words text-ink">
+                        {item.title}
+                      </h2>
+                      <p className="!m-0 mt-0.5 font-mono text-xs break-all text-ink-muted">
+                        {item.id}
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex shrink-0 items-center rounded-full border-2 border-ink px-2.5 py-0.5 font-mono text-xs font-bold text-ink ${statusMeta.badgeClass}`}
+                    >
+                      {statusMeta.label}
+                    </span>
+                  </div>
+
+                  <p className="!m-0 font-mono text-xs text-ink-muted">
+                    {pickLocalizedName(item.cuisine, 'vi') ?? 'Chưa phân loại'} ·{' '}
+                    {formatAdminDateTime(item.updatedAt)}
+                  </p>
+
+                  <div className="flex flex-wrap gap-2">
+                    <Link href={editHref} className={actionLinkClass}>
+                      Sửa
+                    </Link>
+                    <Link href={previewHref} className={actionLinkClass}>
+                      Xem trước
+                    </Link>
+                    {item.status === 'approved' && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => {
+                          setWithdrawError(null);
+                          setWithdrawTarget(item);
+                        }}
+                        className="px-3.5 py-2 text-sm shadow-nb-sm"
+                      >
+                        Rút công khai
+                      </Button>
+                    )}
+                    {item.status === 'withdrawn' && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        aria-busy={busy || undefined}
+                        onClick={() => void handleRestoreToDraft(item)}
+                        className="px-3.5 py-2 text-sm shadow-nb-sm"
+                      >
+                        {busy ? 'Đang khôi phục…' : 'Khôi phục về nháp'}
+                      </Button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {totalPages > 1 && (
+            <nav
+              aria-label="Phân trang công thức"
+              className="flex flex-wrap items-center justify-between gap-3 pt-1"
+            >
+              <p className="!m-0 font-mono text-xs text-ink-muted">
+                Trang {page + 1} / {totalPages} · {total} công thức
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={page === 0}
+                  onClick={() => {
+                    setLoading(true);
+                    setLoadError(null);
+                    setPage((p) => Math.max(0, p - 1));
+                  }}
+                  className="px-4 py-2 text-sm"
+                >
+                  ← Trang trước
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={page + 1 >= totalPages}
+                  onClick={() => {
+                    setLoading(true);
+                    setLoadError(null);
+                    setPage((p) => p + 1);
+                  }}
+                  className="px-4 py-2 text-sm"
+                >
+                  Trang sau →
+                </Button>
+              </div>
+            </nav>
+          )}
+        </>
+      )}
+
+      <AdminWithdrawModal
+        open={Boolean(withdrawTarget)}
+        targetKey={withdrawTarget?.id ?? ''}
+        recipeTitle={withdrawTarget?.title ?? ''}
+        submitting={Boolean(withdrawTarget && actionBusyId === withdrawTarget.id)}
+        errorMessage={withdrawError}
+        onConfirm={handleConfirmWithdraw}
+        onCancel={() => {
+          setWithdrawError(null);
+          setWithdrawTarget(null);
+        }}
+      />
+    </div>
+  );
+}
