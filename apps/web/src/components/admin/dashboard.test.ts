@@ -152,10 +152,10 @@ describe('T18 AdminOverview rendering states', () => {
     expect(html).toContain('>6<');
     expect(html).toContain('Canh cà chua trứng');
     expect(html).toContain('Chưa có dữ liệu');
-    // Unbuilt links/fake analytics hidden per UI01/AQ-03
+    expect(html).toContain('/admin/analytics');
+    // Unbuilt links/fake analytics stay hidden per UI01/AQ-03
     expect(html).not.toContain('12.480');
     expect(html).not.toContain('LƯỢT TÌM KIẾM');
-    expect(html).not.toContain('/admin/analytics');
     expect(html).not.toContain('/admin/members');
     expect(html).not.toContain('/admin/policies');
   });
@@ -190,9 +190,55 @@ describe('T18 AdminOverview rendering states', () => {
 
     expect(errorHtml).toContain(ADMIN_DASHBOARD_ERROR_MESSAGE);
     expect(errorHtml).toContain('Thử lại');
-    expect(errorHtml).toContain('Chưa có dữ liệu');
+    expect(errorHtml).not.toContain('Chưa có dữ liệu');
     expect(errorHtml).not.toContain('ĐÃ ĐĂNG');
     expect(errorHtml).not.toContain('NGUYÊN LIỆU');
+  });
+
+  it('renders live T20 views total and top recipe links when views block is ok, and isolates views error', () => {
+    const okViewsHtml = renderToStaticMarkup(
+      createElement(AdminOverview, {
+        username: 'po-owner',
+        initialDashboard: {
+          ...SAMPLE_DASHBOARD,
+          views: {
+            status: 'ok',
+            windowDays: 7,
+            timezone: 'Asia/Ho_Chi_Minh',
+            totalViews: 128,
+            topRecipes: [
+              {
+                id: 'pho-bo',
+                title: 'Phở bò',
+                status: 'approved',
+                views: 92,
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(okViewsHtml).toContain('>128<');
+    expect(okViewsHtml).toContain('Phở bò');
+    expect(okViewsHtml).toContain('/admin/analytics/pho-bo');
+    expect(okViewsHtml).toContain('/admin/analytics');
+
+    const isolatedViewsErrorHtml = renderToStaticMarkup(
+      createElement(AdminOverview, {
+        username: 'po-owner',
+        initialDashboard: {
+          ...SAMPLE_DASHBOARD,
+          views: {
+            status: 'error',
+            windowDays: 7,
+            timezone: 'Asia/Ho_Chi_Minh',
+          },
+        },
+      }),
+    );
+    expect(isolatedViewsErrorHtml).toContain('ĐÃ ĐĂNG');
+    expect(isolatedViewsErrorHtml).toContain(ADMIN_DASHBOARD_ERROR_MESSAGE);
+    expect(isolatedViewsErrorHtml).not.toContain('Chưa có dữ liệu');
   });
 });
 

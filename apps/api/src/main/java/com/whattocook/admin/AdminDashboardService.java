@@ -6,6 +6,7 @@ import com.whattocook.admin.AdminDashboardController.DashboardBlock;
 import com.whattocook.admin.AdminDashboardController.DashboardViewsBlock;
 import com.whattocook.admin.AdminDashboardController.RecentRecipeEditDto;
 import com.whattocook.admin.AdminDashboardController.RecipeStatusCountsDto;
+import com.whattocook.analytics.ViewAnalyticsService.DashboardViewsSummary;
 import com.whattocook.catalog.CatalogController.Name;
 import com.whattocook.catalog.CatalogController.RefDto;
 import com.whattocook.catalog.CatalogRepositories.CatalogCountsRow;
@@ -57,10 +58,28 @@ public class AdminDashboardService {
         DashboardBlock<RecipeStatusCountsDto> recipes = loadRecipesBlock();
         DashboardBlock<CatalogCountsDto> catalog = loadCatalogBlock();
         DashboardBlock<List<RecentRecipeEditDto>> recentEdits = loadRecentEditsBlock();
-        // T20 chưa triển khai: luôn báo unavailable (không ghi 0 giả, không tự bật tracking).
-        DashboardViewsBlock views =
-                new DashboardViewsBlock("unavailable", DEFAULT_VIEWS_WINDOW_DAYS, REPORT_TIMEZONE);
+        DashboardViewsBlock views = loadViewsBlock();
         return new AdminDashboardResponse(generatedAt, REPORT_TIMEZONE, recipes, catalog, recentEdits, views);
+    }
+
+    private DashboardViewsBlock loadViewsBlock() {
+        try {
+            DashboardViewsSummary summary = blockReader.loadViewsSummary(DEFAULT_VIEWS_WINDOW_DAYS);
+            if (summary == null) {
+                return new DashboardViewsBlock("unavailable", DEFAULT_VIEWS_WINDOW_DAYS, REPORT_TIMEZONE);
+            }
+            return new DashboardViewsBlock(
+                    summary.status(),
+                    summary.windowDays(),
+                    summary.timezone(),
+                    summary.rangeStartUtc(),
+                    summary.rangeEndUtcExclusive(),
+                    summary.totalViews(),
+                    summary.topRecipes());
+        } catch (RuntimeException ex) {
+            log.warn("Admin dashboard views unavailable: {}", ex.getClass().getSimpleName());
+            return new DashboardViewsBlock("error", DEFAULT_VIEWS_WINDOW_DAYS, REPORT_TIMEZONE);
+        }
     }
 
     private DashboardBlock<RecipeStatusCountsDto> loadRecipesBlock() {

@@ -1,6 +1,8 @@
 package com.whattocook.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.whattocook.analytics.ViewEventRateLimiter;
+import com.whattocook.analytics.ViewEventRateLimiterFilter;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -30,6 +32,7 @@ import org.springframework.security.web.authentication.session.SessionAuthentica
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.firewall.HttpFirewall;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
@@ -154,11 +157,15 @@ public class SecurityConfig {
                 SecurityContextRepository securityContextRepository,
                 SecurityProblemDetailWriter problemWriter,
                 AdminAccountService adminAccountService,
+                ViewEventRateLimiter viewEventRateLimiter,
+                ObjectMapper objectMapper,
                 @Value("${server.servlet.session.timeout:30m}") Duration sessionIdleTimeout,
                 @Value("${whattocook.auth.session-absolute-timeout:8h}") Duration sessionAbsoluteTimeout,
                 Clock clock)
                 throws Exception {
             CsrfTokenRequestAttributeHandler csrfAttrHandler = new CsrfTokenRequestAttributeHandler();
+            ViewEventRateLimiterFilter viewEventRateLimiterFilter =
+                    new ViewEventRateLimiterFilter(viewEventRateLimiter, objectMapper, problemWriter);
             AdminSessionValidationFilter sessionValidationFilter = new AdminSessionValidationFilter(
                     adminAccountService, problemWriter, sessionIdleTimeout, sessionAbsoluteTimeout, clock);
 
@@ -180,6 +187,7 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
                             .requestMatchers("/api/admin/**").hasRole("ADMIN")
                             .anyRequest().denyAll())
+                    .addFilterBefore(viewEventRateLimiterFilter, CsrfFilter.class)
                     .addFilterBefore(sessionValidationFilter, AuthorizationFilter.class)
                     .exceptionHandling(ex -> ex
                             .authenticationEntryPoint((req, res, authEx) -> problemWriter.write(

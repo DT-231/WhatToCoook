@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { Toast } from '@/components/ui/Toast';
+import { formatDashboardCount } from '@/lib/admin/dashboard';
 import { AdminApiError } from '@/lib/admin/clientAuth';
 import {
   ADMIN_STATUS_META,
@@ -34,6 +35,12 @@ const STATUS_FILTER_OPTIONS: ReadonlyArray<{ value: AdminRecipeStatus | ''; labe
 
 const actionLinkClass =
   'inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-white px-3.5 py-2 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:bg-paper hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-1px,-1px)] motion-safe:active:[transform:translate(2px,2px)]';
+
+function formatRecipeViews7d(views7d: number | null | undefined): string {
+  return typeof views7d === 'number' && Number.isFinite(views7d)
+    ? formatDashboardCount(views7d)
+    : '—';
+}
 
 type Props = {
   catalog: PublicCatalog | null;
@@ -379,6 +386,9 @@ function AdminRecipeListClientInner({
                   <th scope="col" className="px-4 py-3">
                     Trạng thái
                   </th>
+                  <th scope="col" className="px-4 py-3 text-right whitespace-nowrap">
+                    Lượt xem (7N)
+                  </th>
                   <th scope="col" className="px-4 py-3">
                     Cập nhật
                   </th>
@@ -396,6 +406,9 @@ function AdminRecipeListClientInner({
                   const busy = actionBusyId === item.id;
                   const editHref = `/admin/recipes/${encodeURIComponent(item.id)}`;
                   const previewHref = `/admin/recipes/${encodeURIComponent(item.id)}/preview`;
+                  const analyticsHref = `/admin/analytics/${encodeURIComponent(item.id)}`;
+                  const views7dText = formatRecipeViews7d(item.views7d);
+                  const viewsMeasured = typeof item.views7d === 'number' && Number.isFinite(item.views7d);
 
                   return (
                     <tr key={item.id} className="align-middle hover:bg-paper/45">
@@ -417,6 +430,22 @@ function AdminRecipeListClientInner({
                           {statusMeta.label}
                         </span>
                       </td>
+                      <td
+                        className="px-4 py-3 text-right font-mono text-sm font-bold text-ink"
+                        title={viewsMeasured ? `${views7dText} lượt xem 7 ngày` : 'Chưa đo (không phải 0)'}
+                      >
+                        <Link
+                          href={analyticsHref}
+                          className="inline-flex min-h-11 items-center justify-end px-1 text-ink no-underline underline-offset-2 hover:underline"
+                          aria-label={
+                            viewsMeasured
+                              ? `Thống kê ${item.title}: ${views7dText} lượt xem 7 ngày`
+                              : `Thống kê ${item.title}: chưa đo (không phải 0)`
+                          }
+                        >
+                          {views7dText}
+                        </Link>
+                      </td>
                       <td className="px-4 py-3 font-mono text-xs text-ink-muted">
                         {formatAdminDateTime(item.updatedAt)}
                       </td>
@@ -427,6 +456,9 @@ function AdminRecipeListClientInner({
                           </Link>
                           <Link href={previewHref} className={actionLinkClass}>
                             Xem trước
+                          </Link>
+                          <Link href={analyticsHref} className={actionLinkClass}>
+                            Thống kê
                           </Link>
                           {item.status === 'pending_review' && (
                             <Link
@@ -485,6 +517,9 @@ function AdminRecipeListClientInner({
               const busy = actionBusyId === item.id;
               const editHref = `/admin/recipes/${encodeURIComponent(item.id)}`;
               const previewHref = `/admin/recipes/${encodeURIComponent(item.id)}/preview`;
+              const analyticsHref = `/admin/analytics/${encodeURIComponent(item.id)}`;
+              const views7dText = formatRecipeViews7d(item.views7d);
+              const viewsMeasured = typeof item.views7d === 'number' && Number.isFinite(item.views7d);
 
               return (
                 <article key={item.id} className="flex flex-col gap-3 p-4">
@@ -506,6 +541,7 @@ function AdminRecipeListClientInner({
 
                   <p className="!m-0 font-mono text-xs text-ink-muted">
                     {pickLocalizedName(item.cuisine, 'vi') ?? 'Chưa phân loại'} ·{' '}
+                    {viewsMeasured ? `${views7dText} lượt xem (7N)` : 'Lượt xem (7N): Chưa đo'} ·{' '}
                     {formatAdminDateTime(item.updatedAt)}
                   </p>
 
@@ -515,6 +551,9 @@ function AdminRecipeListClientInner({
                     </Link>
                     <Link href={previewHref} className={actionLinkClass}>
                       Xem trước
+                    </Link>
+                    <Link href={analyticsHref} className={actionLinkClass}>
+                      Thống kê
                     </Link>
                     {item.status === 'pending_review' && (
                       <Link

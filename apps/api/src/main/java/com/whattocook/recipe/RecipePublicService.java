@@ -34,7 +34,7 @@ public class RecipePublicService {
                 .toList();
     }
 
-    static boolean isLookupCandidate(String id) {
+    public static boolean isLookupCandidate(String id) {
         return NameNormalizer.hasText(id)
                 && id.indexOf('\0') < 0
                 && id.codePointCount(0, id.length()) <= RecipeValidator.MAX_ID_LENGTH;

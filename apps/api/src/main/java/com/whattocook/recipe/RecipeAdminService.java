@@ -10,6 +10,8 @@ import static com.whattocook.common.validation.ValidationResult.TOO_LONG;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.whattocook.analytics.ViewAnalyticsService;
+import com.whattocook.analytics.ViewAnalyticsService.RecipeViews7dSnapshot;
 import com.whattocook.audit.AuditService;
 import com.whattocook.catalog.CatalogController.Name;
 import com.whattocook.catalog.CatalogController.RefDto;
@@ -86,6 +88,7 @@ public class RecipeAdminService {
     private final EntityManager entityManager;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ViewAnalyticsService viewAnalyticsService;
 
     public RecipeAdminService(
             RecipeAdminRepository recipes,
@@ -95,6 +98,19 @@ public class RecipeAdminService {
             EntityManager entityManager,
             ObjectMapper objectMapper,
             Clock clock) {
+        this(recipes, catalogIds, recipeValidator, auditService, entityManager, objectMapper, clock, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RecipeAdminService(
+            RecipeAdminRepository recipes,
+            UnitRepository catalogIds,
+            RecipeValidator recipeValidator,
+            AuditService auditService,
+            EntityManager entityManager,
+            ObjectMapper objectMapper,
+            Clock clock,
+            ViewAnalyticsService viewAnalyticsService) {
         this.recipes = recipes;
         this.catalogIds = catalogIds;
         this.recipeValidator = recipeValidator;
@@ -102,6 +118,7 @@ public class RecipeAdminService {
         this.entityManager = entityManager;
         this.objectMapper = objectMapper;
         this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.viewAnalyticsService = viewAnalyticsService;
     }
 
     @Transactional(readOnly = true)
@@ -114,6 +131,9 @@ public class RecipeAdminService {
         String qPattern = q == null ? null : "%" + escapeLike(NameNormalizer.normalize(q)) + "%";
         Page<AdminRecipeSummaryRow> resultPage =
                 recipes.findAdminRecipesPage(status, cuisineId, qPattern, PageRequest.of(page, size));
+        List<String> recipeIds = resultPage.getContent().stream().map(AdminRecipeSummaryRow::getId).toList();
+        RecipeViews7dSnapshot views7d =
+                viewAnalyticsService == null ? null : viewAnalyticsService.loadRecipeViews7d(recipeIds);
         List<RecipeAdminListItemDto> items = resultPage.getContent().stream()
                 .map(row -> new RecipeAdminListItemDto(
                         row.getId(),
@@ -123,7 +143,8 @@ public class RecipeAdminService {
                                 row.getCuisineId(),
                                 new Name(row.getCuisineNameVi(), row.getCuisineNameEn())),
                         row.getUpdatedAt(),
-                        row.getVersion()))
+                        row.getVersion(),
+                        views7d == null ? null : views7d.viewsFor(row.getId(), row.getStatus())))
                 .toList();
         return new RecipeAdminListResponse(items, resultPage.getTotalElements());
     }

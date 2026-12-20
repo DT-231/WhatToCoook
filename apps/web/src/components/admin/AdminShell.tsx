@@ -67,6 +67,7 @@ type NavItem = {
 
 const ADMIN_NAV_ITEMS: readonly NavItem[] = [
   { key: 'overview', label: 'Tổng quan', href: '/admin' },
+  { key: 'analytics', label: 'Thống kê', href: '/admin/analytics', matchPrefix: true },
   { key: 'review', label: 'Hàng chờ', href: '/admin/review', matchPrefix: true },
   { key: 'recipes', label: 'Công thức', href: '/admin/recipes', matchPrefix: true },
   { key: 'catalog', label: 'Danh mục', href: '/admin/catalog', matchPrefix: true },

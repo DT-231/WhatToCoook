@@ -80,6 +80,26 @@ whattocook:
   limits:
     max-ingredients: 50
     max-steps: 30
+  analytics:
+    enabled: ${ANALYTICS_ENABLED:true}
+    cleanup:
+      interval: ${ANALYTICS_CLEANUP_INTERVAL:5m}
+      initial-delay: ${ANALYTICS_CLEANUP_INITIAL_DELAY:5m}
+    dedupe:
+      window: ${ANALYTICS_DEDUPE_WINDOW:30m}
+      max-entries: ${ANALYTICS_DEDUPE_MAX_ENTRIES:50000}
+      cleanup-batch-size: ${ANALYTICS_DEDUPE_CLEANUP_BATCH_SIZE:5000}
+    rate-limit:
+      max-requests-per-session: ${ANALYTICS_VIEW_SESSION_LIMIT:30}
+      session-window: ${ANALYTICS_VIEW_SESSION_WINDOW:1m}
+      max-requests-global: ${ANALYTICS_VIEW_GLOBAL_LIMIT:300}
+      global-window: ${ANALYTICS_VIEW_GLOBAL_WINDOW:1m}
+      max-tracked-sessions: ${ANALYTICS_VIEW_MAX_TRACKED_SESSIONS:10000}
+    report:
+      default-window-days: 7
+      max-range-days: ${ANALYTICS_REPORT_MAX_RANGE_DAYS:90}
+      default-top-limit: 20
+      max-top-limit: 100
 
 ---
 spring:

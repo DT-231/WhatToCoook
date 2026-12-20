@@ -44,7 +44,19 @@ public class RecipeAdminController {
             Set.of("draft", "pending_review", "approved", "rejected", "withdrawn");
 
     public record RecipeAdminListItemDto(
-            String id, String title, String status, RefDto cuisine, Instant updatedAt, long version) {}
+            String id,
+            String title,
+            String status,
+            RefDto cuisine,
+            Instant updatedAt,
+            long version,
+            Long views7d) {
+
+        public RecipeAdminListItemDto(
+                String id, String title, String status, RefDto cuisine, Instant updatedAt, long version) {
+            this(id, title, status, cuisine, updatedAt, version, null);
+        }
+    }
 
     public record RecipeAdminListResponse(List<RecipeAdminListItemDto> items, long total) {
         public RecipeAdminListResponse {

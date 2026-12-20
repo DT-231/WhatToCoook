@@ -34,10 +34,21 @@ export type RecentRecipeEdit = {
   updatedAt: string;
 };
 
+export type DashboardTopRecipe = {
+  id: string;
+  title: string;
+  status: AdminRecipeStatus;
+  views: number;
+};
+
 export type DashboardViewsBlock = {
-  status: 'unavailable' | 'ok';
+  status: 'unavailable' | 'ok' | 'error';
   windowDays: number;
   timezone: string;
+  rangeStartUtc?: string | null;
+  rangeEndUtcExclusive?: string | null;
+  totalViews?: number | null;
+  topRecipes?: DashboardTopRecipe[];
 };
 
 export type AdminDashboardResponse = {
@@ -171,11 +182,53 @@ function parseViewsBlock(raw: unknown): DashboardViewsBlock {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { status: 'unavailable', windowDays: 7, timezone: ADMIN_DASHBOARD_TIMEZONE };
   }
-  const v = raw as Partial<DashboardViewsBlock>;
+  const v = raw as Partial<DashboardViewsBlock> & { topRecipes?: unknown };
+  const windowDays = isNonNegativeInteger(v.windowDays) && v.windowDays > 0 ? v.windowDays : 7;
+  const timezone =
+    typeof v.timezone === 'string' && v.timezone ? v.timezone : ADMIN_DASHBOARD_TIMEZONE;
+
+  if (v.status === 'error') {
+    return { status: 'error', windowDays, timezone };
+  }
+  if (v.status !== 'ok') {
+    return { status: 'unavailable', windowDays, timezone };
+  }
+  if (!isNonNegativeInteger(v.totalViews)) {
+    return { status: 'error', windowDays, timezone };
+  }
+  const topRecipes: DashboardTopRecipe[] = [];
+  if (Array.isArray(v.topRecipes)) {
+    for (const row of v.topRecipes) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) {
+        return { status: 'error', windowDays, timezone };
+      }
+      const r = row as Partial<DashboardTopRecipe>;
+      if (
+        typeof r.id !== 'string' ||
+        !r.id ||
+        typeof r.title !== 'string' ||
+        typeof r.status !== 'string' ||
+        !VALID_RECIPE_STATUSES.has(r.status as AdminRecipeStatus) ||
+        !isNonNegativeInteger(r.views)
+      ) {
+        return { status: 'error', windowDays, timezone };
+      }
+      topRecipes.push({
+        id: r.id,
+        title: r.title,
+        status: r.status as AdminRecipeStatus,
+        views: r.views,
+      });
+    }
+  }
   return {
-    status: v.status === 'ok' ? 'ok' : 'unavailable',
-    windowDays: isNonNegativeInteger(v.windowDays) && v.windowDays > 0 ? v.windowDays : 7,
-    timezone: typeof v.timezone === 'string' && v.timezone ? v.timezone : ADMIN_DASHBOARD_TIMEZONE,
+    status: 'ok',
+    windowDays,
+    timezone,
+    rangeStartUtc: typeof v.rangeStartUtc === 'string' ? v.rangeStartUtc : null,
+    rangeEndUtcExclusive: typeof v.rangeEndUtcExclusive === 'string' ? v.rangeEndUtcExclusive : null,
+    totalViews: v.totalViews,
+    topRecipes,
   };
 }
 

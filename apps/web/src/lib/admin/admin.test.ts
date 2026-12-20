@@ -429,7 +429,9 @@ describe('admin proxy.ts, noindex metadata, and UI components', () => {
     expect(shellHtml).toContain('Đăng xuất');
     expect(shellHtml).toContain('po-owner');
     expect(shellHtml).toContain('Tổng quan');
-    expect(shellHtml).toContain('Chưa có dữ liệu');
+    expect(shellHtml).toContain('Đang tải số liệu');
+    expect(shellHtml).toContain('Thống kê');
+    expect(shellHtml).toContain('href="/admin/analytics"');
     expect(shellHtml).toContain('Hàng chờ');
     expect(shellHtml).toContain('href="/admin/review"');
     expect(shellHtml).toContain('Công thức');

@@ -60,6 +60,11 @@ describe('/api/[...path] narrow same-origin proxy', () => {
         'x-forwarded-for': '1.2.3.4',
         forwarded: 'for=1.2.3.4;host=evil.com',
         'x-real-ip': '1.2.3.4',
+        purpose: 'prefetch',
+        'sec-purpose': 'prefetch',
+        'x-moz': 'prefetch',
+        'next-router-prefetch': '1',
+        'x-nextjs-data': '1',
       },
       body: JSON.stringify({ username: 'admin', password: 'p'.repeat(16) }),
     });
@@ -74,6 +79,11 @@ describe('/api/[...path] narrow same-origin proxy', () => {
     expect(capturedHeaders.get('forwarded')).toBeNull();
     expect(capturedHeaders.get('x-real-ip')).toBeNull();
     expect(capturedHeaders.get('host')).toBeNull();
+    expect(capturedHeaders.get('purpose')).toBeNull();
+    expect(capturedHeaders.get('sec-purpose')).toBeNull();
+    expect(capturedHeaders.get('x-moz')).toBeNull();
+    expect(capturedHeaders.get('next-router-prefetch')).toBeNull();
+    expect(capturedHeaders.get('x-nextjs-data')).toBeNull();
     expect(capturedBody).toContain('"username":"admin"');
 
     expect(res.headers.get('cache-control')).toBe('no-store');
@@ -256,5 +266,143 @@ describe('/api/[...path] narrow same-origin proxy', () => {
     });
     expect(redirectBlocked.status).toBe(502);
     expect(redirectBlocked.headers.get('location')).toBeNull();
+  });
+
+  it('proxies exact POST /api/public/events/view same-origin with cookie/CSRF/UA while blocking arbitrary /api/public/* and GET view', async () => {
+    let capturedUrl = '';
+    let capturedHeaders = new Headers();
+    let capturedBody = '';
+    const spyFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = new Headers(init?.headers);
+      capturedBody = init?.body ? Buffer.from(init.body as ArrayBuffer).toString('utf8') : '';
+      return new Response(null, { status: 204 });
+    });
+    globalThis.fetch = spyFetch as unknown as typeof fetch;
+
+    const validViewReq = new NextRequest('http://localhost:3000/api/public/events/view', {
+      method: 'POST',
+      headers: {
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        'content-type': 'application/json',
+        cookie: 'JSESSIONID=adm-1; XSRF-TOKEN=xsrf-1',
+        'x-xsrf-token': 'xsrf-1',
+        'user-agent': 'Mozilla/5.0 Chrome/120',
+        'x-forwarded-for': '1.2.3.4',
+      },
+      body: JSON.stringify({ recipeId: 'pho-bo', sessionId: 'sess-uuid-1234' }),
+    });
+    const resOk = await POST(validViewReq, {
+      params: Promise.resolve({ path: ['public', 'events', 'view'] }),
+    });
+    expect(resOk.status).toBe(204);
+    expect(capturedUrl).toBe('http://127.0.0.1:18080/api/public/events/view');
+    expect(capturedHeaders.get('cookie')).toBe('JSESSIONID=adm-1; XSRF-TOKEN=xsrf-1');
+    expect(capturedHeaders.get('x-xsrf-token')).toBe('xsrf-1');
+    expect(capturedHeaders.get('user-agent')).toBe('Mozilla/5.0 Chrome/120');
+    expect(capturedHeaders.get('x-forwarded-for')).toBeNull();
+    expect(capturedBody).toContain('"recipeId":"pho-bo"');
+
+    // Cross-origin POST /api/public/events/view -> 403 without hitting upstream
+    spyFetch.mockClear();
+    const crossOriginView = new NextRequest('http://localhost:3000/api/public/events/view', {
+      method: 'POST',
+      headers: {
+        host: 'localhost:3000',
+        origin: 'https://evil.example',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ recipeId: 'pho-bo', sessionId: 'sess-uuid-1234' }),
+    });
+    const resCross = await POST(crossOriginView, {
+      params: Promise.resolve({ path: ['public', 'events', 'view'] }),
+    });
+    expect(resCross.status).toBe(403);
+
+    // Wrong method / extra path / arbitrary public routes -> 404 without hitting upstream
+    const getView = new NextRequest('http://localhost:3000/api/public/events/view', {
+      method: 'GET',
+      headers: { host: 'localhost:3000' },
+    });
+    expect(
+      (await GET(getView, { params: Promise.resolve({ path: ['public', 'events', 'view'] }) }))
+        .status,
+    ).toBe(404);
+
+    const extraSeg = new NextRequest('http://localhost:3000/api/public/events/view/extra', {
+      method: 'POST',
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000' },
+    });
+    expect(
+      (
+        await POST(extraSeg, {
+          params: Promise.resolve({ path: ['public', 'events', 'view', 'extra'] }),
+        })
+      ).status,
+    ).toBe(404);
+
+    const arbitraryPublicGet = new NextRequest('http://localhost:3000/api/public/recipes', {
+      method: 'GET',
+      headers: { host: 'localhost:3000' },
+    });
+    expect(
+      (await GET(arbitraryPublicGet, { params: Promise.resolve({ path: ['public', 'recipes'] }) }))
+        .status,
+    ).toBe(404);
+
+    expect(spyFetch).not.toHaveBeenCalled();
+  });
+
+  it('forwards narrow prefetch headers only for exact POST /api/public/events/view and strips them on /api/admin/*', async () => {
+    let capturedHeaders = new Headers();
+    globalThis.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      capturedHeaders = new Headers(init?.headers);
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+
+    const prefetchViewReq = new NextRequest('http://localhost:3000/api/public/events/view', {
+      method: 'POST',
+      headers: {
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        'content-type': 'application/json',
+        purpose: 'prefetch',
+        'sec-purpose': 'prefetch;prerender',
+        'x-moz': 'prefetch',
+        'next-router-prefetch': '1',
+        'x-nextjs-data': '1',
+        'x-forwarded-for': '9.9.9.9',
+      },
+      body: JSON.stringify({ recipeId: 'pho-bo', sessionId: 'sess-uuid-1234' }),
+    });
+    const viewRes = await POST(prefetchViewReq, {
+      params: Promise.resolve({ path: ['public', 'events', 'view'] }),
+    });
+    expect(viewRes.status).toBe(204);
+    expect(capturedHeaders.get('purpose')).toBe('prefetch');
+    expect(capturedHeaders.get('sec-purpose')).toBe('prefetch;prerender');
+    expect(capturedHeaders.get('x-moz')).toBe('prefetch');
+    expect(capturedHeaders.get('next-router-prefetch')).toBe('1');
+    expect(capturedHeaders.get('x-nextjs-data')).toBe('1');
+    expect(capturedHeaders.get('x-forwarded-for')).toBeNull();
+
+    const adminReq = new NextRequest('http://localhost:3000/api/admin/analytics/recipes', {
+      method: 'GET',
+      headers: {
+        host: 'localhost:3000',
+        purpose: 'prefetch',
+        'sec-purpose': 'prefetch',
+        'x-moz': 'prefetch',
+        'next-router-prefetch': '1',
+        'x-nextjs-data': '1',
+      },
+    });
+    await GET(adminReq, { params: Promise.resolve({ path: ['admin', 'analytics', 'recipes'] }) });
+    expect(capturedHeaders.get('purpose')).toBeNull();
+    expect(capturedHeaders.get('sec-purpose')).toBeNull();
+    expect(capturedHeaders.get('x-moz')).toBeNull();
+    expect(capturedHeaders.get('next-router-prefetch')).toBeNull();
+    expect(capturedHeaders.get('x-nextjs-data')).toBeNull();
   });
 });

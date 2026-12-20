@@ -74,25 +74,43 @@ public final class AdminSessionValidationFilter extends OncePerRequestFilter {
 
         HttpSession session = request.getSession(false);
         Instant now = clock.instant();
+        String failureDetail = validateActiveSessionFailureReason(
+                auth, session, adminAccountService, idleTimeout, absoluteTimeout, now);
+        if (failureDetail != null) {
+            invalidateAndWriteUnauthorized(request, response, session, failureDetail);
+            return;
+        }
+        if (auth.getPrincipal() instanceof AdminPrincipal && session != null) {
+            session.setAttribute(LAST_ACTIVE_EPOCH_MILLIS_ATTR, now.toEpochMilli());
+        }
+
+        filterChain.doFilter(request, response);
+    }
+
+    /** Kiểm tra phiên admin còn hiệu lực (idle/absolute/enabled/tokenVersion) mà không làm mới idle timestamp. */
+    public static String validateActiveSessionFailureReason(
+            Authentication auth,
+            HttpSession session,
+            AdminAccountService adminAccountService,
+            Duration idleTimeout,
+            Duration absoluteTimeout,
+            Instant now) {
         if (session != null) {
             Object rawLoginAt = session.getAttribute(LOGIN_AT_EPOCH_MILLIS_ATTR);
             if (rawLoginAt instanceof Long loginAtMillis) {
                 Instant loginAt = Instant.ofEpochMilli(loginAtMillis);
                 if (Duration.between(loginAt, now).compareTo(absoluteTimeout) >= 0) {
-                    invalidateAndWriteUnauthorized(request, response, session, "Phiên đăng nhập đã hết hạn.");
-                    return;
+                    return "Phiên đăng nhập đã hết hạn.";
                 }
                 Object rawLastActive = session.getAttribute(LAST_ACTIVE_EPOCH_MILLIS_ATTR);
                 if (rawLastActive instanceof Long lastActiveMillis) {
                     Instant lastActive = Instant.ofEpochMilli(lastActiveMillis);
                     if (Duration.between(lastActive, now).compareTo(idleTimeout) >= 0) {
-                        invalidateAndWriteUnauthorized(request, response, session, "Phiên đăng nhập đã hết hạn.");
-                        return;
+                        return "Phiên đăng nhập đã hết hạn.";
                     }
                 }
             } else if (auth.getPrincipal() instanceof AdminPrincipal) {
-                invalidateAndWriteUnauthorized(request, response, session, "Phiên đăng nhập không hợp lệ.");
-                return;
+                return "Phiên đăng nhập không hợp lệ.";
             }
         }
 
@@ -101,15 +119,10 @@ public final class AdminSessionValidationFilter extends OncePerRequestFilter {
             if (active.isEmpty()
                     || !active.get().enabled()
                     || active.get().tokenVersion() != principal.getTokenVersion()) {
-                invalidateAndWriteUnauthorized(request, response, session, "Phiên đăng nhập không còn hiệu lực.");
-                return;
-            }
-            if (session != null) {
-                session.setAttribute(LAST_ACTIVE_EPOCH_MILLIS_ATTR, now.toEpochMilli());
+                return "Phiên đăng nhập không còn hiệu lực.";
             }
         }
-
-        filterChain.doFilter(request, response);
+        return null;
     }
 
     private void invalidateAndWriteUnauthorized(
