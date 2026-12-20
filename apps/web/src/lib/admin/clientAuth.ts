@@ -9,6 +9,7 @@ export class AdminApiError extends Error {
     readonly detail: string,
     readonly retryAfterSeconds?: number,
     readonly errors: FieldError[] = [],
+    readonly recipeCount?: number,
   ) {
     super(detail || code);
   }
@@ -85,7 +86,7 @@ export async function fetchFreshCsrfToken(
 
 async function parseAdminApiError(res: Response): Promise<AdminApiError> {
   const pd = (await res.json().catch(() => null)) as
-    | { code?: unknown; detail?: unknown; errors?: unknown }
+    | { code?: unknown; detail?: unknown; errors?: unknown; recipeCount?: unknown }
     | null;
   const code = typeof pd?.code === 'string' ? pd.code : `HTTP_${res.status}`;
   const detail =
@@ -110,12 +111,17 @@ async function parseAdminApiError(res: Response): Promise<AdminApiError> {
           typeof (item as Partial<FieldError>).message === 'string',
       )
     : [];
+  const recipeCount =
+    typeof pd?.recipeCount === 'number' && Number.isFinite(pd.recipeCount) && pd.recipeCount >= 0
+      ? pd.recipeCount
+      : undefined;
   return new AdminApiError(
     res.status,
     code,
     detail,
     Number.isFinite(parsedRetry) && parsedRetry > 0 ? parsedRetry : undefined,
     errors,
+    recipeCount,
   );
 }
 

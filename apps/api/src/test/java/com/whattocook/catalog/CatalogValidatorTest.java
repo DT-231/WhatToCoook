@@ -249,4 +249,45 @@ class CatalogValidatorTest {
                         tuple("cuisines[0].name.en", TOO_LONG));
         assertThat(CatalogLookup.fromDraft(overLimit).hasIngredient(id65)).isFalse();
     }
+
+    @Test
+    void validatesSingleIngredientAgainstExistingOthersAndFlagsConflictingOwner() {
+        List<IngredientDraft> existing = List.of(
+                new IngredientDraft("tomato", new LocalizedName("Cà chua", "Tomato"), List.of("trái cà"), false),
+                new IngredientDraft("pork", new LocalizedName("Thịt heo", "Pork"), List.of("thịt lợn"), false));
+
+        // Self-update with same name/alias matching self is allowed
+        ValidationResult selfOk = validator.validateSingleIngredient(
+                new IngredientDraft("pork", new LocalizedName("Thịt heo", "Pork"), List.of("heo", "Heo"), false),
+                existing);
+        assertThat(selfOk.isValid()).isTrue();
+
+        // Collision with another ingredient's VI name, EN name, or alias reports AMBIGUOUS_ALIAS naming owner
+        ValidationResult conflict = validator.validateSingleIngredient(
+                new IngredientDraft(
+                        "new-ing",
+                        new LocalizedName("  Ca\u0300\u00A0chua ", "TRÁI CÀ"),
+                        List.of("THỊT LỢN"),
+                        false),
+                existing);
+        assertThat(conflict.errors())
+                .extracting(Violation::path, Violation::code)
+                .containsExactly(
+                        tuple("name.vi", AMBIGUOUS_ALIAS),
+                        tuple("name.en", AMBIGUOUS_ALIAS),
+                        tuple("aliases[0]", AMBIGUOUS_ALIAS));
+        assertThat(conflict.errors().get(0).message()).contains("đã thuộc về: Cà chua (tomato)");
+        assertThat(conflict.errors().get(2).message()).contains("đã thuộc về: Thịt heo (pork)");
+    }
+
+    @Test
+    void validatesSingleRefWithSharedRefRules() {
+        assertThat(validator.validateSingleRef(new RefDraft("g", new LocalizedName("g", "g"))).isValid()).isTrue();
+        assertThat(validator.validateSingleRef(new RefDraft(" ", new LocalizedName("", "x".repeat(101)))).errors())
+                .extracting(Violation::path, Violation::code)
+                .containsExactly(
+                        tuple("id", REQUIRED),
+                        tuple("name.vi", REQUIRED),
+                        tuple("name.en", TOO_LONG));
+    }
 }
