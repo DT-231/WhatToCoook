@@ -7,8 +7,8 @@ vi.mock('next/root-params', () => ({
   locale: async () => mockLocale,
 }));
 vi.mock('next/font/google', () => ({
-  Space_Grotesk: () => ({ variable: '--f-display' }),
   Be_Vietnam_Pro: () => ({ variable: '--f-body' }),
+  JetBrains_Mono: () => ({ variable: '--f-mono' }),
 }));
 
 import CatchAllNotFound from './[...rest]/page';

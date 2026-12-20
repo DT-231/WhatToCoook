@@ -224,7 +224,7 @@ export default async function ResultsPage({ params, searchParams }: PageProps) {
       {!isNameMode && (
         <Card className="flex flex-col gap-4 shadow-nb-lg sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-            <p className="m-0 font-display text-xs leading-[normal] font-bold tracking-wider text-ink-muted uppercase">
+            <p className="m-0 font-mono text-xs leading-4 font-bold tracking-[0.02em] text-ink-muted uppercase">
               {summaryLabel}
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -233,13 +233,13 @@ export default async function ResultsPage({ params, searchParams }: PageProps) {
                   {selectedItems.map((item) => (
                     <span
                       key={item.id}
-                      className="inline-flex items-center rounded-nb border-2 border-ink bg-yellow px-3 py-1 font-display text-sm leading-[normal] font-bold text-ink shadow-nb-sm"
+                      className="inline-flex items-center rounded-sm border-2 border-black bg-yellow px-3 py-1 font-mono text-sm leading-[normal] font-bold tracking-[0.02em] text-black shadow-nb-sm"
                     >
                       {item.name[locale]}
                     </span>
                   ))}
                   {enabledSpices.length > 0 && (
-                    <span className="inline-flex items-center rounded-nb border-2 border-ink bg-paper px-3 py-1 text-sm leading-snug text-ink">
+                    <span className="inline-flex items-center rounded-sm border-2 border-black bg-paper px-3 py-1 font-mono text-sm leading-snug text-black">
                       {m.results.spicesSummary.replace(
                         '{names}',
                         enabledSpices.map((spice) => spice.name[locale]).join(', '),
@@ -255,7 +255,7 @@ export default async function ResultsPage({ params, searchParams }: PageProps) {
                   {rawKitchen.selected.map((id) => (
                     <span
                       key={id}
-                      className="inline-flex items-center rounded-nb border-2 border-ink bg-yellow px-3 py-1 font-display text-sm leading-[normal] font-bold text-ink shadow-nb-sm"
+                      className="inline-flex items-center rounded-sm border-2 border-black bg-yellow px-3 py-1 font-mono text-sm leading-[normal] font-bold tracking-[0.02em] text-black shadow-nb-sm"
                     >
                       {id}
                     </span>

@@ -344,10 +344,10 @@ export function AdminRecipeListClient({ catalog }: Props) {
       ) : (
         <>
           {/* Bảng desktop >= 1024px */}
-          <div className="hidden overflow-hidden rounded-nb border-3 border-ink bg-white shadow-nb lg:block">
+          <div className="hidden overflow-hidden rounded-nb border-3 border-black bg-white shadow-nb lg:block">
             <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b-3 border-ink bg-yellow font-mono text-xs font-bold tracking-wider text-ink uppercase">
+                <tr className="border-b-3 border-black bg-yellow font-mono text-xs font-bold tracking-wider text-black uppercase">
                   <th scope="col" className="px-4 py-3">
                     Tên món
                   </th>
@@ -390,7 +390,7 @@ export function AdminRecipeListClient({ catalog }: Props) {
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`inline-flex items-center rounded-full border-2 border-ink px-2.5 py-0.5 font-mono text-xs font-bold text-ink ${statusMeta.badgeClass}`}
+                          className={`inline-flex items-center rounded-nb border-2 border-black px-2.5 py-0.5 font-mono text-xs font-bold text-black ${statusMeta.badgeClass}`}
                         >
                           {statusMeta.label}
                         </span>
@@ -464,7 +464,7 @@ export function AdminRecipeListClient({ catalog }: Props) {
                       </p>
                     </div>
                     <span
-                      className={`inline-flex shrink-0 items-center rounded-full border-2 border-ink px-2.5 py-0.5 font-mono text-xs font-bold text-ink ${statusMeta.badgeClass}`}
+                      className={`inline-flex shrink-0 items-center rounded-nb border-2 border-black px-2.5 py-0.5 font-mono text-xs font-bold text-black ${statusMeta.badgeClass}`}
                     >
                       {statusMeta.label}
                     </span>

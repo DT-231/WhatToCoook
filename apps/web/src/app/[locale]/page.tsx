@@ -1,18 +1,34 @@
 import { notFound } from 'next/navigation';
 import { KitchenPicker } from '@/components/kitchen/KitchenPicker';
-import { apiGet } from '@/lib/api/client';
+import { apiGet, apiPost } from '@/lib/api/client';
 import { getMessages, isLocale } from '@/lib/i18n';
 import type { PublicCatalog } from '@/lib/kitchen/catalog';
-import { parseHomeSearchQuery, type RawSearchParams } from '@/lib/results/match';
+import {
+  isValidMatchResponse,
+  isValidPublicCatalog,
+  parseHomeSearchQuery,
+  type MatchResponse,
+  type MatchedRecipe,
+  type RawSearchParams,
+} from '@/lib/results/match';
 
 export const dynamic = 'force-dynamic';
 
 async function loadPublicCatalog(): Promise<PublicCatalog | null> {
   try {
     const data = await apiGet<PublicCatalog>('/api/public/catalog');
-    return Array.isArray(data?.ingredients) ? data : null;
+    return isValidPublicCatalog(data) ? data : null;
   } catch {
     return null;
+  }
+}
+
+async function loadSuggestedRecipes(): Promise<MatchedRecipe[]> {
+  try {
+    const data = await apiPost<MatchResponse>('/api/public/recipes/match', { available: [] });
+    return isValidMatchResponse(data, false) ? data.results : [];
+  } catch {
+    return [];
   }
 }
 
@@ -27,7 +43,7 @@ export default async function Home({
   if (!isLocale(locale)) notFound();
   const m = getMessages(locale);
   const rawSearch = (await searchParams) ?? {};
-  const catalog = await loadPublicCatalog();
+  const [catalog, suggestions] = await Promise.all([loadPublicCatalog(), loadSuggestedRecipes()]);
   const parsed = parseHomeSearchQuery(rawSearch, catalog);
   return (
     <KitchenPicker
@@ -35,6 +51,7 @@ export default async function Home({
       locale={locale}
       m={m}
       catalog={catalog}
+      suggestions={suggestions}
       initialMode={parsed.mode}
       initialQuery={parsed.query}
       initialDraft={parsed.draftQuery}

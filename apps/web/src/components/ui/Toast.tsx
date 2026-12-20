@@ -3,7 +3,7 @@ export function Toast({ message, tone = 'success' }: { message: string; tone?: '
   return (
     <div
       role="status"
-      className={`rounded-nb border-3 border-ink px-4 py-3 font-bold text-ink shadow-nb ${tone === 'error' ? 'bg-red' : 'bg-green'}`}
+      className={`rounded-nb border-3 px-4 py-3 font-bold text-black shadow-nb ${tone === 'error' ? 'border-red bg-error-bg' : 'border-black bg-green'}`}
     >
       {message}
     </div>

@@ -19,37 +19,37 @@ import { UnsavedChangesProvider, useUnsavedNavigation } from '@/lib/admin/unsave
 export function AdminPublicFrame({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-paper text-ink">
-      <header className="border-b-3 border-ink bg-paper">
-        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-6">
+      <header className="border-b-3 border-black bg-paper">
+        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
           <div className="flex items-center gap-4">
             <Link
               href="/vi"
-              className="inline-flex min-h-11 items-center rounded-nb border-3 border-ink bg-orange px-3.5 py-1.5 font-display text-lg leading-[normal] font-extrabold text-ink no-underline shadow-nb-sm"
+              className="inline-flex min-h-11 items-center rounded-nb border-3 border-black bg-orange px-3.5 py-1.5 font-body text-lg leading-[normal] font-bold text-ink no-underline shadow-nb"
             >
               WhatToCook.
             </Link>
             <Link
               href="/vi"
-              className="hidden min-h-11 items-center font-mono text-sm font-bold text-ink no-underline hover:underline hover:decoration-[3px] hover:underline-offset-4 sm:inline-flex"
+              className="hidden min-h-11 items-center font-mono text-sm font-bold text-black no-underline hover:underline hover:decoration-[3px] hover:underline-offset-4 sm:inline-flex"
             >
               Tìm món
             </Link>
           </div>
           <Link
             href="/vi"
-            className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-white px-4 py-1.5 font-mono text-xs font-bold text-ink no-underline shadow-nb-sm"
+            className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-1.5 font-mono text-xs font-bold text-black no-underline shadow-nb-sm"
           >
             Về trang công khai
           </Link>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col justify-center px-4 py-8 md:px-6 md:py-12">
+      <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col justify-center px-4 py-8 md:px-8 md:py-12">
         {children}
       </main>
 
-      <footer className="border-t-3 border-ink bg-white">
-        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 py-4 font-mono text-xs text-ink-muted md:px-6">
+      <footer className="border-t-3 border-black bg-white">
+        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 px-4 py-4 font-mono text-xs text-ink-muted md:px-8">
           <span>© 2026 WhatToCook · Khu vực quản trị PO</span>
           <span>Không cần tài khoản để tìm món.</span>
         </div>
@@ -217,16 +217,16 @@ function AdminShellContent({
 
   return (
       <div className="flex min-h-screen flex-col bg-paper text-ink">
-        <header className="sticky top-0 z-20 border-b-3 border-ink bg-paper">
+        <header className="sticky top-0 z-20 border-b-3 border-black bg-paper">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 md:px-6">
             <div className="flex min-w-0 items-center gap-2.5 md:gap-4">
               <Link
                 href="/admin"
-                className="inline-flex min-h-11 items-center rounded-nb border-3 border-ink bg-orange px-3 py-1.5 font-display text-base leading-[normal] font-extrabold text-ink no-underline shadow-nb-sm md:px-4 md:text-lg"
+                className="inline-flex min-h-11 items-center rounded-nb border-3 border-black bg-orange px-3 py-1.5 font-body text-base leading-[normal] font-bold text-ink no-underline shadow-nb md:px-4 md:text-lg"
               >
                 WhatToCook.
               </Link>
-              <span className="inline-flex items-center rounded-nb border-2 border-ink bg-yellow px-2 py-0.5 font-mono text-xs font-bold text-ink">
+              <span className="inline-flex items-center rounded-nb border-2 border-black bg-yellow px-2 py-0.5 font-mono text-xs font-bold text-black">
                 ADMIN
               </span>
             </div>
@@ -255,7 +255,7 @@ function AdminShellContent({
         <div className="flex flex-1 flex-col md:flex-row">
           <nav
             aria-label="Điều hướng quản trị"
-            className="flex flex-wrap gap-2 border-b-3 border-ink bg-paper px-4 py-3 md:w-[184px] md:shrink-0 md:flex-col md:border-r-3 md:border-b-0 md:bg-white md:px-2.5 md:py-5 lg:w-[240px] lg:px-4"
+            className="flex flex-wrap gap-2 border-b-3 border-black bg-paper px-4 py-3 md:w-[184px] md:shrink-0 md:flex-col md:border-r-3 md:border-b-0 md:bg-white md:px-2.5 md:py-5 lg:w-[240px] lg:px-4"
           >
             {ADMIN_NAV_ITEMS.map((item) => {
               if (item.kind === 'link') {
@@ -266,10 +266,10 @@ function AdminShellContent({
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
                     className={[
-                      'inline-flex min-h-11 items-center rounded-nb px-3.5 py-2 font-mono text-sm font-bold text-ink no-underline md:w-full',
+                      'inline-flex min-h-11 items-center rounded-nb px-3.5 py-2 font-mono text-sm font-bold text-black no-underline md:w-full',
                       active
-                        ? 'border-2 border-ink bg-yellow shadow-nb-sm'
-                        : 'border-2 border-ink bg-white hover:bg-paper md:border-transparent md:bg-transparent md:hover:border-ink md:hover:bg-paper',
+                        ? 'border-2 border-black bg-yellow shadow-nb-sm'
+                        : 'border-2 border-black bg-white hover:bg-paper md:border-transparent md:bg-transparent md:hover:border-black md:hover:bg-paper',
                     ].join(' ')}
                   >
                     {item.label}
@@ -280,10 +280,10 @@ function AdminShellContent({
                 <span
                   key={item.key}
                   aria-disabled="true"
-                  className="inline-flex min-h-11 items-center justify-between gap-2 rounded-nb border-2 border-ink/35 bg-disabled-bg/60 px-3.5 py-2 font-mono text-sm font-bold text-ink-muted md:w-full md:border-transparent md:bg-transparent"
+                  className="inline-flex min-h-11 items-center justify-between gap-2 rounded-nb border-2 border-black/35 bg-disabled-bg/60 px-3.5 py-2 font-mono text-sm font-bold text-ink-muted md:w-full md:border-transparent md:bg-transparent"
                 >
                   <span>{item.label}</span>
-                  <span className="inline-flex items-center rounded-full border-2 border-ink/40 bg-paper px-2 py-0.5 font-mono text-xs font-bold text-ink-muted">
+                  <span className="inline-flex items-center rounded-nb border-2 border-black/40 bg-paper px-2 py-0.5 font-mono text-xs font-bold text-ink-muted">
                     Sắp có
                   </span>
                 </span>
@@ -306,7 +306,7 @@ function AdminShellContent({
           </main>
         </div>
 
-        <footer className="border-t-3 border-ink bg-paper">
+        <footer className="border-t-3 border-black bg-paper">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-6">
             <p className="!m-0 font-mono text-xs text-ink-muted">
               WhatToCook Admin · Mọi thay đổi được ghi vào Lịch sử

@@ -38,10 +38,12 @@ export function SelectedChips({ locale, m, items, onRemove, onFocusCombobox }: P
   }, [items, onFocusCombobox]);
 
   return (
-    <div className="flex flex-col gap-2">
-      <h3 className="m-0 font-display text-sm leading-[normal] font-bold text-ink">{m.kitchen.selectedTitle}</h3>
+    <div className="flex flex-col gap-3">
+      <h3 className="m-0 font-mono text-[15px] leading-[normal] font-bold tracking-[0.02em] text-black">
+        {m.kitchen.selectedTitle}
+      </h3>
       {items.length === 0 ? (
-        <p className="m-0 rounded-nb border-2 border-ink bg-paper px-3.5 py-3 text-sm leading-snug text-ink-muted">
+        <p className="m-0 rounded-nb border-2 border-black bg-paper px-3.5 py-3 font-body text-sm leading-[21px] text-ink-muted">
           {m.kitchen.selectedEmpty}
         </p>
       ) : (
@@ -62,11 +64,11 @@ export function SelectedChips({ locale, m, items, onRemove, onFocusCombobox }: P
                     pendingFocusRef.current = resolveChipRemoveFocus(items, index);
                     onRemove(item.id);
                   }}
-                  className="inline-flex min-h-11 min-w-11 cursor-pointer items-center gap-2 rounded-full border-3 border-ink bg-yellow px-3.5 py-2 font-display text-sm leading-[normal] font-bold text-ink shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-1px,-1px)] motion-safe:active:[transform:translate(2px,2px)] motion-reduce:transition-none"
+                  className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-sm border-2 border-black bg-yellow px-3 py-2 font-mono text-[15px] leading-[normal] font-bold tracking-[0.02em] text-black shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-1px,-1px)] motion-safe:active:[transform:translate(2px,2px)] motion-reduce:transition-none"
                 >
                   <span>{label}</span>
-                  <span aria-hidden="true" className="text-base leading-none font-extrabold">
-                    ×
+                  <span aria-hidden="true" className="whitespace-pre">
+                    {'  ×'}
                   </span>
                 </button>
               </li>

@@ -4,8 +4,8 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/font/google', () => ({
-  Space_Grotesk: () => ({ variable: 'font-display-var' }),
   Be_Vietnam_Pro: () => ({ variable: 'font-body-var' }),
+  JetBrains_Mono: () => ({ variable: 'font-mono-var' }),
 }));
 
 let mockPathname = '/admin';

@@ -19,8 +19,11 @@ vi.mock('next/navigation', () => ({
 }));
 
 import Home from '@/app/[locale]/page';
+import type { MatchedRecipe } from '@/lib/results/match';
 import { DefaultSpices } from './DefaultSpices';
+import { resolveComboboxAddAction } from './IngredientCombobox';
 import { SelectedChips, resolveChipRemoveFocus } from './SelectedChips';
+import { SuggestedRecipes, filterSuggestedRecipes } from './SuggestedRecipes';
 
 const FIXTURE_INGREDIENTS: CatalogIngredient[] = [
   {
@@ -84,6 +87,64 @@ const FIXTURE_CATALOG: PublicCatalog = {
   units: [{ id: 'g', name: { vi: 'g', en: 'g' } }],
   cuisines: [{ id: 'vietnamese', name: { vi: 'Việt', en: 'Vietnamese' } }],
 };
+
+const FIXTURE_SUGGESTIONS: MatchedRecipe[] = [
+  {
+    id: 'canh-trung-ca-chua',
+    title: 'Canh trứng cà chua',
+    language: 'vi',
+    cuisine: { id: 'vietnamese', name: { vi: 'Việt', en: 'Vietnamese' } },
+    group: 1,
+    groupLabel: '1-2',
+    missingMain: [],
+    missingSecondary: [],
+    missingTotal: 2,
+  },
+  {
+    id: 'dau-phu-xot-ca',
+    title: 'Đậu phụ xốt cà chua',
+    language: 'vi',
+    cuisine: { id: 'vietnamese', name: { vi: 'Việt', en: 'Vietnamese' } },
+    group: 1,
+    groupLabel: '1-2',
+    missingMain: [],
+    missingSecondary: [],
+    missingTotal: 2,
+  },
+  {
+    id: 'trung-hap-hanh',
+    title: 'Trứng hấp hành',
+    language: 'vi',
+    cuisine: { id: 'korean', name: { vi: 'Hàn', en: 'Korean' } },
+    group: 1,
+    groupLabel: '1-2',
+    missingMain: [],
+    missingSecondary: [],
+    missingTotal: 2,
+  },
+  {
+    id: 'rau-muong-xao-toi',
+    title: 'Rau muống xào tỏi',
+    language: 'vi',
+    cuisine: { id: 'vietnamese', name: { vi: 'Việt', en: 'Vietnamese' } },
+    group: 1,
+    groupLabel: '1-2',
+    missingMain: [],
+    missingSecondary: [],
+    missingTotal: 2,
+  },
+  {
+    id: 'thit-bam-rang-chay-canh',
+    title: 'Thịt băm rang cháy cạnh',
+    language: 'vi',
+    cuisine: { id: 'vietnamese', name: { vi: 'Việt', en: 'Vietnamese' } },
+    group: 2,
+    groupLabel: '3-5',
+    missingMain: [],
+    missingSecondary: [],
+    missingTotal: 3,
+  },
+];
 
 const LOCAL_CATALOG_PATH = resolve(import.meta.dirname, '../../../../../data/catalog.json');
 const runLocalCatalogCheck = process.env.WTC_VERIFY_LOCAL_DATA === '1' && existsSync(LOCAL_CATALOG_PATH);
@@ -191,6 +252,24 @@ describe('kitchen UI markup, chip focus target resolution, and Home SSR catalog 
     expect(resolveChipRemoveFocus([{ id: 'pork' }], 0)).toEqual({ kind: 'combobox' });
   });
 
+  it('resolves Add button branches: empty, highlighted option, exact match, ambiguous partial, and unknown query', () => {
+    const ambiguous = searchCatalogIngredients(FIXTURE_INGREDIENTS, 'cà', 'vi');
+    const exact = searchCatalogIngredients(FIXTURE_INGREDIENTS, 'heo', 'vi');
+    const none = searchCatalogIngredients(FIXTURE_INGREDIENTS, 'xà lách', 'vi');
+
+    expect(resolveComboboxAddAction(false, [], false, -1)).toEqual({ kind: 'focus_empty' });
+    expect(resolveComboboxAddAction(true, ambiguous, true, 1)).toEqual({
+      kind: 'commit',
+      ingredient: ambiguous[1].ingredient,
+    });
+    expect(resolveComboboxAddAction(true, exact, true, -1)).toEqual({
+      kind: 'commit',
+      ingredient: exact[0].ingredient,
+    });
+    expect(resolveComboboxAddAction(true, ambiguous, false, -1)).toEqual({ kind: 'open_suggestions' });
+    expect(resolveComboboxAddAction(true, none, false, -1)).toEqual({ kind: 'open_suggestions' });
+  });
+
   it('renders KitchenPicker on Home SSR when catalog loads, and MSG-03 + retry when backend fails', async () => {
     vi.stubGlobal(
       'fetch',
@@ -198,12 +277,18 @@ describe('kitchen UI markup, chip focus target resolution, and Home SSR catalog 
     );
     const okVi = renderToStaticMarkup(await Home({ params: Promise.resolve({ locale: 'vi' }) }));
     expect(okVi).toContain('role="combobox"');
+    expect(okVi).toContain('data-add-ingredient-button="true"');
+    expect(okVi).toContain('/figma/hero-salad.png');
+    expect(okVi).toContain('/figma/icon-search.svg');
+    expect(okVi).toContain('/figma/icon-check.svg');
+    expect(okVi).toContain('Tìm theo nguyên liệu');
     expect(okVi).toContain('Muối');
     expect(okVi).toContain('Nước mắm');
     expect(okVi).toContain('data-results-href="/vi/results"');
 
     const okEn = renderToStaticMarkup(await Home({ params: Promise.resolve({ locale: 'en' }) }));
     expect(okEn).toContain('Your Kitchen');
+    expect(okEn).toContain('Find by ingredients');
     expect(okEn).toContain('Fish sauce');
     expect(okEn).toContain('data-results-href="/en/results"');
 
@@ -217,5 +302,137 @@ describe('kitchen UI markup, chip focus target resolution, and Home SSR catalog 
     expect(errVi).toContain('role="alert"');
     expect(errVi).toContain(getMessages('vi').msg.m03);
     expect(errVi).toContain(getMessages('vi').common.retry);
+    expect(errVi).not.toContain('data-suggested-recipes');
+  });
+});
+
+describe('SuggestedRecipes filtering and Home SSR integration with public match API', () => {
+  it('filters suggestions by cuisine and paginates by 4 without inventing cards', () => {
+    const initialAll = filterSuggestedRecipes(FIXTURE_SUGGESTIONS, null, 4);
+    expect(initialAll.filtered).toHaveLength(5);
+    expect(initialAll.visible.map((r) => r.id)).toEqual([
+      'canh-trung-ca-chua',
+      'dau-phu-xot-ca',
+      'trung-hap-hanh',
+      'rau-muong-xao-toi',
+    ]);
+    expect(initialAll.hasMore).toBe(true);
+
+    const expandedAll = filterSuggestedRecipes(FIXTURE_SUGGESTIONS, null, 8);
+    expect(expandedAll.visible).toHaveLength(5);
+    expect(expandedAll.hasMore).toBe(false);
+
+    const koreanOnly = filterSuggestedRecipes(FIXTURE_SUGGESTIONS, 'korean', 4);
+    expect(koreanOnly.visible.map((r) => r.id)).toEqual(['trung-hap-hanh']);
+    expect(koreanOnly.hasMore).toBe(false);
+
+    const emptyCuisine = filterSuggestedRecipes(FIXTURE_SUGGESTIONS, 'european', 4);
+    expect(emptyCuisine.visible).toEqual([]);
+    expect(emptyCuisine.hasMore).toBe(false);
+  });
+
+  it('omits SuggestedRecipes completely when empty, and renders honest cards without fake images or missing counts when populated', () => {
+    const vi = getMessages('vi');
+    const en = getMessages('en');
+    const emptyKitchen = { selected: [], off: [] };
+
+    expect(
+      renderToStaticMarkup(
+        createElement(SuggestedRecipes, {
+          locale: 'vi',
+          m: vi,
+          cuisines: FIXTURE_CATALOG.cuisines,
+          suggestions: [],
+          kitchen: emptyKitchen,
+        }),
+      ),
+    ).toBe('');
+
+    const twoHtml = renderToStaticMarkup(
+      createElement(SuggestedRecipes, {
+        locale: 'vi',
+        m: vi,
+        cuisines: FIXTURE_CATALOG.cuisines,
+        suggestions: FIXTURE_SUGGESTIONS.slice(0, 2),
+        kitchen: emptyKitchen,
+      }),
+    );
+    expect(twoHtml).toContain('data-suggested-recipes="true"');
+    expect(twoHtml).toContain('Canh trứng cà chua');
+    expect(twoHtml).toContain('Đậu phụ xốt cà chua');
+    expect(twoHtml).not.toContain('data-suggestions-load-more');
+
+    const fiveEnHtml = renderToStaticMarkup(
+      createElement(SuggestedRecipes, {
+        locale: 'en',
+        m: en,
+        cuisines: FIXTURE_CATALOG.cuisines,
+        suggestions: FIXTURE_SUGGESTIONS,
+        kitchen: emptyKitchen,
+      }),
+    );
+    expect(fiveEnHtml).toContain(en.suggestions.title);
+    expect(fiveEnHtml).toContain('data-suggestions-load-more="true"');
+    expect(fiveEnHtml).toContain('data-missing-shown="false"');
+    expect(fiveEnHtml).toContain('href="/en/recipes/canh-trung-ca-chua"');
+    expect(fiveEnHtml).not.toContain('<img');
+    expect(fiveEnHtml).not.toContain('Thiếu');
+    expect(fiveEnHtml).not.toContain('Missing');
+  });
+
+  it('loads approved suggestions via POST /api/public/recipes/match {available:[]} on Home SSR and hides block when empty or failing', async () => {
+    const matchRequests: Array<{ url: string; method?: string; cache?: RequestCache; body?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        matchRequests.push({
+          url,
+          method: init?.method,
+          cache: init?.cache,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        });
+        if (url.endsWith('/api/public/catalog')) {
+          return new Response(JSON.stringify(FIXTURE_CATALOG), { status: 200 });
+        }
+        if (url.endsWith('/api/public/recipes/match')) {
+          return new Response(
+            JSON.stringify({ results: FIXTURE_SUGGESTIONS, ignoredIds: [], quantityNotice: true }),
+            { status: 200 },
+          );
+        }
+        return new Response('Not found', { status: 404 });
+      }),
+    );
+
+    const withSuggestionsHtml = renderToStaticMarkup(
+      await Home({ params: Promise.resolve({ locale: 'vi' }) }),
+    );
+    expect(withSuggestionsHtml).toContain('data-suggested-recipes="true"');
+    expect(withSuggestionsHtml).toContain('Canh trứng cà chua');
+    expect(withSuggestionsHtml).toContain('href="/vi/recipes/canh-trung-ca-chua"');
+    expect(
+      matchRequests.find((req) => req.url.endsWith('/api/public/recipes/match')),
+    ).toMatchObject({
+      method: 'POST',
+      cache: 'no-store',
+      body: JSON.stringify({ available: [] }),
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.endsWith('/api/public/catalog')) {
+          return new Response(JSON.stringify(FIXTURE_CATALOG), { status: 200 });
+        }
+        return new Response('Server error', { status: 500 });
+      }),
+    );
+    const matchFailedHtml = renderToStaticMarkup(
+      await Home({ params: Promise.resolve({ locale: 'vi' }) }),
+    );
+    expect(matchFailedHtml).toContain('role="combobox"');
+    expect(matchFailedHtml).not.toContain('data-suggested-recipes');
   });
 });

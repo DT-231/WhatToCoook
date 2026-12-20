@@ -25,6 +25,27 @@ type Props = {
   error?: string;
 };
 
+export type ComboboxAddAction =
+  | { kind: 'focus_empty' }
+  | { kind: 'commit'; ingredient: CatalogIngredient }
+  | { kind: 'open_suggestions' };
+
+export function resolveComboboxAddAction(
+  hasQuery: boolean,
+  suggestions: readonly IngredientSuggestion[],
+  showListbox: boolean,
+  activeIndex: number,
+): ComboboxAddAction {
+  if (!hasQuery) return { kind: 'focus_empty' };
+  if (showListbox && activeIndex >= 0 && activeIndex < suggestions.length) {
+    return { kind: 'commit', ingredient: suggestions[activeIndex].ingredient };
+  }
+  if (suggestions.length > 0 && suggestions[0].exact) {
+    return { kind: 'commit', ingredient: suggestions[0].ingredient };
+  }
+  return { kind: 'open_suggestions' };
+}
+
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 
 export function IngredientCombobox({
@@ -71,6 +92,19 @@ export function IngredientCombobox({
     setQuery('');
     setIsOpen(false);
     setActiveIndex(-1);
+  };
+
+  // Nút Thêm chỉ nhận lựa chọn hợp lệ từ catalog (đang highlight hoặc khớp chính xác duy nhất), không nhận chữ tự do.
+  const handleAddClick = () => {
+    const action = resolveComboboxAddAction(hasQuery, suggestions, showListbox, clampedActiveIndex);
+    if (action.kind === 'commit') {
+      commitSelection(action.ingredient);
+      return;
+    }
+    if (action.kind === 'open_suggestions') {
+      setIsOpen(true);
+    }
+    inputRef?.current?.focus();
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -141,54 +175,69 @@ export function IngredientCombobox({
         }
       }}
     >
-      <label htmlFor={inputId} className="font-display text-sm leading-[normal] font-bold text-ink">
+      <label
+        htmlFor={inputId}
+        className="font-mono text-[15px] leading-[normal] font-bold tracking-[0.02em] text-black"
+      >
         {label ?? m.kitchen.searchLabel}
       </label>
 
-      <div className="relative">
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 20 20"
-          width="18"
-          height="18"
-          className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink"
-          fill="none"
-        >
-          <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" strokeWidth="2.5" />
-          <path d="M13 13L17.5 17.5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
-        <input
-          ref={inputRef}
-          id={inputId}
-          type="text"
-          role="combobox"
-          autoComplete="off"
-          value={query}
-          placeholder={placeholder ?? m.kitchen.searchPlaceholder}
-          aria-autocomplete="list"
-          aria-expanded={showListbox}
-          aria-controls={showListbox ? listboxId : undefined}
-          aria-activedescendant={activeOptionId}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={
-            [resolvedHint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') ||
-            undefined
-          }
-          onChange={(event) => {
-            const next = event.target.value;
-            setQuery(next);
-            setIsOpen(hasIngredientText(next));
-            setActiveIndex(-1);
-          }}
-          onFocus={() => {
-            if (hasQuery) setIsOpen(true);
-          }}
-          onKeyDown={handleKeyDown}
-          className={[
-            'min-h-11 w-full rounded-nb border-3 bg-white py-3 pr-3.5 pl-10 text-base text-ink shadow-nb-sm placeholder:text-ink-muted focus-visible:shadow-nb',
-            error ? 'border-red' : 'border-ink',
-          ].join(' ')}
-        />
+      <div className="flex items-center gap-2.5">
+        <div className="relative min-w-0 flex-1">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/figma/icon-search.svg"
+            alt=""
+            width={16}
+            height={16}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+          />
+          <input
+            ref={inputRef}
+            id={inputId}
+            type="text"
+            role="combobox"
+            autoComplete="off"
+            value={query}
+            placeholder={placeholder ?? m.kitchen.searchPlaceholder}
+            aria-autocomplete="list"
+            aria-expanded={showListbox}
+            aria-controls={showListbox ? listboxId : undefined}
+            aria-activedescendant={activeOptionId}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={
+              [resolvedHint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') ||
+              undefined
+            }
+            onChange={(event) => {
+              const next = event.target.value;
+              setQuery(next);
+              setIsOpen(hasIngredientText(next));
+              setActiveIndex(-1);
+            }}
+            onFocus={() => {
+              if (hasQuery) setIsOpen(true);
+            }}
+            onKeyDown={handleKeyDown}
+            className={[
+              'min-h-11 w-full rounded-nb border-3 bg-white py-2 pr-3 pl-9 font-mono text-[15px] font-medium tracking-[0.02em] text-black shadow-nb-sm placeholder:text-ink-muted focus-visible:shadow-nb',
+              error ? 'border-red' : 'border-ink',
+            ].join(' ')}
+          />
+        </div>
+
+        {isKitchenMode && (
+          <button
+            type="button"
+            data-add-ingredient-button="true"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={handleAddClick}
+            className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-nb border-3 border-black bg-orange px-4 py-2 font-mono text-[15px] leading-[normal] font-bold tracking-[0.02em] text-black shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-1px,-1px)] motion-safe:active:[transform:translate(2px,2px)] motion-reduce:transition-none"
+          >
+            {m.kitchen.addButton}
+          </button>
+        )}
       </div>
 
       {showListbox && (
@@ -196,7 +245,7 @@ export function IngredientCombobox({
           id={listboxId}
           role="listbox"
           aria-label={m.kitchen.suggestionsLabel}
-          className="z-20 divide-y-2 divide-ink overflow-hidden rounded-nb border-3 border-ink bg-white shadow-nb"
+          className="z-20 divide-y-2 divide-black overflow-hidden rounded-nb border-3 border-black bg-white shadow-nb"
         >
           {suggestions.map((hit, idx) => {
             const isActive = idx === clampedActiveIndex;
@@ -215,24 +264,24 @@ export function IngredientCombobox({
                 onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => commitSelection(item)}
                 className={[
-                  'flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-ink',
+                  'flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-black',
                   isActive ? 'bg-yellow' : 'bg-white hover:bg-paper',
                 ].join(' ')}
               >
                 <div className="flex min-w-0 flex-col">
-                  <span className="font-display text-base leading-[normal] font-bold">
+                  <span className="font-mono text-[15px] leading-[normal] font-bold">
                     {isActive ? `✓ ${displayName}` : displayName}
                   </span>
                   {sub && <span className="text-sm leading-snug text-ink-muted">{sub}</span>}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {isKitchenMode && item.defaultAvailable && (
-                    <span className="rounded-full border-2 border-ink bg-paper px-2 py-0.5 font-display text-xs leading-[normal] font-bold text-ink">
+                    <span className="rounded-sm border-2 border-black bg-paper px-2 py-0.5 font-mono text-xs leading-[normal] font-bold text-black">
                       {m.kitchen.defaultStapleTag}
                     </span>
                   )}
                   {isKitchenMode && isAlreadyActive && (
-                    <span className="rounded-full border-2 border-ink bg-green px-2 py-0.5 font-display text-xs leading-[normal] font-bold text-ink">
+                    <span className="rounded-sm border-2 border-black bg-green px-2 py-0.5 font-mono text-xs leading-[normal] font-bold text-black">
                       ✓ {m.kitchen.alreadySelected}
                     </span>
                   )}
@@ -247,11 +296,11 @@ export function IngredientCombobox({
         <div
           role="status"
           aria-live="polite"
-          className="flex items-start gap-2.5 rounded-nb border-3 border-ink bg-white px-3 py-2.5 text-sm text-ink shadow-nb-sm"
+          className="flex items-start gap-2.5 rounded-nb border-3 border-red bg-error-bg px-3 py-2.5 text-sm text-black shadow-nb-sm"
         >
           <span
             aria-hidden="true"
-            className="grid size-6 shrink-0 place-items-center rounded-nb border-2 border-ink bg-yellow font-display text-xs leading-[normal] font-extrabold text-ink"
+            className="grid size-6 shrink-0 place-items-center rounded-nb border-2 border-black bg-yellow font-mono text-xs leading-[normal] font-bold text-black"
           >
             !
           </span>
@@ -260,13 +309,13 @@ export function IngredientCombobox({
       )}
 
       {error && (
-        <p id={errorId} className="!m-0 rounded-nb bg-error-bg px-2 py-0.5 text-sm text-ink">
+        <p id={errorId} className="!m-0 rounded-nb border-2 border-red bg-error-bg px-2.5 py-1 text-sm text-black">
           ⚠ {error}
         </p>
       )}
 
       {resolvedHint && (
-        <p id={hintId} className="m-0 text-sm leading-snug text-ink-muted">
+        <p id={hintId} className="m-0 font-body text-sm leading-[21px] text-ink-muted">
           {resolvedHint}
         </p>
       )}

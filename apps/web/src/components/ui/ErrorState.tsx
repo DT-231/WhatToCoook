@@ -6,7 +6,7 @@ export function ErrorState({ message, retryLabel, onRetry }: Props) {
   return (
     <div className="flex flex-col items-center gap-4 px-4 py-12 text-center" role="alert">
       <div
-        className="grid size-16 place-items-center rounded-full border-3 border-ink bg-red font-display text-2xl leading-[normal] font-extrabold shadow-nb"
+        className="grid size-16 place-items-center rounded-nb border-3 border-red bg-error-bg font-display text-2xl leading-[normal] font-extrabold text-black shadow-nb"
         aria-hidden="true"
       >
         !

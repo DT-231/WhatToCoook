@@ -1,42 +1,48 @@
 /*
-  Bright Neo-Brutalism tokens — single source of truth.
-  Contrast (ink #111 on fill): paper 17.8, yellow 13.7, green 10.7, lavender 8.3,
-  orange 8.1, blue 7.7, pink 7.1, red 5.8. All pass WCAG AA for body text.
-  Never put white text on these fills (1.1–3.3:1).
+  Bright Neo-Brutalism tokens — aligned with WhatToCook v4 Figma frames.
+  Contrast (ink #111 / black #000 on fill): paper 17.8, yellow 13.7, green 10.7,
+  lavender 8.3, orange 6.8+, red 5.8. All pass WCAG AA for body text.
+  Never put white text on these fills.
 */
 :root {
   /* Color */
+  --black: #000000;
   --ink: #111111;
-  --ink-muted: #4a4a4a;          /* 8.4:1 on paper */
-  --paper: #fff8e7;              /* page background */
-  --white: #ffffff;              /* card surface when contrast with paper is needed */
+  --ink-muted: #4b5563;          /* Figma --text-muted, 7.0:1+ on paper/white */
+  --paper: #fdf6ec;              /* Figma --bg-cream */
+  --white: #ffffff;
   --disabled-bg: #e5e0d0;        /* disabled control surface */
 
-  --yellow: #ffd93d;             /* primary accent */
+  --yellow: #ffd93d;             /* active / highlight accent */
   --pink: #ff6b9d;
   --blue: #5aa9ff;
   --green: #3ddc97;              /* success */
-  --orange: #ff8a3d;             /* warning */
+  --badge-green: #10b981;
+  --badge-amber: #f59e0b;
+  --orange: #ff6b35;             /* Figma --orange-vivid primary CTA */
+  --hero-red: #ef3e36;           /* Figma --red-hero-accent */
   --lavender: #b69cff;
   --red: #ff4d4d;                /* danger / error */
+  --red-tint: #ffe5e5;           /* Figma --red-tint */
 
   --focus: #2b59ff;              /* focus ring only */
 
   /* Border */
   --border-w: 3px;
   --border-w-sm: 2px;
-  --border: var(--border-w) solid var(--ink);
-  --border-sm: var(--border-w-sm) solid var(--ink);
+  --border: var(--border-w) solid var(--black);
+  --border-sm: var(--border-w-sm) solid var(--black);
 
-  /* Hard shadows: zero blur, always ink */
-  --shadow-sm: 2px 2px 0 var(--ink);
-  --shadow: 4px 4px 0 var(--ink);
-  --shadow-lg: 6px 6px 0 var(--ink);
-  --shadow-hover: 6px 6px 0 var(--ink);
-  --shadow-none: 0 0 0 var(--ink);
+  /* Hard shadows: zero blur, #000000 */
+  --shadow-sm: 2px 2px 0 var(--black);
+  --shadow: 4px 4px 0 var(--black);
+  --shadow-lg: 6px 6px 0 var(--black);
+  --shadow-hover: 6px 6px 0 var(--black);
+  --shadow-none: 0 0 0 var(--black);
 
-  /* Radius */
-  --radius: 8px;
+  /* Radius: square blocks/buttons (0px), small chips (4px) */
+  --radius: 0px;
+  --radius-chip: 4px;
   --radius-pill: 999px;
 
   /* Spacing (4px base) */
@@ -56,6 +62,7 @@
 
 @theme static {
   --color-*: initial;
+  --color-black: var(--black);
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);
   --color-paper: var(--paper);
@@ -65,32 +72,37 @@
   --color-pink: var(--pink);
   --color-blue: var(--blue);
   --color-green: var(--green);
+  --color-badge-green: var(--badge-green);
+  --color-badge-amber: var(--badge-amber);
   --color-orange: var(--orange);
+  --color-hero-red: var(--hero-red);
   --color-lavender: var(--lavender);
   --color-red: var(--red);
+  --color-red-tint: var(--red-tint);
   --color-focus: var(--focus);
-  --color-error-bg: color-mix(in srgb, var(--red) 25%, var(--white));
+  --color-error-bg: var(--red-tint);
 
-  /* Verify the Vietnamese subset is loaded via next/font in [locale]/layout.tsx */
-  --font-display: var(--f-display, 'Space Grotesk'), 'Be Vietnam Pro', system-ui, sans-serif;
-  --font-body: var(--f-body, 'Be Vietnam Pro'), 'Inter', system-ui, sans-serif;
-  --font-mono: 'Space Mono', ui-monospace, monospace;
+  /* Vietnamese subset loaded via next/font in [locale]/layout.tsx and admin/layout.tsx */
+  --font-display: var(--f-body, 'Be Vietnam Pro'), system-ui, sans-serif;
+  --font-body: var(--f-body, 'Be Vietnam Pro'), system-ui, sans-serif;
+  --font-mono: var(--f-mono, 'JetBrains Mono'), ui-monospace, monospace;
   --font-sans: var(--font-body);
 
   --text-*: initial;
-  --text-xs: 0.8125rem;
-  --text-sm: 0.9375rem;
-  --text-base: 1.0625rem;
-  --text-lg: 1.25rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.375rem;
   --text-xl: 1.625rem;
-  --text-2xl: 2.25rem;
-  --text-3xl: clamp(2.5rem, 6vw, 4rem);
+  --text-2xl: 2.375rem;
+  --text-3xl: 2.75rem;
 
-  --leading-tight: 1.1;
-  --leading-body: 1.55;
+  --leading-tight: 1.18;
+  --leading-body: 1.5;
 
   --radius-*: initial;
   --radius-nb: var(--radius);
+  --radius-sm: var(--radius-chip);
   --radius-full: var(--radius-pill);
 
   --shadow-*: initial;

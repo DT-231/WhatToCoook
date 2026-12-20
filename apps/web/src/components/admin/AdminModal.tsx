@@ -80,12 +80,12 @@ export function AdminModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex max-h-[90vh] w-full max-w-[580px] flex-col gap-4 overflow-y-auto rounded-nb border-3 border-ink bg-white p-5 shadow-nb-lg md:p-7"
+        className="flex max-h-[90vh] w-full max-w-[580px] flex-col gap-4 overflow-y-auto rounded-nb border-3 border-black bg-white p-5 shadow-nb-lg md:p-7"
       >
         <div className="flex items-start justify-between gap-3">
           <h2
             id={titleId}
-            className="!m-0 min-w-0 flex-1 font-display text-lg leading-tight font-extrabold break-words text-ink md:text-xl"
+            className="!m-0 min-w-0 flex-1 font-display text-lg leading-tight font-extrabold break-words text-black md:text-xl"
           >
             {title}
           </h2>
@@ -93,7 +93,7 @@ export function AdminModal({
             type="button"
             aria-label={closeLabel}
             onClick={onClose}
-            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-nb border-3 border-ink bg-white font-display text-lg font-bold text-ink shadow-nb-sm"
+            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-nb border-3 border-black bg-white font-mono text-lg font-bold text-black shadow-nb-sm"
           >
             ×
           </button>

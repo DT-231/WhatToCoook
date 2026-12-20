@@ -22,9 +22,9 @@ export function SourceNote({ locale, contentLocale, m, source }: Props) {
       aria-label={m.recipe.sourceLabel}
       lang={locale}
       data-recipe-source="true"
-      className="flex flex-col gap-1.5 rounded-nb border-3 border-ink bg-paper p-4 shadow-nb-sm"
+      className="flex flex-col gap-1.5 rounded-nb border-3 border-black bg-paper p-4 shadow-nb-sm"
     >
-      <p className="m-0 font-display text-xs leading-[normal] font-bold tracking-wider text-ink-muted uppercase">
+      <p className="m-0 font-mono text-xs leading-4 font-bold tracking-[0.02em] text-ink-muted uppercase">
         {m.recipe.sourceLabel}
       </p>
 

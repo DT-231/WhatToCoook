@@ -17,11 +17,11 @@ export function StepList({ locale, contentLocale, m, steps }: Props) {
 
   return (
     <section aria-labelledby="recipe-steps-heading" className="flex min-w-0 flex-col gap-4">
-      <div lang={locale} className="flex flex-wrap items-center gap-3 border-b-3 border-ink pb-2">
-        <h2 id="recipe-steps-heading" className="m-0 text-xl font-extrabold text-ink sm:text-2xl">
+      <div lang={locale} className="flex flex-wrap items-center gap-3 border-b-3 border-black pb-2">
+        <h2 id="recipe-steps-heading" className="m-0 font-body text-[22px] leading-[28px] font-bold text-black">
           {m.recipe.stepsTitle}
         </h2>
-        <span className="inline-flex items-center rounded-nb border-2 border-ink bg-white px-3 py-1 font-display text-xs leading-[normal] font-bold text-ink shadow-nb-sm">
+        <span className="inline-flex items-center rounded-nb border-2 border-black bg-white px-2.5 py-1 font-mono text-xs leading-4 font-medium tracking-[0.02em] text-black">
           {countLabel}
         </span>
       </div>
@@ -37,12 +37,12 @@ export function StepList({ locale, contentLocale, m, steps }: Props) {
             <li
               key={`${step.position}-${stepNumber}`}
               data-step-position={step.position}
-              className="flex items-start gap-4 rounded-nb border-3 border-ink bg-white p-4 shadow-nb"
+              className="flex items-start gap-4 rounded-nb border-3 border-black bg-white p-4 shadow-nb"
             >
               <span
                 lang={locale}
                 aria-label={m.recipe.stepLabel.replace('{number}', String(stepNumber))}
-                className="grid size-10 shrink-0 place-items-center rounded-nb border-3 border-ink bg-yellow font-display text-lg leading-none font-extrabold text-ink"
+                className="grid size-10 shrink-0 place-items-center rounded-nb border-3 border-black bg-yellow font-mono text-base leading-none font-bold text-black"
               >
                 {stepNumber}
               </span>
