@@ -4,7 +4,7 @@ export function Tag({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
   return (
     <span
       className={[
-        'inline-block rounded-full border-2 border-ink bg-yellow px-2.5 py-0.5 font-body text-xs leading-[normal] font-bold text-ink shadow-nb-sm',
+        'inline-flex items-center rounded-nb border-2 border-black bg-yellow px-2 py-1 font-mono text-xs leading-4 font-medium tracking-[0.02em] text-black',
         className,
       ]
         .filter(Boolean)

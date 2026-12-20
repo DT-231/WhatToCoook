@@ -47,10 +47,10 @@ type RecipeLookupResult =
   | { kind: 'not_found' };
 
 const backLinkClass =
-  'inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-nb border-3 border-ink bg-white px-4 py-2 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:bg-yellow hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-2px,-2px)] motion-safe:active:[transform:translate(2px,2px)] motion-reduce:transition-none';
+  'inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-nb border-3 border-black bg-white px-4 py-2 font-mono text-sm leading-[normal] font-bold tracking-[0.02em] text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:bg-yellow hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-2px,-2px)] motion-safe:active:[transform:translate(2px,2px)] motion-reduce:transition-none';
 
 const primaryLinkClass =
-  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-3 border-ink bg-yellow px-5 py-2.5 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb-hover active:shadow-nb-none motion-safe:hover:[transform:translate(-2px,-2px)] motion-safe:active:[transform:translate(4px,4px)] motion-reduce:transition-none';
+  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-3 border-black bg-orange px-5 py-2.5 font-mono text-sm leading-[normal] font-bold tracking-[0.02em] text-black no-underline shadow-nb transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb-hover active:shadow-nb-none motion-safe:hover:[transform:translate(-2px,-2px)] motion-safe:active:[transform:translate(4px,4px)] motion-reduce:transition-none';
 
 // React cache() chỉ gộp generateMetadata + Page trong cùng 1 request SSR; mỗi request vẫn gọi backend cache: 'no-store'.
 const loadRecipeDetailResult = cache(async (id: string): Promise<RecipeLookupResult> => {
@@ -380,7 +380,7 @@ export default async function RecipeDetailPage({ params, searchParams }: PagePro
                   >
                     <span aria-hidden="true">✕</span>
                     <span className="break-words">{item.name}</span>
-                    <span className="rounded-full border-2 border-ink bg-paper px-1.5 py-0.5 font-display text-xs leading-none font-bold">
+                    <span className="rounded-nb border-2 border-black bg-paper px-1.5 py-0.5 font-mono text-xs leading-none font-bold">
                       {item.role === 'main' ? m.recipe.roleMain : m.recipe.roleSecondary}
                     </span>
                   </span>

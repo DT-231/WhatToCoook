@@ -56,16 +56,16 @@ export function ResultGroups({
             data-result-group={section.group}
             className="flex flex-col gap-4"
           >
-            <div className="flex flex-wrap items-center gap-3 border-b-3 border-ink pb-2.5">
-              <h2 id={headingId} className="m-0 text-xl md:text-2xl">
+            <div className="flex flex-wrap items-center gap-3 border-b-3 border-black pb-2.5">
+              <h2 id={headingId} className="m-0 font-body text-[22px] leading-[28px] font-bold text-black">
                 {title}
               </h2>
               {section.group === 0 && (
-                <span className="inline-block rounded-full border-2 border-ink bg-green px-2.5 py-0.5 font-body text-xs leading-[normal] font-bold text-ink shadow-nb-sm">
+                <span className="inline-flex items-center rounded-nb border-2 border-black bg-green px-2 py-1 font-mono text-xs leading-4 font-medium tracking-[0.02em] text-black">
                   {m.results.group0Badge}
                 </span>
               )}
-              <span className="inline-block rounded-full border-2 border-ink bg-white px-2.5 py-0.5 font-body text-xs leading-[normal] font-bold text-ink shadow-nb-sm">
+              <span className="inline-flex items-center rounded-nb border-2 border-black bg-white px-2 py-1 font-mono text-xs leading-4 font-medium tracking-[0.02em] text-black">
                 {countLabel}
               </span>
             </div>

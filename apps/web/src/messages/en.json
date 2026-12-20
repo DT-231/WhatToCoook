@@ -1,17 +1,43 @@
 {
-  "nav": { "home": "Home", "language": "Language", "policy": "Policy" },
-  "app": { "name": "WhatToCook", "tagline": "Cook what's in your kitchen." },
+  "nav": {
+    "home": "Home",
+    "findRecipes": "Find recipes",
+    "menu": "Menu · Find recipes",
+    "openMenu": "Open navigation menu",
+    "closeMenu": "Close menu",
+    "language": "Language",
+    "localeSwitchLabel": "VI / ✓ EN",
+    "localeSwitchAria": "Current language: English. Click to switch to Vietnamese."
+  },
+  "app": {
+    "name": "WhatToCook",
+    "logoBadge": "WhatToCook.",
+    "tagline": "Great meals start with what you have.",
+    "footerRecipesHeading": "RECIPES",
+    "footerFindRecipes": "Find recipes",
+    "footerLegal": "© 2026 WhatToCook · Ingredient-type matching only; check quantities per serving.",
+    "footerNoAccount": "No account needed to find recipes."
+  },
+  "suggestions": {
+    "title": "Suggested Recipes",
+    "note": "FAMILIAR DISHES · HOME COOKING INSPIRATION",
+    "loadMore": "See more recipes"
+  },
   "home": { "placeholder": "Pick ingredients to find recipes (coming soon)." },
   "kitchen": {
     "heroLead": "Cook great meals from",
     "heroSticker": "what you have",
     "heroSubtitle": "Pick ingredients already in your kitchen. See matching dishes and what is missing — no account needed.",
+    "heroCta": "Find by ingredients",
+    "heroPhotoAlt": "Colorful fresh vegetable salad bowl",
     "title": "Your Kitchen",
     "selectedCount": "{count} selected",
     "noAccount": "No account needed",
     "searchLabel": "Add ingredients",
-    "searchPlaceholder": "e.g. egg, tomato, thịt heo…",
-    "searchHint": "Search in English, Vietnamese, or synonyms. Use ↑ ↓ Enter to pick, Esc to close.",
+    "searchPlaceholder": "e.g. egg, tomato, tofu…",
+    "searchPlaceholderMobile": "Type EN / VI name…",
+    "addButton": "Add",
+    "searchHint": "Search in English or Vietnamese.",
     "suggestionsLabel": "Ingredient suggestions",
     "alreadySelected": "Selected",
     "defaultStapleTag": "Kitchen staple",

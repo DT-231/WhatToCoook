@@ -444,7 +444,7 @@ export function AdminRecipeFormClient({
         </Link>
 
         <span
-          className={`inline-flex items-center rounded-full border-2 border-ink px-3 py-1 font-mono text-xs font-bold text-ink ${statusMeta.badgeClass}`}
+          className={`inline-flex items-center rounded-nb border-2 border-black px-3 py-1 font-mono text-xs font-bold text-black ${statusMeta.badgeClass}`}
         >
           {statusMeta.label}
         </span>
@@ -1337,7 +1337,7 @@ export function AdminRecipeFormClient({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-nb border-2 border-ink bg-paper px-3 py-2.5">
               <span className="font-display text-sm font-bold text-ink">Trạng thái hiện tại</span>
               <span
-                className={`inline-flex items-center rounded-full border-2 border-ink px-2.5 py-0.5 font-mono text-xs font-bold text-ink ${statusMeta.badgeClass}`}
+                className={`inline-flex items-center rounded-nb border-2 border-black px-2.5 py-0.5 font-mono text-xs font-bold text-black ${statusMeta.badgeClass}`}
               >
                 {statusMeta.label}
               </span>

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Be_Vietnam_Pro, Space_Grotesk } from 'next/font/google';
+import { Be_Vietnam_Pro, JetBrains_Mono } from 'next/font/google';
 import { headers } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -15,15 +15,15 @@ import { getServerAdminSession } from '@/lib/admin/serverAuth';
 import { ADMIN_PATH_HEADER } from '@/proxy';
 import '@/styles/globals.css';
 
-const display = Space_Grotesk({
-  subsets: ['latin', 'vietnamese'],
-  weight: ['700'],
-  variable: '--f-display',
-});
 const body = Be_Vietnam_Pro({
   subsets: ['latin', 'vietnamese'],
-  weight: ['400', '700'],
+  weight: ['400', '700', '800'],
   variable: '--f-body',
+});
+const mono = JetBrains_Mono({
+  subsets: ['latin', 'vietnamese'],
+  weight: ['500', '700'],
+  variable: '--f-mono',
 });
 
 export const dynamic = 'force-dynamic';
@@ -43,7 +43,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   if (isAdminLoginPath(currentPathname)) {
     return (
-      <html lang="vi" className={`${display.variable} ${body.variable}`}>
+      <html lang="vi" className={`${body.variable} ${mono.variable}`}>
         <body>
           <AdminPublicFrame>{children}</AdminPublicFrame>
         </body>
@@ -58,7 +58,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   if (session.status === 'forbidden') {
     return (
-      <html lang="vi" className={`${display.variable} ${body.variable}`}>
+      <html lang="vi" className={`${body.variable} ${mono.variable}`}>
         <body>
           <AdminPublicFrame>
             <AdminForbiddenView username={session.username} />
@@ -70,7 +70,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   if (session.status === 'error') {
     return (
-      <html lang="vi" className={`${display.variable} ${body.variable}`}>
+      <html lang="vi" className={`${body.variable} ${mono.variable}`}>
         <body>
           <AdminPublicFrame>
             <section className="mx-auto flex w-full max-w-[560px] flex-col gap-4">
@@ -84,13 +84,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
                 <div className="flex flex-wrap gap-2.5">
                   <Link
                     href={sanitizeAdminNextPath(currentAdminPath)}
-                    className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-orange px-5 py-2.5 font-display text-sm font-bold text-ink no-underline shadow-nb"
+                    className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-orange px-5 py-2.5 font-mono text-[15px] font-bold tracking-[0.02em] text-black no-underline shadow-nb"
                   >
                     Thử lại
                   </Link>
                   <Link
                     href="/vi"
-                    className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-white px-5 py-2.5 font-display text-sm font-bold text-ink no-underline shadow-nb"
+                    className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-white px-5 py-2.5 font-mono text-[15px] font-bold tracking-[0.02em] text-black no-underline shadow-nb"
                   >
                     Về trang công khai
                   </Link>
@@ -104,7 +104,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   }
 
   return (
-    <html lang="vi" className={`${display.variable} ${body.variable}`}>
+    <html lang="vi" className={`${body.variable} ${mono.variable}`}>
       <body>
         <AdminShell user={session.user}>{children}</AdminShell>
       </body>

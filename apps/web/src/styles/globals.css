@@ -17,7 +17,6 @@
     font-family: var(--font-display);
     font-weight: 800;
     line-height: var(--leading-tight);
-    letter-spacing: -0.01em;
   }
 
   h1 { font-size: 2em; margin-block: 0.67em; }

@@ -18,33 +18,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function clickButton(label: 'VI' | 'EN') {
-  const tree = LocaleSwitch({ locale: 'vi', label: 'Ngôn ngữ' }) as ReactElement<{
-    children: Array<ReactElement<{ children: string; onClick: () => void }>>;
+function clickToggle(currentLocale: 'vi' | 'en') {
+  const tree = LocaleSwitch({ locale: currentLocale, label: 'Ngôn ngữ' }) as ReactElement<{
+    onClick: () => void;
+    children: string;
+    'data-locale-switch': string;
   }>;
-  const btn = tree.props.children.find((b) => b.props.children === label);
-  if (!btn) throw new Error(`Missing button ${label}`);
-  btn.props.onClick();
+  tree.props.onClick();
+  return tree;
 }
 
 it('normalizes unknown first locale segment (/xx -> /en, /vi) and preserves remaining path', () => {
   mockPathname = '/xx';
-  clickButton('EN');
-  clickButton('VI');
+  const toEn = clickToggle('vi');
+  expect(toEn.props.children).toBe('✓ VI / EN');
+  expect(toEn.props['data-locale-switch']).toBe('en');
+  const toVi = clickToggle('en');
+  expect(toVi.props.children).toBe('VI / ✓ EN');
+  expect(toVi.props['data-locale-switch']).toBe('vi');
   expect(push.mock.calls).toEqual([['/en'], ['/vi']]);
 
   push.mockReset();
   mockPathname = '/xx/zzz';
-  clickButton('EN');
-  clickButton('VI');
+  clickToggle('vi');
+  clickToggle('en');
   expect(push.mock.calls).toEqual([['/en/zzz'], ['/vi/zzz']]);
 });
 
 it('preserves remaining path when switching between valid locales (/vi/zzz -> /en/zzz)', () => {
   mockPathname = '/vi/zzz';
-  clickButton('EN');
+  clickToggle('vi');
   mockPathname = '/en/zzz';
-  clickButton('VI');
+  clickToggle('en');
   expect(push.mock.calls).toEqual([['/en/zzz'], ['/vi/zzz']]);
 });
 
@@ -59,9 +64,9 @@ it('preserves kitchen and cuisine query parameters across locale switches on /re
     location: { search: '?i=egg,tomato&off=fish-sauce&cuisine=korean' },
   });
   mockPathname = '/vi/results';
-  clickButton('EN');
+  clickToggle('vi');
   mockPathname = '/en/results';
-  clickButton('VI');
+  clickToggle('en');
   expect(push.mock.calls).toEqual([
     ['/en/results?i=egg,tomato&off=fish-sauce&cuisine=korean'],
     ['/vi/results?i=egg,tomato&off=fish-sauce&cuisine=korean'],
@@ -77,7 +82,7 @@ it('DEF-T10-02 regression: omits stale i/off bootstrap query params when switchi
     location: { search: '?i=egg&off=fish-sauce' },
   });
   mockPathname = '/vi';
-  clickButton('EN');
+  clickToggle('vi');
   expect(push.mock.calls).toEqual([['/en']]);
 
   // T12: preserves q, dq draft, k=1, kitchen, and cuisine on /results, and preserves mode=name&k=1&dq=... on Home without stale i/off

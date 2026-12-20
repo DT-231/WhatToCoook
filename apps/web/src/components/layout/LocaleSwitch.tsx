@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { locales, type Locale } from '@/lib/i18n';
+import type { Locale } from '@/lib/i18n';
 
 function isHomePickerPath(pathname: string): boolean {
   return /^\/?[^/]*\/?$/.test(pathname);
@@ -21,26 +21,36 @@ export function buildLocaleSwitchHref(pathname: string, to: Locale, search = '')
 }
 
 // Nút (không phải link) để dùng được bằng cả Enter và Space.
-export function LocaleSwitch({ locale, label }: { locale: Locale; label: string }) {
+export function LocaleSwitch({
+  locale,
+  label,
+  buttonText,
+  ariaLabel,
+}: {
+  locale: Locale;
+  label: string;
+  buttonText?: string;
+  ariaLabel?: string;
+}) {
   const pathname = usePathname();
   const router = useRouter();
+  const nextLocale: Locale = locale === 'vi' ? 'en' : 'vi';
+  const text = buttonText ?? (locale === 'vi' ? '✓ VI / EN' : 'VI / ✓ EN');
+
   const go = (to: Locale) => {
     const search = typeof window === 'undefined' ? '' : window.location.search;
     router.push(buildLocaleSwitchHref(pathname, to, search));
   };
+
   return (
-    <div className="flex gap-2" role="group" aria-label={label}>
-      {locales.map((l) => (
-        <button
-          key={l}
-          type="button"
-          className="min-h-11 min-w-11 cursor-pointer rounded-full border-3 border-ink bg-white px-1.5 font-display text-sm leading-[normal] font-bold text-ink aria-pressed:bg-ink aria-pressed:text-paper"
-          aria-pressed={l === locale}
-          onClick={() => go(l)}
-        >
-          {l.toUpperCase()}
-        </button>
-      ))}
-    </div>
+    <button
+      type="button"
+      data-locale-switch={nextLocale}
+      aria-label={ariaLabel ?? label}
+      onClick={() => go(nextLocale)}
+      className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-2 font-mono text-xs leading-4 font-medium tracking-[0.02em] whitespace-nowrap text-black shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-1px,-1px)] motion-safe:active:[transform:translate(2px,2px)] motion-reduce:transition-none"
+    >
+      {text}
+    </button>
   );
 }

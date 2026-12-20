@@ -34,7 +34,7 @@ import {
 import { KitchenCombineCard, NameSearchForm, SearchModeSwitch } from './NameSearchControls';
 
 const linkButtonBase =
-  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-3 border-ink bg-white px-5 py-2.5 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:bg-yellow hover:shadow-nb-hover active:shadow-nb-none motion-safe:hover:[transform:translate(-2px,-2px)] motion-safe:active:[transform:translate(4px,4px)] motion-reduce:transition-none';
+  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-3 border-black bg-white px-5 py-2.5 font-mono text-sm leading-[normal] font-bold tracking-[0.02em] text-black no-underline shadow-nb transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:bg-yellow hover:shadow-nb-hover active:shadow-nb-none motion-safe:hover:[transform:translate(-2px,-2px)] motion-safe:active:[transform:translate(4px,4px)] motion-reduce:transition-none';
 
 function useEffectiveResultsKitchen(
   urlKitchen: KitchenState,

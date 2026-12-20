@@ -573,7 +573,7 @@ export function AdminCatalogClient() {
               aria-selected={active}
               onClick={() => handleTabChange(t)}
               className={[
-                'inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-nb border-3 border-ink px-4 py-2 font-mono text-sm font-bold text-ink',
+                'inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-nb border-3 border-black px-4 py-2 font-mono text-sm font-bold text-black',
                 active ? 'bg-yellow shadow-nb-sm' : 'bg-white hover:bg-paper',
               ].join(' ')}
             >
@@ -770,15 +770,15 @@ export function AdminCatalogClient() {
                       {formState.values.aliases.map((alias, idx) => (
                         <li
                           key={`${alias}-${idx}`}
-                          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 border-ink bg-paper py-1 pr-1.5 pl-3 font-body text-sm font-bold text-ink shadow-nb-sm"
+                          className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-sm border-2 border-black bg-paper py-0.5 pr-0.5 pl-3 font-body text-sm font-bold text-black shadow-nb-sm"
                         >
-                          <span className="break-all">{alias}</span>
+                          <span className="min-w-0 break-all">{alias}</span>
                           <button
                             type="button"
                             aria-label={`Xóa alias ${alias}`}
                             onClick={() => handleRemoveAlias(idx)}
                             disabled={saving}
-                            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border-2 border-ink bg-white font-mono text-sm font-bold text-ink hover:bg-yellow"
+                            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-nb border-2 border-black bg-white font-mono text-sm font-bold text-black hover:bg-yellow"
                           >
                             ×
                           </button>
@@ -913,10 +913,10 @@ export function AdminCatalogClient() {
       ) : (
         <>
           {/* Bảng desktop >= 1024px */}
-          <div className="hidden overflow-hidden rounded-nb border-3 border-ink bg-white shadow-nb lg:block">
+          <div className="hidden overflow-hidden rounded-nb border-3 border-black bg-white shadow-nb lg:block">
             <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b-3 border-ink bg-yellow font-mono text-xs font-bold tracking-wider text-ink uppercase">
+                <tr className="border-b-3 border-black bg-yellow font-mono text-xs font-bold tracking-wider text-black uppercase">
                   <th scope="col" className="px-4 py-3">
                     TÊN (VI)
                   </th>
@@ -931,18 +931,18 @@ export function AdminCatalogClient() {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y-2 divide-ink">
+              <tbody className="divide-y-2 divide-black">
                 {items.map((item) => {
                   const isIng = tab === 'ingredients' && 'aliases' in item;
                   return (
                     <tr key={item.id} className="align-middle hover:bg-paper/45">
                       <td className="max-w-[340px] px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-display text-base leading-snug font-bold break-words text-ink">
+                          <span className="font-body text-base leading-snug font-bold break-words text-black">
                             {item.name.vi}
                           </span>
                           {isIng && item.defaultAvailable && (
-                            <span className="inline-flex items-center rounded-full border-2 border-ink bg-green px-2 py-0.5 font-mono text-xs font-bold text-ink">
+                            <span className="inline-flex items-center rounded-nb border-2 border-black bg-green px-2 py-0.5 font-mono text-xs font-bold text-black">
                               Mặc định có
                             </span>
                           )}
@@ -955,7 +955,7 @@ export function AdminCatalogClient() {
                             {item.aliases.map((alias) => (
                               <span
                                 key={alias}
-                                className="inline-flex items-center rounded-full border-2 border-ink/50 bg-paper px-2 py-0.5 font-body text-xs text-ink"
+                                className="inline-flex items-center rounded-sm border-2 border-black/50 bg-paper px-2 py-0.5 font-body text-xs text-black"
                               >
                                 {alias}
                               </span>
@@ -1000,14 +1000,14 @@ export function AdminCatalogClient() {
           </div>
 
           {/* Danh sách thẻ 375px / 768px */}
-          <div className="divide-y-2 divide-ink overflow-hidden rounded-nb border-3 border-ink bg-white shadow-nb lg:hidden">
+          <div className="divide-y-2 divide-black overflow-hidden rounded-nb border-3 border-black bg-white shadow-nb lg:hidden">
             {items.map((item) => {
               const isIng = tab === 'ingredients' && 'aliases' in item;
               return (
                 <article key={item.id} className="flex flex-col gap-3 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <h2 className="!m-0 font-display text-base leading-snug font-extrabold break-words text-ink">
+                      <h2 className="!m-0 font-body text-base leading-snug font-bold break-words text-black">
                         {item.name.vi}
                       </h2>
                       <p className="!m-0 mt-0.5 font-mono text-xs break-all text-ink-muted">
@@ -1015,7 +1015,7 @@ export function AdminCatalogClient() {
                       </p>
                     </div>
                     {isIng && item.defaultAvailable && (
-                      <span className="inline-flex shrink-0 items-center rounded-full border-2 border-ink bg-green px-2.5 py-0.5 font-mono text-xs font-bold text-ink">
+                      <span className="inline-flex shrink-0 items-center rounded-nb border-2 border-black bg-green px-2.5 py-0.5 font-mono text-xs font-bold text-black">
                         Mặc định có
                       </span>
                     )}
@@ -1026,7 +1026,7 @@ export function AdminCatalogClient() {
                       {item.aliases.map((alias) => (
                         <span
                           key={alias}
-                          className="inline-flex items-center rounded-full border-2 border-ink/50 bg-paper px-2.5 py-0.5 font-body text-xs text-ink"
+                          className="inline-flex items-center rounded-sm border-2 border-black/50 bg-paper px-2.5 py-0.5 font-body text-xs text-black"
                         >
                           {alias}
                         </span>

@@ -75,9 +75,9 @@ export function SearchModeSwitch({
     <div
       role="group"
       aria-label={m.nameSearch.modeGroupLabel}
-      className="flex flex-wrap items-center gap-2.5"
+      className="flex flex-wrap items-start"
     >
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
         const isActive = activeMode === tab.mode;
         return (
           <button
@@ -93,11 +93,14 @@ export function SearchModeSwitch({
               onSelectMode(tab.mode);
             }}
             className={[
-              'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-nb border-3 border-ink px-4 py-2 font-display text-sm leading-[normal] font-bold text-ink shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) motion-reduce:transition-none',
+              'inline-flex min-h-12 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-nb border-3 border-black px-[18px] py-2.5 font-mono text-sm leading-[21px] text-black transition-colors duration-(--dur) ease-(--ease) motion-reduce:transition-none',
+              index > 0 ? '-ml-[3px]' : '',
               isActive
-                ? 'bg-yellow'
-                : 'bg-white hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-1px,-1px)] motion-safe:active:[transform:translate(2px,2px)]',
-            ].join(' ')}
+                ? 'z-1 bg-yellow font-bold'
+                : 'bg-white font-medium hover:bg-paper',
+            ]
+              .filter(Boolean)
+              .join(' ')}
           >
             {isActive && <span aria-hidden="true">✓</span>}
             <span>{tab.label}</span>
