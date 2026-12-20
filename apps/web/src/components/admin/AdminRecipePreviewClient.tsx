@@ -64,20 +64,20 @@ export function AdminRecipePreviewClient({
     badgeClass: 'bg-white',
   };
 
-  async function handlePublish() {
+  async function handleSubmitForReview() {
     if (submitting || hasUnsavedDraft) return;
     setBannerMessage(null);
     setSubmitting(true);
     try {
       const updated = await transitionAdminRecipeStatus(recipe.id, {
-        to: 'approved',
+        to: 'pending_review',
         version,
       });
       setStatus(updated.status);
       setVersion(updated.version);
       setBannerMessage({
         tone: 'success',
-        text: 'Đã ghi nhận quyết định. Công thức đã được công bố.',
+        text: 'Đã gửi công thức vào hàng chờ duyệt.',
       });
       router.refresh();
     } catch (err) {
@@ -93,9 +93,39 @@ export function AdminRecipePreviewClient({
           text:
             err instanceof AdminApiError
               ? err.detail
-              : 'Chưa công bố được. Vui lòng thử lại.',
+              : 'Chưa gửi duyệt được. Vui lòng thử lại.',
         });
       }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleMoveToDraft() {
+    if (submitting || hasUnsavedDraft) return;
+    setBannerMessage(null);
+    setSubmitting(true);
+    try {
+      const updated = await transitionAdminRecipeStatus(recipe.id, {
+        to: 'draft',
+        version,
+      });
+      setStatus(updated.status);
+      setVersion(updated.version);
+      setBannerMessage({
+        tone: 'success',
+        text: 'Đã chuyển công thức về Bản nháp. Cần gửi duyệt và duyệt lại mới công khai.',
+      });
+      router.refresh();
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
+      setBannerMessage({
+        tone: 'error',
+        text:
+          err instanceof AdminApiError
+            ? err.detail
+            : 'Chưa chuyển về nháp được. Vui lòng thử lại.',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -162,10 +192,35 @@ export function AdminRecipePreviewClient({
               type="button"
               disabled={submitting || hasUnsavedDraft}
               aria-busy={submitting || undefined}
-              onClick={() => void handlePublish()}
+              onClick={() => void handleSubmitForReview()}
               className="enabled:!bg-orange"
             >
-              {submitting ? 'Đang công bố…' : 'Công bố'}
+              {submitting ? 'Đang gửi duyệt…' : 'Gửi duyệt'}
+            </Button>
+          )}
+
+          {status === 'pending_review' && (
+            <Link
+              href={`/admin/review/${encodeURIComponent(recipe.id)}`}
+              className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-orange px-4 py-2 font-display text-sm font-bold text-ink no-underline shadow-nb-sm"
+            >
+              Mở màn duyệt →
+            </Link>
+          )}
+
+          {(status === 'rejected' || status === 'withdrawn') && (
+            <Button
+              type="button"
+              disabled={submitting || hasUnsavedDraft}
+              aria-busy={submitting || undefined}
+              onClick={() => void handleMoveToDraft()}
+              className="enabled:!bg-orange"
+            >
+              {submitting
+                ? 'Đang chuyển…'
+                : status === 'withdrawn'
+                  ? 'Khôi phục về nháp'
+                  : 'Chuyển về nháp'}
             </Button>
           )}
 

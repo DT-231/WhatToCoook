@@ -2,6 +2,7 @@ package com.whattocook.recipe;
 
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
+import java.util.Locale;
 
 @Converter(autoApply = true)
 public class RecipeStatusConverter implements AttributeConverter<RecipeStatus, String> {
@@ -12,6 +13,6 @@ public class RecipeStatusConverter implements AttributeConverter<RecipeStatus, S
 
     @Override
     public RecipeStatus convertToEntityAttribute(String value) {
-        return value == null ? null : RecipeStatus.valueOf(value.toUpperCase());
+        return value == null ? null : RecipeStatus.valueOf(value.toUpperCase(Locale.ROOT));
     }
 }

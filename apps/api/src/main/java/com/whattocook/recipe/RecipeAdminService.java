@@ -75,6 +75,8 @@ public class RecipeAdminService {
     private static final String ACTION_CREATE = "RECIPE_CREATE";
     private static final String ACTION_UPDATE = "RECIPE_UPDATE";
     private static final String ACTION_STATUS_CHANGE = "RECIPE_STATUS_CHANGE";
+    private static final String ACTION_APPROVE = "RECIPE_APPROVE";
+    private static final String ACTION_REJECT = "RECIPE_REJECT";
     private static final String TARGET_TYPE = "recipe";
 
     private final RecipeAdminRepository recipes;
@@ -126,6 +128,10 @@ public class RecipeAdminService {
         return new RecipeAdminListResponse(items, resultPage.getTotalElements());
     }
 
+    @Transactional(readOnly = true)
+    public RecipeAdminListResponse listReviewQueue(String cuisineId, String q, int page, int size) {
+        return listRecipes(RecipeStatus.PENDING_REVIEW.dbValue(), cuisineId, q, page, size);
+    }
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public RecipeAdminDto getRecipe(String id) {
         if (!RecipePublicService.isLookupCandidate(id)) {
@@ -270,20 +276,8 @@ public class RecipeAdminService {
 
         List<FieldError> inputErrors = new ArrayList<>();
         RecipeStatus target = parseTargetStatus(request.to(), inputErrors);
-        if (request.version() == null) {
-            inputErrors.add(new FieldError("version", REQUIRED, "Thiếu version để kiểm tra xung đột"));
-        } else if (request.version() < 0) {
-            inputErrors.add(new FieldError("version", INVALID_PARAMETER, "version phải >= 0"));
-        }
-        String normalizedReason = null;
-        if (request.reason() != null) {
-            if (request.reason().codePointCount(0, request.reason().length()) > MAX_REASON_LENGTH) {
-                inputErrors.add(new FieldError(
-                        "reason", TOO_LONG, "Lý do vượt quá " + MAX_REASON_LENGTH + " ký tự"));
-            } else if (NameNormalizer.hasText(request.reason())) {
-                normalizedReason = NameNormalizer.trimEcma(request.reason());
-            }
-        }
+        validateVersionInput(request.version(), inputErrors);
+        String normalizedReason = validateAndNormalizeReason(request.reason(), false, inputErrors);
         if (!inputErrors.isEmpty()) {
             throw validationFailed(inputErrors);
         }
@@ -294,18 +288,63 @@ public class RecipeAdminService {
         }
 
         RecipeStatus current = recipe.getStatus();
-        if (!isBaselineTransitionAllowed(current, target)) {
+        if (!isStatusTransitionAllowed(current, target)) {
+            throw invalidTransition(current, target);
+        }
+
+        if (target == RecipeStatus.PENDING_REVIEW) {
+            List<FieldError> submitErrors = validateDraft(toDraft(recipe, RecipeStatus.PENDING_REVIEW.dbValue()));
+            if (!submitErrors.isEmpty()) {
+                throw validationFailed(submitErrors);
+            }
+        }
+
+        return applyStatusTransition(actor, recipe, current, target, ACTION_STATUS_CHANGE, normalizedReason);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public RecipeAdminDto decideRecipe(String actor, String id, String decision, Long version, String reason) {
+        if (!RecipePublicService.isLookupCandidate(id)) {
+            throw recipeNotFound();
+        }
+
+        List<FieldError> inputErrors = new ArrayList<>();
+        RecipeStatus target = parseDecisionTarget(decision, inputErrors);
+        validateVersionInput(version, inputErrors);
+        boolean reasonRequired = target == RecipeStatus.REJECTED;
+        String normalizedReason = validateAndNormalizeReason(reason, reasonRequired, inputErrors);
+        if (!inputErrors.isEmpty()) {
+            throw validationFailed(inputErrors);
+        }
+
+        Recipe recipe = recipes.findById(id).orElseThrow(RecipeAdminService::recipeNotFound);
+        if (!Objects.equals(version, recipe.getVersion())) {
+            throw staleVersion();
+        }
+
+        RecipeStatus current = recipe.getStatus();
+        if (current != RecipeStatus.PENDING_REVIEW) {
             throw invalidTransition(current, target);
         }
 
         if (target == RecipeStatus.APPROVED) {
-            RecipeDraft publishDraft = toDraft(recipe, RecipeStatus.APPROVED.dbValue());
-            List<FieldError> publishErrors = validateDraft(publishDraft);
+            List<FieldError> publishErrors = validateDraft(toDraft(recipe, RecipeStatus.APPROVED.dbValue()));
             if (!publishErrors.isEmpty()) {
                 throw validationFailed(publishErrors);
             }
         }
 
+        String auditAction = target == RecipeStatus.APPROVED ? ACTION_APPROVE : ACTION_REJECT;
+        return applyStatusTransition(actor, recipe, current, target, auditAction, normalizedReason);
+    }
+
+    private RecipeAdminDto applyStatusTransition(
+            String actor,
+            Recipe recipe,
+            RecipeStatus current,
+            RecipeStatus target,
+            String auditAction,
+            String normalizedReason) {
         long beforeVersion = recipe.getVersion();
         recipe.changeStatus(target, clock.instant());
         flushWithOptimisticLockCheck();
@@ -316,19 +355,59 @@ public class RecipeAdminService {
         if (normalizedReason != null) {
             auditPayload.put("reason", normalizedReason);
         }
-        auditService.record(actor, ACTION_STATUS_CHANGE, TARGET_TYPE, recipe.getId(), toJson(auditPayload));
+        auditService.record(actor, auditAction, TARGET_TYPE, recipe.getId(), toJson(auditPayload));
         entityManager.flush();
 
         return loadAdminRecipeDto(recipe.getId());
     }
 
-    static boolean isBaselineTransitionAllowed(RecipeStatus from, RecipeStatus to) {
+    public static boolean isStatusTransitionAllowed(RecipeStatus from, RecipeStatus to) {
         if (from == null || to == null) {
             return false;
         }
-        return (from == RecipeStatus.DRAFT && to == RecipeStatus.APPROVED)
+        return (from == RecipeStatus.DRAFT && to == RecipeStatus.PENDING_REVIEW)
+                || (from == RecipeStatus.REJECTED && to == RecipeStatus.DRAFT)
                 || (from == RecipeStatus.APPROVED && to == RecipeStatus.WITHDRAWN)
                 || (from == RecipeStatus.WITHDRAWN && to == RecipeStatus.DRAFT);
+    }
+
+    private static void validateVersionInput(Long version, List<FieldError> errors) {
+        if (version == null) {
+            errors.add(new FieldError("version", REQUIRED, "Thiếu version để kiểm tra xung đột"));
+        } else if (version < 0) {
+            errors.add(new FieldError("version", INVALID_PARAMETER, "version phải >= 0"));
+        }
+    }
+
+    private static String validateAndNormalizeReason(String rawReason, boolean required, List<FieldError> errors) {
+        if (!NameNormalizer.hasText(rawReason)) {
+            if (required) {
+                errors.add(new FieldError("reason", REQUIRED, "Lý do từ chối không được để trống"));
+            }
+            return null;
+        }
+        if (rawReason.codePointCount(0, rawReason.length()) > MAX_REASON_LENGTH) {
+            errors.add(new FieldError(
+                    "reason", TOO_LONG, "Lý do vượt quá " + MAX_REASON_LENGTH + " ký tự"));
+            return null;
+        }
+        return NameNormalizer.trimEcma(rawReason);
+    }
+
+    private static RecipeStatus parseDecisionTarget(String decision, List<FieldError> errors) {
+        if (!NameNormalizer.hasText(decision)) {
+            errors.add(new FieldError("decision", REQUIRED, "Quyết định duyệt không được để trống"));
+            return null;
+        }
+        return switch (decision) {
+            case "approve" -> RecipeStatus.APPROVED;
+            case "reject" -> RecipeStatus.REJECTED;
+            default -> {
+                errors.add(new FieldError(
+                        "decision", INVALID_PARAMETER, "Quyết định phải là approve hoặc reject"));
+                yield null;
+            }
+        };
     }
 
     private RecipeAdminDto loadAdminRecipeDto(String id) {
@@ -354,7 +433,7 @@ public class RecipeAdminService {
     }
 
     private List<FieldError> validateDraft(RecipeDraft draft) {
-        ValidationResult result = recipeValidator.validate(draft, loadCatalogLookup());
+        ValidationResult result = recipeValidator.validateForAdmin(draft, loadCatalogLookup());
         List<FieldError> errors = new ArrayList<>(result.errors().size());
         for (Violation v : result.errors()) {
             errors.add(new FieldError(v.path(), v.code(), v.message()));
@@ -489,11 +568,15 @@ public class RecipeAdminService {
         }
         return switch (rawTo) {
             case "draft" -> RecipeStatus.DRAFT;
+            case "pending_review" -> RecipeStatus.PENDING_REVIEW;
             case "approved" -> RecipeStatus.APPROVED;
+            case "rejected" -> RecipeStatus.REJECTED;
             case "withdrawn" -> RecipeStatus.WITHDRAWN;
             default -> {
                 errors.add(new FieldError(
-                        "to", INVALID_STATUS, "Trạng thái phải thuộc draft, approved hoặc withdrawn"));
+                        "to",
+                        INVALID_STATUS,
+                        "Trạng thái phải thuộc draft, pending_review, approved, rejected hoặc withdrawn"));
                 yield null;
             }
         };

@@ -35,8 +35,9 @@ import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * Kiểm công thức dùng chung cho import JSON (T05) và admin CRUD/duyệt (T14).
- * Trạng thái hợp lệ: {@code draft}, {@code approved}, {@code withdrawn} (PO chốt 17/12/2026).
+ * Kiểm công thức dùng chung cho import JSON (T05) và admin CRUD/duyệt (T14/T17).
+ * Import T05 giữ nguyên hợp đồng 3 trạng thái {@code draft}, {@code approved}, {@code withdrawn};
+ * admin T17 mở rộng thêm {@code pending_review} và {@code rejected}.
  */
 @Component
 public class RecipeValidator {
@@ -53,7 +54,9 @@ public class RecipeValidator {
     public static final int DEFAULT_MAX_STEPS = 30;
 
     private static final Set<String> VALID_LANGUAGES = Set.of("vi", "en");
-    private static final Set<String> VALID_STATUSES = Set.of("draft", "approved", "withdrawn");
+    private static final Set<String> VALID_IMPORT_STATUSES = Set.of("draft", "approved", "withdrawn");
+    private static final Set<String> VALID_ADMIN_STATUSES =
+            Set.of("draft", "pending_review", "approved", "rejected", "withdrawn");
     private static final Set<String> VALID_ROLES = Set.of("main", "secondary");
     private static final Pattern NUMERIC_AMOUNT = Pattern.compile("^[+-]?\\d+(?:\\.\\d+)?$");
 
@@ -76,12 +79,21 @@ public class RecipeValidator {
     }
 
     public ValidationResult validate(RecipeDraft recipe, CatalogLookup catalog) {
+        return validateWithStatuses(recipe, catalog, VALID_IMPORT_STATUSES);
+    }
+
+    public ValidationResult validateForAdmin(RecipeDraft recipe, CatalogLookup catalog) {
+        return validateWithStatuses(recipe, catalog, VALID_ADMIN_STATUSES);
+    }
+
+    private ValidationResult validateWithStatuses(
+            RecipeDraft recipe, CatalogLookup catalog, Set<String> allowedStatuses) {
         Objects.requireNonNull(catalog, "catalog");
         if (recipe == null) {
             return new ValidationResult(List.of(new Violation("", REQUIRED, "Công thức không được để trống")));
         }
         List<Violation> errors = new ArrayList<>();
-        validateRecipe(recipe, "", null, catalog, errors);
+        validateRecipe(recipe, "", null, catalog, allowedStatuses, errors);
         return new ValidationResult(errors);
     }
 
@@ -100,7 +112,7 @@ public class RecipeValidator {
                 errors.add(new Violation(prefix, REQUIRED, "Công thức không được để trống"));
                 continue;
             }
-            validateRecipe(recipe, prefix + ".", seenIds, catalog, errors);
+            validateRecipe(recipe, prefix + ".", seenIds, catalog, VALID_IMPORT_STATUSES, errors);
         }
         return new ValidationResult(errors);
     }
@@ -110,6 +122,7 @@ public class RecipeValidator {
             String prefix,
             Set<String> seenIds,
             CatalogLookup catalog,
+            Set<String> allowedStatuses,
             List<Violation> errors) {
         if (!NameNormalizer.hasText(recipe.id())) {
             errors.add(new Violation(prefix + "id", REQUIRED, "ID công thức không được để trống"));
@@ -140,9 +153,13 @@ public class RecipeValidator {
             errors.add(new Violation(prefix + "servings", INVALID_SERVINGS, "Khẩu phần phải là số nguyên dương"));
         }
 
-        if (recipe.status() == null || !VALID_STATUSES.contains(recipe.status())) {
+        if (recipe.status() == null || !allowedStatuses.contains(recipe.status())) {
             errors.add(new Violation(
-                    prefix + "status", INVALID_STATUS, "Trạng thái phải thuộc draft, approved hoặc withdrawn"));
+                    prefix + "status",
+                    INVALID_STATUS,
+                    allowedStatuses.size() == 3
+                            ? "Trạng thái phải thuộc draft, approved hoặc withdrawn"
+                            : "Trạng thái phải thuộc draft, pending_review, approved, rejected hoặc withdrawn"));
         }
 
         validateSource(recipe.source(), prefix + "source", errors);

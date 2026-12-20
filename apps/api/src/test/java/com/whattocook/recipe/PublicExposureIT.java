@@ -32,24 +32,40 @@ class PublicExposureIT extends AbstractPostgresIT {
 
     private static final String APPROVED_ID = "pub-approved-pho-bo";
     private static final String DRAFT_ID = "sec43-draft-bun-bo-secret";
+    private static final String PENDING_ID = "sec43-pending-lau-thai-secret";
+    private static final String REJECTED_ID = "sec43-rejected-mi-quang-secret";
     private static final String WITHDRAWN_ID = "sec43-withdrawn-com-tam-secret";
     private static final String UNKNOWN_ID = "sec43-unknown-nonexistent-slug";
 
     private static final List<String> FORBIDDEN_SENTINELS = List.of(
             DRAFT_ID,
+            PENDING_ID,
+            REJECTED_ID,
             WITHDRAWN_ID,
             UNKNOWN_ID,
             "Bún bò Huế nháp nội bộ SEC43",
+            "Lẩu Thái chờ duyệt SEC43",
+            "Mì Quảng bị từ chối SEC43",
             "Cơm tấm sườn đã rút SEC43",
             "Nguồn nháp mật SEC43",
+            "Nguồn chờ duyệt mật SEC43",
+            "Nguồn từ chối mật SEC43",
             "https://example.com/sec43-internal-draft-url",
+            "https://example.com/sec43-internal-pending-url",
+            "https://example.com/sec43-internal-rejected-url",
             "Nguồn đã rút mật SEC43",
             "https://example.com/sec43-internal-withdrawn-url",
             "777 lượng nháp mật SEC43",
+            "778 lượng chờ duyệt mật SEC43",
+            "779 lượng từ chối mật SEC43",
             "888 lượng rút mật SEC43",
             "Bước nấu mật chỉ dành cho bản nháp SEC43",
+            "Bước nấu mật chờ duyệt SEC43",
+            "Bước nấu mật bị từ chối SEC43",
             "Bước nấu mật của món đã rút SEC43",
             "SEC43_DRAFT_REVIEW_NOTES_PRIVATE",
+            "SEC43_PENDING_REVIEW_NOTES_PRIVATE",
+            "SEC43_REJECTED_REVIEW_NOTES_PRIVATE",
             "SEC43_WITHDRAWN_REVIEW_NOTES_PRIVATE",
             "SEC43_APPROVED_RESIDUAL_NOTE_PRIVATE",
             "po-reviewer@whattocook.internal",
@@ -123,7 +139,7 @@ class PublicExposureIT extends AbstractPostgresIT {
                 """);
         jdbc.update("INSERT INTO ingredient_alias (ingredient_id, alias) VALUES ('beef', 'bò')");
 
-        // Seed 1 approved (kèm review_notes giả định sót ở DB để chắc chắn allowlist DTO vẫn chặn), 1 draft, 1 withdrawn
+        // Seed 1 approved (kèm review_notes giả định sót ở DB để chắc chắn allowlist DTO vẫn chặn), 1 draft, 1 pending_review, 1 rejected, 1 withdrawn
         jdbc.update(
                 """
                 INSERT INTO recipe (
@@ -138,6 +154,14 @@ class PublicExposureIT extends AbstractPostgresIT {
                     'Nguồn nháp mật SEC43', 'https://example.com/sec43-internal-draft-url', DATE '2026-12-16',
                     'SEC43_DRAFT_REVIEW_NOTES_PRIVATE', 5
                 ), (
+                    ?, 'Lẩu Thái chờ duyệt SEC43', 'vi', 'vietnamese', 2, 'pending_review',
+                    'Nguồn chờ duyệt mật SEC43', 'https://example.com/sec43-internal-pending-url', DATE '2026-12-16',
+                    'SEC43_PENDING_REVIEW_NOTES_PRIVATE', 6
+                ), (
+                    ?, 'Mì Quảng bị từ chối SEC43', 'vi', 'korean', 2, 'rejected',
+                    'Nguồn từ chối mật SEC43', 'https://example.com/sec43-internal-rejected-url', DATE '2026-12-16',
+                    'SEC43_REJECTED_REVIEW_NOTES_PRIVATE', 7
+                ), (
                     ?, 'Cơm tấm sườn đã rút SEC43', 'en', 'korean', 2, 'withdrawn',
                     'Nguồn đã rút mật SEC43', 'https://example.com/sec43-internal-withdrawn-url', DATE '2026-12-16',
                     'SEC43_WITHDRAWN_REVIEW_NOTES_PRIVATE', 9
@@ -145,9 +169,11 @@ class PublicExposureIT extends AbstractPostgresIT {
                 """,
                 APPROVED_ID,
                 DRAFT_ID,
+                PENDING_ID,
+                REJECTED_ID,
                 WITHDRAWN_ID);
 
-        // Cả 3 món dùng chung nguyên liệu hợp lệ để nếu thiếu filter approved, match sẽ chấm thiếu 0 (group 0) và làm lộ ngay
+        // Cả 5 món dùng chung nguyên liệu hợp lệ để nếu thiếu filter approved, match sẽ chấm thiếu 0 (group 0) và làm lộ ngay
         jdbc.update(
                 """
                 INSERT INTO recipe_ingredient (recipe_id, position, ingredient_id, amount_text, unit_id, role, optional)
@@ -155,11 +181,15 @@ class PublicExposureIT extends AbstractPostgresIT {
                     (?, 1, 'beef', '200', 'g', 'main', FALSE),
                     (?, 2, 'rice-noodle', '1', 'bowl', 'main', FALSE),
                     (?, 1, 'beef', '777 lượng nháp mật SEC43', 'g', 'main', FALSE),
+                    (?, 1, 'beef', '778 lượng chờ duyệt mật SEC43', 'g', 'main', FALSE),
+                    (?, 1, 'beef', '779 lượng từ chối mật SEC43', 'g', 'main', FALSE),
                     (?, 1, 'beef', '888 lượng rút mật SEC43', 'g', 'main', FALSE)
                 """,
                 APPROVED_ID,
                 APPROVED_ID,
                 DRAFT_ID,
+                PENDING_ID,
+                REJECTED_ID,
                 WITHDRAWN_ID);
 
         jdbc.update(
@@ -167,10 +197,14 @@ class PublicExposureIT extends AbstractPostgresIT {
                 INSERT INTO recipe_step (recipe_id, position, content) VALUES
                     (?, 1, 'Chần bánh phở và chan nước dùng bò.'),
                     (?, 1, 'Bước nấu mật chỉ dành cho bản nháp SEC43'),
+                    (?, 1, 'Bước nấu mật chờ duyệt SEC43'),
+                    (?, 1, 'Bước nấu mật bị từ chối SEC43'),
                     (?, 1, 'Bước nấu mật của món đã rút SEC43')
                 """,
                 APPROVED_ID,
                 DRAFT_ID,
+                PENDING_ID,
+                REJECTED_ID,
                 WITHDRAWN_ID);
 
         jdbc.update(
@@ -178,10 +212,12 @@ class PublicExposureIT extends AbstractPostgresIT {
                 INSERT INTO audit_log (actor, action, target_type, target_id, detail) VALUES
                     ('po-reviewer@whattocook.internal', 'APPROVE', 'recipe', ?, 'SEC43_AUDIT_DETAIL_PRIVATE'),
                     ('author-secret@whattocook.internal', 'CREATE_DRAFT', 'recipe', ?, 'SEC43_AUDIT_DETAIL_PRIVATE'),
+                    ('po-reviewer@whattocook.internal', 'RECIPE_REJECT', 'recipe', ?, 'SEC43_AUDIT_DETAIL_PRIVATE'),
                     ('po-reviewer@whattocook.internal', 'WITHDRAW', 'recipe', ?, 'SEC43_AUDIT_DETAIL_PRIVATE')
                 """,
                 APPROVED_ID,
                 DRAFT_ID,
+                REJECTED_ID,
                 WITHDRAWN_ID);
 
         // 1. Mọi endpoint public trả 200 hiện có: catalog, ingredient search, match, recipes/ids, recipes/{approvedId}
@@ -208,6 +244,12 @@ class PublicExposureIT extends AbstractPostgresIT {
                 post("/api/public/recipes/match")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"q\":\"Bún bò\"}"),
+                post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"Lẩu Thái\"}"),
+                post("/api/public/recipes/match")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"q\":\"Mì Quảng\"}"),
                 post("/api/public/recipes/match")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"q\":\"Cơm tấm\"}"),
@@ -263,31 +305,24 @@ class PublicExposureIT extends AbstractPostgresIT {
                 .getContentAsString();
         assertThat(approvedDetailBody).contains(APPROVED_ID, "Phở bò gia truyền công khai");
 
-        // 2. Detail cho món draft, withdrawn và unknown: đều trả 404 NOT_FOUND giống hệt nhau và không lộ bất kỳ sentinel/khóa cấm nào
-        String draft404 = mvc.perform(get("/api/public/recipes/{id}", DRAFT_ID))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
-                .andExpect(jsonPath("$..reviewNotes").doesNotExist())
-                .andExpect(jsonPath("$..version").doesNotExist())
-                .andExpect(jsonPath("$..email").doesNotExist())
-                .andReturn()
-                .getResponse()
-                .getContentAsString();
-        String withdrawn404 = mvc.perform(get("/api/public/recipes/{id}", WITHDRAWN_ID))
-                .andExpect(status().isNotFound())
-                .andReturn()
-                .getResponse()
-                .getContentAsString();
+        // 2. Detail cho món draft, pending_review, rejected, withdrawn và unknown: đều trả 404 NOT_FOUND giống hệt nhau
         String unknown404 = mvc.perform(get("/api/public/recipes/{id}", UNKNOWN_ID))
                 .andExpect(status().isNotFound())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
 
-        assertThat(draft404).isEqualTo(unknown404);
-        assertThat(withdrawn404).isEqualTo(unknown404);
-
-        for (String errBody : List.of(draft404, withdrawn404, unknown404)) {
+        for (String hiddenId : List.of(DRAFT_ID, PENDING_ID, REJECTED_ID, WITHDRAWN_ID, UNKNOWN_ID)) {
+            String errBody = mvc.perform(get("/api/public/recipes/{id}", hiddenId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+                    .andExpect(jsonPath("$..reviewNotes").doesNotExist())
+                    .andExpect(jsonPath("$..version").doesNotExist())
+                    .andExpect(jsonPath("$..email").doesNotExist())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString();
+            assertThat(errBody).isEqualTo(unknown404);
             assertThat(errBody).doesNotContain(FORBIDDEN_SENTINELS);
             JsonNode errTree = objectMapper.readTree(errBody);
             Set<String> errKeys = collectAllObjectKeys(errTree);

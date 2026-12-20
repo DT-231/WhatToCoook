@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -62,10 +63,10 @@ export function AdminOverview({ username }: { username: string }) {
         </div>
 
         <p className="!m-0 text-sm text-ink-muted">
-          Bạn đã đăng nhập với quyền quản trị viên. Các mục quản lý công thức, danh mục, duyệt bài và lịch sử sẽ được bổ sung ở các phần tiếp theo.
+          Bạn đã đăng nhập với quyền quản trị viên. Sử dụng thanh điều hướng để quản lý công thức, danh mục, duyệt hàng chờ và xem lịch sử thao tác.
         </p>
 
-        <div>
+        <div className="flex flex-wrap items-center gap-2.5">
           <Button
             type="button"
             variant="secondary"
@@ -75,6 +76,18 @@ export function AdminOverview({ username }: { username: string }) {
           >
             {checking ? 'Đang kiểm tra…' : 'Kiểm tra phiên'}
           </Button>
+          <Link
+            href="/admin/review"
+            className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-2 font-mono text-sm font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
+          >
+            Hàng chờ duyệt
+          </Link>
+          <Link
+            href="/admin/history"
+            className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-2 font-mono text-sm font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
+          >
+            Lịch sử thao tác
+          </Link>
         </div>
       </Card>
     </div>

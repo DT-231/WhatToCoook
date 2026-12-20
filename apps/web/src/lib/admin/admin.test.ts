@@ -430,11 +430,39 @@ describe('admin proxy.ts, noindex metadata, and UI components', () => {
     expect(shellHtml).toContain('po-owner');
     expect(shellHtml).toContain('Trạng thái phiên quản trị');
     expect(shellHtml).toContain('Kiểm tra phiên');
+    expect(shellHtml).toContain('Hàng chờ');
+    expect(shellHtml).toContain('href="/admin/review"');
     expect(shellHtml).toContain('Công thức');
     expect(shellHtml).toContain('Danh mục');
     expect(shellHtml).toContain('href="/admin/catalog"');
-    expect(shellHtml).toContain('Sắp có');
+    expect(shellHtml).toContain('Lịch sử');
+    expect(shellHtml).toContain('href="/admin/history"');
+    expect(shellHtml).not.toContain('Sắp có');
     expect(shellHtml).not.toContain('sessionStorage');
+
+    mockPathname = '/admin/review/canh-ca-chua-trung';
+    const reviewActiveHtml = renderToStaticMarkup(
+      createElement(
+        AdminShell,
+        { user: { username: 'po-owner', roles: ['ROLE_ADMIN'] } } as ComponentProps<
+          typeof AdminShell
+        >,
+        createElement('div', null, 'review-body'),
+      ),
+    );
+    expect(reviewActiveHtml).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/admin\/review"/);
+
+    mockPathname = '/admin/history';
+    const historyActiveHtml = renderToStaticMarkup(
+      createElement(
+        AdminShell,
+        { user: { username: 'po-owner', roles: ['ROLE_ADMIN'] } } as ComponentProps<
+          typeof AdminShell
+        >,
+        createElement('div', null, 'history-body'),
+      ),
+    );
+    expect(historyActiveHtml).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/admin\/history"/);
 
     mockPathname = '/admin/catalog';
     const catalogActiveHtml = renderToStaticMarkup(

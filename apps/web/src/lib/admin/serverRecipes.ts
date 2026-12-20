@@ -61,7 +61,11 @@ function isValidAdminRecipeDetail(data: unknown): data is AdminRecipeDetail {
     typeof r.title === 'string' &&
     typeof r.language === 'string' &&
     typeof r.servings === 'number' &&
-    (r.status === 'draft' || r.status === 'approved' || r.status === 'withdrawn') &&
+    (r.status === 'draft' ||
+      r.status === 'pending_review' ||
+      r.status === 'approved' ||
+      r.status === 'rejected' ||
+      r.status === 'withdrawn') &&
     typeof r.version === 'number' &&
     Array.isArray(r.ingredients) &&
     Array.isArray(r.steps) &&

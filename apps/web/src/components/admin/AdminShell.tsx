@@ -58,18 +58,22 @@ export function AdminPublicFrame({ children }: { children: React.ReactNode }) {
   );
 }
 
-type NavItem =
-  | { kind: 'link'; key: string; label: string; href: string; matchPrefix?: boolean }
-  | { kind: 'coming_soon'; key: string; label: string };
+type NavItem = {
+  key: string;
+  label: string;
+  href: string;
+  matchPrefix?: boolean;
+};
 
 const ADMIN_NAV_ITEMS: readonly NavItem[] = [
-  { kind: 'link', key: 'overview', label: 'Tổng quan', href: '/admin' },
-  { kind: 'link', key: 'recipes', label: 'Công thức', href: '/admin/recipes', matchPrefix: true },
-  { kind: 'link', key: 'catalog', label: 'Danh mục', href: '/admin/catalog', matchPrefix: true },
-  { kind: 'coming_soon', key: 'history', label: 'Lịch sử' },
+  { key: 'overview', label: 'Tổng quan', href: '/admin' },
+  { key: 'review', label: 'Hàng chờ', href: '/admin/review', matchPrefix: true },
+  { key: 'recipes', label: 'Công thức', href: '/admin/recipes', matchPrefix: true },
+  { key: 'catalog', label: 'Danh mục', href: '/admin/catalog', matchPrefix: true },
+  { key: 'history', label: 'Lịch sử', href: '/admin/history', matchPrefix: true },
 ];
 
-function isNavItemActive(pathname: string, item: Extract<NavItem, { kind: 'link' }>): boolean {
+function isNavItemActive(pathname: string, item: NavItem): boolean {
   if (item.matchPrefix) {
     return pathname === item.href || pathname.startsWith(`${item.href}/`);
   }
@@ -258,35 +262,21 @@ function AdminShellContent({
             className="flex flex-wrap gap-2 border-b-3 border-black bg-paper px-4 py-3 md:w-[184px] md:shrink-0 md:flex-col md:border-r-3 md:border-b-0 md:bg-white md:px-2.5 md:py-5 lg:w-[240px] lg:px-4"
           >
             {ADMIN_NAV_ITEMS.map((item) => {
-              if (item.kind === 'link') {
-                const active = isNavItemActive(pathname, item);
-                return (
-                  <Link
-                    key={item.key}
-                    href={item.href}
-                    aria-current={active ? 'page' : undefined}
-                    className={[
-                      'inline-flex min-h-11 items-center rounded-nb px-3.5 py-2 font-mono text-sm font-bold text-black no-underline md:w-full',
-                      active
-                        ? 'border-2 border-black bg-yellow shadow-nb-sm'
-                        : 'border-2 border-black bg-white hover:bg-paper md:border-transparent md:bg-transparent md:hover:border-black md:hover:bg-paper',
-                    ].join(' ')}
-                  >
-                    {item.label}
-                  </Link>
-                );
-              }
+              const active = isNavItemActive(pathname, item);
               return (
-                <span
+                <Link
                   key={item.key}
-                  aria-disabled="true"
-                  className="inline-flex min-h-11 items-center justify-between gap-2 rounded-nb border-2 border-black/35 bg-disabled-bg/60 px-3.5 py-2 font-mono text-sm font-bold text-ink-muted md:w-full md:border-transparent md:bg-transparent"
+                  href={item.href}
+                  aria-current={active ? 'page' : undefined}
+                  className={[
+                    'inline-flex min-h-11 items-center rounded-nb px-3.5 py-2 font-mono text-sm font-bold text-black no-underline md:w-full',
+                    active
+                      ? 'border-2 border-black bg-yellow shadow-nb-sm'
+                      : 'border-2 border-black bg-white hover:bg-paper md:border-transparent md:bg-transparent md:hover:border-black md:hover:bg-paper',
+                  ].join(' ')}
                 >
-                  <span>{item.label}</span>
-                  <span className="inline-flex items-center rounded-nb border-2 border-black/40 bg-paper px-2 py-0.5 font-mono text-xs font-bold text-ink-muted">
-                    Sắp có
-                  </span>
-                </span>
+                  {item.label}
+                </Link>
               );
             })}
           </nav>
@@ -311,12 +301,20 @@ function AdminShellContent({
             <p className="!m-0 font-mono text-xs text-ink-muted">
               WhatToCook Admin · Mọi thay đổi được ghi vào Lịch sử
             </p>
-            <Link
-              href="/vi"
-              className="inline-flex min-h-11 items-center font-body text-sm font-bold text-ink underline"
-            >
-              Về trang công khai →
-            </Link>
+            <div className="flex flex-wrap items-center gap-5">
+              <Link
+                href="/vi"
+                className="inline-flex min-h-11 items-center font-body text-sm font-bold text-ink underline"
+              >
+                Về trang công khai →
+              </Link>
+              <Link
+                href="/admin/history"
+                className="inline-flex min-h-11 items-center font-body text-sm font-bold text-ink underline"
+              >
+                Lịch sử
+              </Link>
+            </div>
           </div>
         </footer>
 
