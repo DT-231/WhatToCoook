@@ -41,6 +41,39 @@ public interface RecipeAdminRepository extends JpaRepository<Recipe, String> {
         Long getVersion();
     }
 
+    interface RecipeStatusCountRow {
+        String getStatus();
+
+        long getCount();
+    }
+
+    @Query(
+            value = """
+                    SELECT r.status AS status, COUNT(*) AS count
+                    FROM recipe r
+                    GROUP BY r.status
+                    """,
+            nativeQuery = true)
+    List<RecipeStatusCountRow> countRecipesByStatus();
+
+    @Query(
+            value = """
+                    SELECT r.id AS id,
+                           r.title AS title,
+                           r.status AS status,
+                           c.id AS "cuisineId",
+                           c.name_vi AS "cuisineNameVi",
+                           c.name_en AS "cuisineNameEn",
+                           r.updated_at AS "updatedAt",
+                           r.version AS version
+                    FROM recipe r
+                    JOIN cuisine c ON c.id = r.cuisine_id
+                    ORDER BY r.updated_at DESC, r.id ASC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<AdminRecipeSummaryRow> findRecentAdminRecipes(@Param("limit") int limit);
+
     @Query(
             value = """
                     SELECT r.id AS id,

@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { AdminRecipeListClient } from '@/components/admin/AdminRecipeListClient';
 import { Card } from '@/components/ui/Card';
 import { buildAdminLoginHref } from '@/lib/admin/navigation';
+import { parseAdminRecipeStatusFilter } from '@/lib/admin/recipes';
 import { getServerAdminSession } from '@/lib/admin/serverAuth';
 import { apiGet } from '@/lib/api/client';
 import type { PublicCatalog } from '@/lib/kitchen/catalog';
@@ -9,10 +10,22 @@ import { isValidPublicCatalog } from '@/lib/results/match';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminRecipesPage() {
+type RawSearchParams = Record<string, string | string[] | undefined>;
+
+export default async function AdminRecipesPage({
+  searchParams,
+}: {
+  searchParams?: Promise<RawSearchParams>;
+}) {
+  const rawSearch = (await searchParams) ?? {};
+  const initialStatus = parseAdminRecipeStatusFilter(rawSearch.status);
+  const nextPath = initialStatus
+    ? `/admin/recipes?status=${initialStatus}`
+    : '/admin/recipes';
+
   const session = await getServerAdminSession();
   if (session.status === 'unauthenticated') {
-    redirect(buildAdminLoginHref('/admin/recipes', session.hadSessionCookie));
+    redirect(buildAdminLoginHref(nextPath, session.hadSessionCookie));
   }
   if (session.status !== 'authenticated') {
     return null;
@@ -41,5 +54,5 @@ export default async function AdminRecipesPage() {
     );
   }
 
-  return <AdminRecipeListClient catalog={catalog} />;
+  return <AdminRecipeListClient catalog={catalog} initialStatus={initialStatus} />;
 }

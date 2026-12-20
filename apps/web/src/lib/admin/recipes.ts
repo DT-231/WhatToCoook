@@ -87,6 +87,15 @@ export const ADMIN_STATUS_META: Record<
   withdrawn: { label: 'Đã rút', badgeClass: 'bg-paper' },
 };
 
+export function parseAdminRecipeStatusFilter(
+  raw: string | string[] | null | undefined,
+): AdminRecipeStatus | '' {
+  if (typeof raw !== 'string') return '';
+  return Object.prototype.hasOwnProperty.call(ADMIN_STATUS_META, raw)
+    ? (raw as AdminRecipeStatus)
+    : '';
+}
+
 function buildAdminRecipeQuery(path: string, filters: AdminListFilters, includeStatus: boolean): string {
   const params = new URLSearchParams();
   if (includeStatus && filters.status) params.set('status', filters.status);

@@ -13,6 +13,7 @@ import {
   ADMIN_STATUS_META,
   formatAdminDateTime,
   listAdminRecipes,
+  parseAdminRecipeStatusFilter,
   transitionAdminRecipeStatus,
   type AdminRecipeListItem,
   type AdminRecipeStatus,
@@ -36,10 +37,28 @@ const actionLinkClass =
 
 type Props = {
   catalog: PublicCatalog | null;
+  initialStatus?: AdminRecipeStatus | '';
 };
 
-export function AdminRecipeListClient({ catalog }: Props) {
-  const [statusFilter, setStatusFilter] = useState<AdminRecipeStatus | ''>('');
+export function AdminRecipeListClient({ catalog, initialStatus = '' }: Props) {
+  const normalizedInitialStatus = parseAdminRecipeStatusFilter(initialStatus);
+  return (
+    <AdminRecipeListClientInner
+      key={normalizedInitialStatus || 'all'}
+      catalog={catalog}
+      initialStatus={normalizedInitialStatus}
+    />
+  );
+}
+
+function AdminRecipeListClientInner({
+  catalog,
+  initialStatus,
+}: {
+  catalog: PublicCatalog | null;
+  initialStatus: AdminRecipeStatus | '';
+}) {
+  const [statusFilter, setStatusFilter] = useState<AdminRecipeStatus | ''>(initialStatus);
   const [cuisineId, setCuisineId] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [committedQuery, setCommittedQuery] = useState('');
@@ -276,6 +295,7 @@ export function AdminRecipeListClient({ catalog }: Props) {
                 type="button"
                 aria-pressed={active}
                 onClick={() => {
+                  if (active && page === 0) return;
                   setLoading(true);
                   setLoadError(null);
                   setStatusFilter(opt.value);
