@@ -122,10 +122,12 @@ afterEach(() => {
   mockRouterPush.mockReset();
   resetKitchenStoreForTests();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('RecipeDetailPage SSR rendering, verbatim fields, cross-locale BR-09, and SEO metadata', () => {
   it('renders approved recipe HTML without JS, preserves verbatim amountText & position order, emits safe JSON-LD, and never infers author', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://whattocook.example/');
     const calls: Array<{ url: string; method: string; cache?: RequestCache }> = [];
     vi.stubGlobal(
       'fetch',
@@ -145,12 +147,12 @@ describe('RecipeDetailPage SSR rendering, verbatim fields, cross-locale BR-09, a
     expect(meta).toEqual({
       title: 'Canh cà chua trứng · WhatToCook',
       description: 'Canh cà chua trứng (4 phần). Nguyên liệu chính: Cà chua, Trứng.',
-      alternates: { canonical: '/vi/recipes/canh-ca-chua-trung' },
+      alternates: { canonical: 'https://whattocook.example/vi/recipes/canh-ca-chua-trung' },
       openGraph: {
         type: 'article',
         title: 'Canh cà chua trứng',
         description: 'Canh cà chua trứng (4 phần). Nguyên liệu chính: Cà chua, Trứng.',
-        url: '/vi/recipes/canh-ca-chua-trung',
+        url: 'https://whattocook.example/vi/recipes/canh-ca-chua-trung',
         siteName: 'WhatToCook',
         locale: 'vi_VN',
       },
@@ -213,7 +215,7 @@ describe('RecipeDetailPage SSR rendering, verbatim fields, cross-locale BR-09, a
     const metaEn = await generateMetadata({
       params: Promise.resolve({ locale: 'en', id: 'canh-ca-chua-trung' }),
     });
-    expect(metaEn.alternates?.canonical).toBe('/vi/recipes/canh-ca-chua-trung');
+    expect(metaEn.alternates?.canonical).toBe('http://localhost:3000/vi/recipes/canh-ca-chua-trung');
     expect(metaEn.description).toBe(
       'Canh cà chua trứng (4 servings). Main ingredients: Tomato, Egg.',
     );

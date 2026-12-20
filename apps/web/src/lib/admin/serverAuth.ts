@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 
 export type AdminUser = {
   username: string;
@@ -33,7 +34,7 @@ export async function readServerAdminRequestContext(): Promise<{
   return { hadSessionCookie, cookieHeader, baseUrl };
 }
 
-export async function getServerAdminSession(): Promise<ServerAdminSession> {
+async function fetchServerAdminSession(): Promise<ServerAdminSession> {
   const { hadSessionCookie, cookieHeader, baseUrl } = await readServerAdminRequestContext();
   if (!baseUrl) {
     return { status: 'error' };
@@ -76,4 +77,10 @@ export async function getServerAdminSession(): Promise<ServerAdminSession> {
   } catch {
     return { status: 'error' };
   }
+}
+
+const getCachedServerAdminSession = cache(fetchServerAdminSession);
+
+export async function getServerAdminSession(): Promise<ServerAdminSession> {
+  return getCachedServerAdminSession();
 }

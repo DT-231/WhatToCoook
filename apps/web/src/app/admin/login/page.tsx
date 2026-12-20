@@ -1,6 +1,6 @@
-import { redirect } from 'next/navigation';
-import { AdminForbiddenView } from '@/components/admin/AdminForbiddenView';
+import { forbidden, redirect } from 'next/navigation';
 import { AdminLoginForm } from '@/components/admin/AdminLoginForm';
+import { AdminPublicFrame } from '@/components/admin/AdminShell';
 import { sanitizeAdminNextPath } from '@/lib/admin/navigation';
 import { getServerAdminSession } from '@/lib/admin/serverAuth';
 
@@ -22,14 +22,16 @@ export default async function AdminLoginPage({
   }
 
   if (session.status === 'forbidden') {
-    return <AdminForbiddenView username={session.username} />;
+    forbidden();
   }
 
   return (
-    <AdminLoginForm
-      nextPath={safeNext}
-      initialExpired={raw.expired === '1'}
-      initialUpstreamError={session.status === 'error'}
-    />
+    <AdminPublicFrame>
+      <AdminLoginForm
+        nextPath={safeNext}
+        initialExpired={raw.expired === '1'}
+        initialUpstreamError={session.status === 'error'}
+      />
+    </AdminPublicFrame>
   );
 }

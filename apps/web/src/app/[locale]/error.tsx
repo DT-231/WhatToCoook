@@ -2,16 +2,22 @@
 
 import { useParams, useRouter } from 'next/navigation';
 import { startTransition } from 'react';
-import { ErrorState } from '@/components/ui/ErrorState';
+import { ErrorPageTemplate } from '@/components/ui/ErrorPageTemplate';
 import { getMessages, isLocale } from '@/lib/i18n';
 
-export default function Error({ reset }: { error: Error; reset: () => void }) {
-  const { locale } = useParams<{ locale: string }>();
+export default function Error({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  const { locale: rawLocale } = useParams<{ locale: string }>();
+  const locale = isLocale(rawLocale) ? rawLocale : 'vi';
   const router = useRouter();
-  const m = getMessages(isLocale(locale) ? locale : 'vi');
+  const m = getMessages(locale);
+
   return (
-    <ErrorState
-      message={m.msg.m03}
+    <ErrorPageTemplate
+      symbol="!"
+      errorKind="temporary"
+      title={m.errors.temporaryTitle}
+      description={m.msg.m03}
+      hint={m.errors.temporaryHint}
       retryLabel={m.common.retry}
       onRetry={() => {
         startTransition(() => {
@@ -19,6 +25,7 @@ export default function Error({ reset }: { error: Error; reset: () => void }) {
           reset();
         });
       }}
+      secondaryLink={{ href: `/${locale}`, label: m.errors.goHome }}
     />
   );
 }

@@ -18,7 +18,7 @@ vi.mock('@/lib/admin/serverAuth', () => ({
   getServerAdminSession: () => mockGetServerAdminSession(),
 }));
 
-import AdminCatalogPage from '@/app/admin/catalog/page';
+import AdminCatalogPage from '@/app/admin/(protected)/catalog/page';
 import { AdminCatalogClient } from '@/components/admin/AdminCatalogClient';
 import {
   addAliasTag,

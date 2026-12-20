@@ -42,7 +42,7 @@ export type RecipeJsonLd = {
  */
 export function buildRecipeJsonLd(
   recipe: PublicRecipeDetail,
-  options?: { canonicalPath?: string },
+  options?: { canonicalPath?: string; canonicalUrl?: string },
 ): RecipeJsonLd {
   const contentLocale = resolveRecipeContentLocale(recipe.language, 'vi');
   const m = getMessages(contentLocale);
@@ -74,14 +74,15 @@ export function buildRecipeJsonLd(
       : undefined;
 
   const updatedAt = typeof recipe.updatedAt === 'string' ? recipe.updatedAt.trim() : '';
-  const canonicalPath = options?.canonicalPath?.trim() || undefined;
+  const canonicalUrl =
+    options?.canonicalUrl?.trim() || options?.canonicalPath?.trim() || undefined;
 
   return {
     '@context': 'https://schema.org',
     '@type': 'Recipe',
     name: recipe.title,
     inLanguage: recipe.language,
-    ...(canonicalPath ? { url: canonicalPath } : {}),
+    ...(canonicalUrl ? { url: canonicalUrl } : {}),
     description: buildRecipeMetaDescription(recipe, contentLocale, m),
     recipeYield: formatServingsLabel(recipe.servings, m),
     ...(cuisineName ? { recipeCuisine: cuisineName } : {}),
