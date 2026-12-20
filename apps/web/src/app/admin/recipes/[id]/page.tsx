@@ -93,11 +93,13 @@ export default async function AdminEditRecipePage({
   }
 
   const initialNotice =
-    rawSearch?.published === '1'
-      ? 'published'
-      : rawSearch?.saved === '1'
-        ? 'saved'
-        : null;
+    rawSearch?.submitted === '1'
+      ? 'submitted'
+      : rawSearch?.published === '1'
+        ? 'published'
+        : rawSearch?.saved === '1'
+          ? 'saved'
+          : null;
 
   return (
     <AdminRecipeFormClient

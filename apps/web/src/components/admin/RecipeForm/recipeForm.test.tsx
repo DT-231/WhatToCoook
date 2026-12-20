@@ -388,11 +388,33 @@ describe('T15 IngredientCombobox catalog mode & T11 preview reuse', () => {
       }),
     );
     expect(html).toContain('Đang xem trước — chưa công khai');
+    expect(html).toContain('Gửi duyệt');
+    expect(html).not.toContain('>Công bố<');
     expect(html).toContain('Canh cà chua trứng');
     expect(html).toContain('>3  </span>');
     expect(html).toContain('Vicky Pham');
     expect(html).not.toContain('data-ingredient-status=');
     expect(html).not.toContain('Kiểm tra lại lượng muối');
+
+    const pendingHtml = renderToStaticMarkup(
+      createElement(AdminRecipePreviewClient, {
+        recipe: previewRecipe,
+        initialStatus: 'pending_review',
+        initialVersion: 3,
+      }),
+    );
+    expect(pendingHtml).toContain('Chờ duyệt');
+    expect(pendingHtml).toContain('href="/admin/review/SYN-R01"');
+
+    const rejectedHtml = renderToStaticMarkup(
+      createElement(AdminRecipePreviewClient, {
+        recipe: previewRecipe,
+        initialStatus: 'rejected',
+        initialVersion: 4,
+      }),
+    );
+    expect(rejectedHtml).toContain('Bị từ chối');
+    expect(rejectedHtml).toContain('Chuyển về nháp');
   });
 
   it('unmounts withdraw modal content when closed and renders clean textarea per target', () => {

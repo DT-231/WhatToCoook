@@ -111,6 +111,31 @@ class RecipeValidatorTest {
     }
 
     @Test
+    void keepsT05ImportStatusContractStrictWhileValidateForAdminAllowsReviewStatuses() {
+        RecipeDraft base = validDraftRecipe();
+        for (String reviewStatus : List.of("pending_review", "rejected")) {
+            RecipeDraft draft = new RecipeDraft(
+                    base.id(),
+                    base.title(),
+                    base.language(),
+                    base.cuisineId(),
+                    base.servings(),
+                    reviewStatus,
+                    base.source(),
+                    base.reviewNotes(),
+                    base.ingredients(),
+                    base.steps());
+            assertThat(validator.validate(draft, CATALOG).errors())
+                    .extracting(Violation::path, Violation::code)
+                    .containsExactly(tuple("status", INVALID_STATUS));
+            assertThat(validator.validateAll(List.of(draft), CATALOG).errors())
+                    .extracting(Violation::path, Violation::code)
+                    .containsExactly(tuple("recipes[0].status", INVALID_STATUS));
+            assertThat(validator.validateForAdmin(draft, CATALOG).isValid()).isTrue();
+        }
+    }
+
+    @Test
     void coversAllFiveScriptSelfTestScenariosWithExpectedErrorCodes() {
         RecipeDraft base = validDraftRecipe();
 

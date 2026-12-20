@@ -7,7 +7,12 @@ import type {
 } from '@/lib/recipe/detail';
 import { adminFetch } from './clientAuth';
 
-export type AdminRecipeStatus = 'draft' | 'approved' | 'withdrawn';
+export type AdminRecipeStatus =
+  | 'draft'
+  | 'pending_review'
+  | 'approved'
+  | 'rejected'
+  | 'withdrawn';
 
 export type AdminRecipeListItem = {
   id: string;
@@ -76,22 +81,38 @@ export const ADMIN_STATUS_META: Record<
   { label: string; badgeClass: string }
 > = {
   draft: { label: 'Bản nháp', badgeClass: 'bg-white' },
+  pending_review: { label: 'Chờ duyệt', badgeClass: 'bg-yellow' },
   approved: { label: 'Đã đăng', badgeClass: 'bg-green' },
+  rejected: { label: 'Bị từ chối', badgeClass: 'bg-red-tint border-red' },
   withdrawn: { label: 'Đã rút', badgeClass: 'bg-paper' },
 };
 
-export function buildAdminRecipeListQuery(filters: AdminListFilters): string {
+function buildAdminRecipeQuery(path: string, filters: AdminListFilters, includeStatus: boolean): string {
   const params = new URLSearchParams();
-  if (filters.status) params.set('status', filters.status);
+  if (includeStatus && filters.status) params.set('status', filters.status);
   if (filters.cuisineId) params.set('cuisineId', filters.cuisineId);
   if (filters.q && filters.q.trim()) params.set('q', filters.q.trim());
   params.set('page', String(filters.page ?? 0));
   params.set('size', String(filters.size ?? 20));
-  return `/api/admin/recipes?${params.toString()}`;
+  return `${path}?${params.toString()}`;
+}
+
+export function buildAdminRecipeListQuery(filters: AdminListFilters): string {
+  return buildAdminRecipeQuery('/api/admin/recipes', filters, true);
+}
+
+export function buildReviewQueueQuery(filters: Omit<AdminListFilters, 'status'>): string {
+  return buildAdminRecipeQuery('/api/admin/review-queue', filters, false);
 }
 
 export function listAdminRecipes(filters: AdminListFilters): Promise<AdminRecipeListResponse> {
   return adminFetch<AdminRecipeListResponse>(buildAdminRecipeListQuery(filters));
+}
+
+export function listReviewQueue(
+  filters: Omit<AdminListFilters, 'status'>,
+): Promise<AdminRecipeListResponse> {
+  return adminFetch<AdminRecipeListResponse>(buildReviewQueueQuery(filters));
 }
 
 export function getAdminRecipe(id: string): Promise<AdminRecipeDetail> {
@@ -126,6 +147,72 @@ export function transitionAdminRecipeStatus(
       body,
     },
   );
+}
+
+export function decideAdminRecipe(
+  id: string,
+  body: { decision: 'approve' | 'reject'; reason?: string | null; version: number },
+): Promise<AdminRecipeDetail> {
+  return adminFetch<AdminRecipeDetail>(
+    `/api/admin/recipes/${encodeURIComponent(id)}/decision`,
+    {
+      method: 'POST',
+      body,
+    },
+  );
+}
+
+export type ReviewChecklistItem = {
+  key: string;
+  tone: 'ok' | 'warn' | 'error';
+  text: string;
+  notes?: string[];
+};
+
+/** Kiểm tra điều kiện duyệt thực tế từ dữ liệu công thức trên máy chủ (không bịa dữ liệu giả). */
+export function evaluateRecipeReviewChecks(recipe: AdminRecipeDetail): ReviewChecklistItem[] {
+  const cuisineName = recipe.cuisine?.name?.vi || recipe.cuisine?.name?.en || recipe.cuisine?.id;
+  const mainCount = recipe.ingredients.filter((i) => i.role === 'main').length;
+  const hasSource = Boolean(recipe.source?.title?.trim() && recipe.source?.url?.trim());
+
+  const items: ReviewChecklistItem[] = [
+    {
+      key: 'cuisine',
+      tone: cuisineName ? 'ok' : 'warn',
+      text: cuisineName ? `Nhóm ẩm thực: ${cuisineName}` : 'Chưa gắn nhóm ẩm thực',
+    },
+    {
+      key: 'source',
+      tone: hasSource ? 'ok' : 'error',
+      text: hasSource
+        ? `Có nguồn: ${recipe.source!.title}`
+        : 'Thiếu thông tin nguồn hoặc liên kết HTTPS hợp lệ',
+    },
+    {
+      key: 'servings',
+      tone: recipe.servings > 0 ? 'ok' : 'error',
+      text: `Khẩu phần: ${recipe.servings} người · Ngôn ngữ nội dung: ${recipe.language === 'en' ? 'EN' : 'VI'}`,
+    },
+    {
+      key: 'content',
+      tone: recipe.ingredients.length > 0 && recipe.steps.length > 0 ? 'ok' : 'error',
+      text: `Nguyên liệu: ${recipe.ingredients.length} dòng (${mainCount} chính) · Cách làm: ${recipe.steps.length} bước`,
+    },
+    recipe.reviewNotes.length > 0
+      ? {
+          key: 'reviewNotes',
+          tone: 'error',
+          text: `Còn ${recipe.reviewNotes.length} ghi chú nội bộ chưa giải quyết — cần xóa trống trước khi duyệt công khai.`,
+          notes: recipe.reviewNotes,
+        }
+      : {
+          key: 'reviewNotes',
+          tone: 'ok',
+          text: 'Không còn ghi chú nội bộ chưa giải quyết',
+        },
+  ];
+
+  return items;
 }
 
 const vnDateTimeFormatter = new Intl.DateTimeFormat('vi-VN', {

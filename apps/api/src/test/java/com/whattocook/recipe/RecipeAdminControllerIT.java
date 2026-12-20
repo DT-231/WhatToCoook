@@ -2,6 +2,7 @@ package com.whattocook.recipe;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -250,12 +251,14 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                         .content(validCreateBody("sec-check-soup", "Canh kiểm quyền", List.of())))
                 .andExpect(status().isCreated());
 
-        // 1. Anonymous -> 401 across all 6 endpoints (writes carry CSRF cookie+header so AuthorizationFilter runs and returns 401) + security headers + no CORS
+        // 1. Anonymous -> 401 across all admin recipe/review/audit endpoints + security headers + no CORS
         Cookie anonCsrf = fetchCsrfCookie();
         for (var req : List.of(
                 get("/api/admin/recipes"),
                 get("/api/admin/recipes/sec-check-soup"),
                 get("/api/admin/recipes/sec-check-soup/preview"),
+                get("/api/admin/review-queue"),
+                get("/api/admin/audit"),
                 post("/api/admin/recipes")
                         .cookie(anonCsrf)
                         .header("X-XSRF-TOKEN", anonCsrf.getValue())
@@ -267,6 +270,11 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"),
                 post("/api/admin/recipes/sec-check-soup/status")
+                        .cookie(anonCsrf)
+                        .header("X-XSRF-TOKEN", anonCsrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"),
+                post("/api/admin/recipes/sec-check-soup/decision")
                         .cookie(anonCsrf)
                         .header("X-XSRF-TOKEN", anonCsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -279,12 +287,14 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                     .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         }
 
-        // 2. Non-admin (ROLE_USER) with valid CSRF -> 403 across all 6 endpoints
+        // 2. Non-admin (ROLE_USER) with valid CSRF -> 403 across all admin recipe/review/audit endpoints
         Cookie userCsrf = fetchCsrfCookie();
         for (var req : List.of(
                 get("/api/admin/recipes"),
                 get("/api/admin/recipes/sec-check-soup"),
                 get("/api/admin/recipes/sec-check-soup/preview"),
+                get("/api/admin/review-queue"),
+                get("/api/admin/audit"),
                 post("/api/admin/recipes")
                         .cookie(userCsrf)
                         .header("X-XSRF-TOKEN", userCsrf.getValue())
@@ -299,13 +309,18 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                         .cookie(userCsrf)
                         .header("X-XSRF-TOKEN", userCsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"),
+                post("/api/admin/recipes/sec-check-soup/decision")
+                        .cookie(userCsrf)
+                        .header("X-XSRF-TOKEN", userCsrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))) {
             mvc.perform(req.with(user("member").roles("USER")))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         }
 
-        // 3. Admin session missing CSRF on all 3 write endpoints -> 403 FORBIDDEN
+        // 3. Admin session missing CSRF on all write endpoints -> 403 FORBIDDEN
         for (var req : List.of(
                 post("/api/admin/recipes")
                         .session(adminSession)
@@ -318,11 +333,25 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                 post("/api/admin/recipes/sec-check-soup/status")
                         .session(adminSession)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"to\":\"approved\",\"version\":0}"))) {
+                        .content("{\"to\":\"pending_review\",\"version\":0}"),
+                post("/api/admin/recipes/sec-check-soup/decision")
+                        .session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"approve\",\"version\":0}"))) {
             mvc.perform(req)
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         }
+
+        // 4. Audit delete is never available
+        int auditsBeforeDelete = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class);
+        mvc.perform(delete("/api/admin/audit")
+                        .session(adminSession)
+                        .cookie(adminCsrf)
+                        .header("X-XSRF-TOKEN", adminCsrf.getValue()))
+                .andExpect(status().isMethodNotAllowed());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class))
+                .isEqualTo(auditsBeforeDelete);
     }
 
     @Test
@@ -501,19 +530,124 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                 .andReturn();
         assertThat(previewDraft.getResponse().getContentAsString()).doesNotContain("Cần kiểm tra lại");
 
-        // Publish draft -> approved FAILS while reviewNotes remain non-empty (400 UNRESOLVED_REVIEW)
+        // Draft cannot bypass review queue via /status -> approved (409 INVALID_TRANSITION), no audit added
+        int auditsBeforeDraftApprove = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class);
         mvc.perform(post("/api/admin/recipes/canh-trung/status")
                         .session(session)
                         .cookie(csrf)
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"to\":\"approved\",\"version\":0}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class))
+                .isEqualTo(auditsBeforeDraftApprove);
+
+        // Draft cannot be decided before submission (409 INVALID_TRANSITION)
+        mvc.perform(post("/api/admin/recipes/canh-trung/decision")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"approve\",\"version\":0}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+
+        // Submit draft -> pending_review (version 0 -> 1); still hidden from public, appears in review-queue
+        mvc.perform(post("/api/admin/recipes/canh-trung/status")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"to\":\"pending_review\",\"version\":0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("pending_review"))
+                .andExpect(jsonPath("$.version").value(1));
+
+        mvc.perform(get("/api/admin/review-queue").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value("canh-trung"))
+                .andExpect(jsonPath("$.items[0].status").value("pending_review"));
+        mvc.perform(get("/api/public/recipes/canh-trung")).andExpect(status().isNotFound());
+
+        // Approve pending_review FAILS while reviewNotes remain non-empty (400 UNRESOLVED_REVIEW), status/audit stay
+        int auditsBeforeUnresolvedApprove = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class);
+        mvc.perform(post("/api/admin/recipes/canh-trung/decision")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"approve\",\"version\":1}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].field").value("reviewNotes"))
                 .andExpect(jsonPath("$.errors[0].code").value("UNRESOLVED_REVIEW"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class))
+                .isEqualTo(auditsBeforeUnresolvedApprove);
 
-        // Clear reviewNotes via PUT (version 0 -> 1) and verify ingredient/step row replacement & updatedAt change
+        // Reject without reason or whitespace-only reason is rejected (400 REQUIRED), status stays pending_review
+        mvc.perform(post("/api/admin/recipes/canh-trung/decision")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"reject\",\"reason\":\"   \",\"version\":1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value("reason"))
+                .andExpect(jsonPath("$.errors[0].code").value("REQUIRED"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class))
+                .isEqualTo(auditsBeforeUnresolvedApprove);
+
+        // Valid reject with reason -> rejected (version 1 -> 2), leaves review-queue, public stays 404
+        mvc.perform(post("/api/admin/recipes/canh-trung/decision")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"reject\",\"reason\":\"Còn ghi chú kiểm tra\",\"version\":1}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("rejected"))
+                .andExpect(jsonPath("$.version").value(2));
+        mvc.perform(get("/api/admin/review-queue").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get("/api/public/recipes/canh-trung")).andExpect(status().isNotFound());
+
+        // Decision on rejected recipe or invalid rejected -> approved/pending_review transitions are rejected
+        int auditsBeforeRejected = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class);
+        mvc.perform(post("/api/admin/recipes/canh-trung/decision")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"approve\",\"version\":2}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+        mvc.perform(post("/api/admin/recipes/canh-trung/status")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"to\":\"pending_review\",\"version\":2}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class))
+                .isEqualTo(auditsBeforeRejected);
+
+        // Reopen rejected -> draft (version 2 -> 3)
+        mvc.perform(post("/api/admin/recipes/canh-trung/status")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"to\":\"draft\",\"version\":2}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("draft"))
+                .andExpect(jsonPath("$.version").value(3));
+
+        // Clear reviewNotes via PUT (version 3 -> 4) and verify ingredient/step row replacement & updatedAt change
         String createdAtStr = jdbc.queryForObject(
                 "SELECT updated_at::text FROM recipe WHERE id = 'canh-trung'", String.class);
         mvc.perform(put("/api/admin/recipes/canh-trung")
@@ -538,12 +672,12 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                                     { "ingredientId": "tomato", "amountText": "2", "unitId": "piece", "role": "main", "optional": false }
                                   ],
                                   "steps": ["Đánh trứng và nấu canh."],
-                                  "version": 0
+                                  "version": 3
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("draft"))
-                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.version").value(4))
                 .andExpect(jsonPath("$.ingredients.length()").value(2))
                 .andExpect(jsonPath("$.ingredients[0].ingredient.id").value("egg"))
                 .andExpect(jsonPath("$.steps.length()").value(1));
@@ -560,43 +694,62 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
         JsonNode auditNode = objectMapper.readTree(updateAuditDetail);
         assertThat(auditNode.has("before")).isTrue();
         assertThat(auditNode.has("after")).isTrue();
-        assertThat(auditNode.get("after").get("version").asLong()).isEqualTo(1L);
+        assertThat(auditNode.get("after").get("version").asLong()).isEqualTo(4L);
 
-        // Invalid baseline transition draft -> withdrawn is rejected (409 INVALID_TRANSITION), no audit added
+        // Invalid transition draft -> withdrawn is rejected (409 INVALID_TRANSITION), no audit added
         int auditsBeforeInvalid = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class);
         mvc.perform(post("/api/admin/recipes/canh-trung/status")
                         .session(session)
                         .cookie(csrf)
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"to\":\"withdrawn\",\"version\":1}"))
+                        .content("{\"to\":\"withdrawn\",\"version\":4}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class)).isEqualTo(auditsBeforeInvalid);
 
-        // Invalid enum (T17 pending_review/rejected must not exist in T14 baseline) -> 400 VALIDATION_FAILED, no audit
+        // Invalid enum -> 400 VALIDATION_FAILED, no audit
         mvc.perform(post("/api/admin/recipes/canh-trung/status")
                         .session(session)
                         .cookie(csrf)
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"to\":\"pending_review\",\"version\":1}"))
+                        .content("{\"to\":\"bogus_status\",\"version\":4}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].field").value("to"))
                 .andExpect(jsonPath("$.errors[0].code").value("INVALID_STATUS"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class)).isEqualTo(auditsBeforeInvalid);
 
-        // Publish draft -> approved (version 1 -> 2)
+        // Submit draft -> pending_review (version 4 -> 5), then approve via /decision (version 5 -> 6)
         mvc.perform(post("/api/admin/recipes/canh-trung/status")
                         .session(session)
                         .cookie(csrf)
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"to\":\"approved\",\"version\":1}"))
+                        .content("{\"to\":\"pending_review\",\"version\":4}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("pending_review"))
+                .andExpect(jsonPath("$.version").value(5));
+        mvc.perform(post("/api/admin/recipes/canh-trung/decision")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"approve\",\"version\":5}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("approved"))
-                .andExpect(jsonPath("$.version").value(2));
+                .andExpect(jsonPath("$.version").value(6));
+
+        // Decision on approved recipe is rejected (409 INVALID_TRANSITION)
+        mvc.perform(post("/api/admin/recipes/canh-trung/decision")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"reject\",\"reason\":\"Thử lại\",\"version\":6}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
 
         // Public detail, ids, and matching immediately expose the approved recipe
         mvc.perform(get("/api/public/recipes/canh-trung"))
@@ -614,17 +767,17 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                 .getContentAsString();
         assertThat(matchAfterPublish).contains("canh-trung");
 
-        // Approved edits save directly as approved under PO default (version 2 -> 3)
+        // Approved edits save directly as approved under PO default (version 6 -> 7)
         mvc.perform(put("/api/admin/recipes/canh-trung")
                         .session(session)
                         .cookie(csrf)
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(addVersion(validCreateBody("canh-trung", "Canh trứng đặc biệt", List.of()), 2)))
+                        .content(addVersion(validCreateBody("canh-trung", "Canh trứng đặc biệt", List.of()), 6)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("approved"))
                 .andExpect(jsonPath("$.title").value("Canh trứng đặc biệt"))
-                .andExpect(jsonPath("$.version").value(3));
+                .andExpect(jsonPath("$.version").value(7));
 
         // Approved edit with unresolved reviewNotes MUST fail publish-level validation (400 UNRESOLVED_REVIEW)
         mvc.perform(put("/api/admin/recipes/canh-trung")
@@ -633,26 +786,26 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(addVersion(
-                                validCreateBody("canh-trung", "Canh trứng đặc biệt", List.of("Còn ghi chú")), 3)))
+                                validCreateBody("canh-trung", "Canh trứng đặc biệt", List.of("Còn ghi chú")), 7)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].field").value("reviewNotes"))
                 .andExpect(jsonPath("$.errors[0].code").value("UNRESOLVED_REVIEW"));
 
-        // Nonexistent ID on detail/preview/put/status returns 404 NOT_FOUND
+        // Nonexistent ID on detail/preview/put/status/decision returns 404 NOT_FOUND
         mvc.perform(get("/api/admin/recipes/does-not-exist").session(session)).andExpect(status().isNotFound());
         mvc.perform(get("/api/admin/recipes/does-not-exist/preview").session(session)).andExpect(status().isNotFound());
 
-        // Withdraw approved -> withdrawn (version 3 -> 4) with optional reason
+        // Withdraw approved -> withdrawn (version 7 -> 8) with optional reason
         mvc.perform(post("/api/admin/recipes/canh-trung/status")
                         .session(session)
                         .cookie(csrf)
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"to\":\"withdrawn\",\"version\":3,\"reason\":\"Rà lại định lượng\"}"))
+                        .content("{\"to\":\"withdrawn\",\"version\":7,\"reason\":\"Rà lại định lượng\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("withdrawn"))
-                .andExpect(jsonPath("$.version").value(4));
+                .andExpect(jsonPath("$.version").value(8));
 
         // Public endpoints immediately hide withdrawn recipe (404 + absent from ids + absent from match)
         mvc.perform(get("/api/public/recipes/canh-trung")).andExpect(status().isNotFound());
@@ -679,14 +832,22 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                 .andExpect(jsonPath("$.reviewNotes").doesNotExist())
                 .andExpect(jsonPath("$.version").doesNotExist());
 
-        // Direct withdrawn -> approved MUST be rejected without mutating status or audit
+        // Direct withdrawn -> approved (via /status or /decision) MUST be rejected without mutating status or audit
         int auditsBeforeWithdrawnApprove = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class);
         mvc.perform(post("/api/admin/recipes/canh-trung/status")
                         .session(session)
                         .cookie(csrf)
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"to\":\"approved\",\"version\":4}"))
+                        .content("{\"to\":\"approved\",\"version\":8}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+        mvc.perform(post("/api/admin/recipes/canh-trung/decision")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"approve\",\"version\":8}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
         assertThat(jdbc.queryForObject("SELECT status FROM recipe WHERE id = 'canh-trung'", String.class))
@@ -694,16 +855,16 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class))
                 .isEqualTo(auditsBeforeWithdrawnApprove);
 
-        // Restore withdrawn -> draft (version 4 -> 5); stays hidden from public until re-approved
+        // Restore withdrawn -> draft (version 8 -> 9); stays hidden from public until submitted & approved again
         mvc.perform(post("/api/admin/recipes/canh-trung/status")
                         .session(session)
                         .cookie(csrf)
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"to\":\"draft\",\"version\":4}"))
+                        .content("{\"to\":\"draft\",\"version\":8}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("draft"))
-                .andExpect(jsonPath("$.version").value(5));
+                .andExpect(jsonPath("$.version").value(9));
 
         mvc.perform(get("/api/public/recipes/canh-trung")).andExpect(status().isNotFound());
         assertThat(mvc.perform(post("/api/public/recipes/match")
@@ -715,16 +876,28 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                         .getContentAsString())
                 .doesNotContain("canh-trung");
 
-        // Re-approve draft -> approved (version 5 -> 6) -> public again!
+        // Submit draft -> pending_review (version 9 -> 10), still hidden from public until approved
         mvc.perform(post("/api/admin/recipes/canh-trung/status")
                         .session(session)
                         .cookie(csrf)
                         .header("X-XSRF-TOKEN", csrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"to\":\"approved\",\"version\":5}"))
+                        .content("{\"to\":\"pending_review\",\"version\":9}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("pending_review"))
+                .andExpect(jsonPath("$.version").value(10));
+        mvc.perform(get("/api/public/recipes/canh-trung")).andExpect(status().isNotFound());
+
+        // Re-approve via /decision (version 10 -> 11) -> public again!
+        mvc.perform(post("/api/admin/recipes/canh-trung/decision")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"approve\",\"version\":10}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("approved"))
-                .andExpect(jsonPath("$.version").value(6));
+                .andExpect(jsonPath("$.version").value(11));
         mvc.perform(get("/api/public/recipes/canh-trung")).andExpect(status().isOk());
     }
 
@@ -848,7 +1021,16 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("STALE_VERSION"));
 
-        // Concurrent status transition (draft -> approved) with same version=2 -> one 200, one 409 STALE_VERSION, 1 audit
+        // Submit draft -> pending_review (version 2 -> 3) then concurrent decision with same version=3 -> one 200, one 409 STALE_VERSION, 1 audit
+        mvc.perform(post("/api/admin/recipes/concurrent-dish/status")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"to\":\"pending_review\",\"version\":2}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(3));
+
         CountDownLatch statusReady = new CountDownLatch(2);
         CountDownLatch statusGo = new CountDownLatch(1);
         ExecutorService statusPool = Executors.newFixedThreadPool(2);
@@ -856,23 +1038,23 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
             Future<MvcResult> s1 = statusPool.submit(() -> {
                 statusReady.countDown();
                 statusGo.await(5, TimeUnit.SECONDS);
-                return mvc.perform(post("/api/admin/recipes/concurrent-dish/status")
+                return mvc.perform(post("/api/admin/recipes/concurrent-dish/decision")
                                 .session(session)
                                 .cookie(csrf)
                                 .header("X-XSRF-TOKEN", csrf.getValue())
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"to\":\"approved\",\"version\":2}"))
+                                .content("{\"decision\":\"approve\",\"version\":3}"))
                         .andReturn();
             });
             Future<MvcResult> s2 = statusPool.submit(() -> {
                 statusReady.countDown();
                 statusGo.await(5, TimeUnit.SECONDS);
-                return mvc.perform(post("/api/admin/recipes/concurrent-dish/status")
+                return mvc.perform(post("/api/admin/recipes/concurrent-dish/decision")
                                 .session(session)
                                 .cookie(csrf)
                                 .header("X-XSRF-TOKEN", csrf.getValue())
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"to\":\"approved\",\"version\":2}"))
+                                .content("{\"decision\":\"reject\",\"reason\":\"Kiểm thử cạnh tranh\",\"version\":3}"))
                         .andReturn();
             });
             assertThat(statusReady.await(5, TimeUnit.SECONDS)).isTrue();
@@ -885,7 +1067,20 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
             statusPool.shutdownNow();
         }
         assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM audit_log WHERE target_id = 'concurrent-dish' AND action = 'RECIPE_STATUS_CHANGE'",
+                "SELECT COUNT(*) FROM audit_log WHERE target_id = 'concurrent-dish' AND action IN ('RECIPE_APPROVE', 'RECIPE_REJECT')",
+                Integer.class)).isEqualTo(1);
+
+        // Retry / double-submit with stale version=3 cannot overwrite or create a second audit
+        mvc.perform(post("/api/admin/recipes/concurrent-dish/decision")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"reject\",\"reason\":\"Retry muộn\",\"version\":3}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STALE_VERSION"));
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_log WHERE target_id = 'concurrent-dish' AND action IN ('RECIPE_APPROVE', 'RECIPE_REJECT')",
                 Integer.class)).isEqualTo(1);
     }
 
@@ -940,25 +1135,54 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                             .cookie(csrf)
                             .header("X-XSRF-TOKEN", csrf.getValue())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"to\":\"approved\",\"version\":0}"))
+                            .content("{\"to\":\"pending_review\",\"version\":0}"))
                     .andExpect(status().isInternalServerError())
                     .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
         } finally {
             sqlHook.clearBeforePrepare();
         }
 
-        // Verify original DB row, ingredients (3), steps (2), version (0), status ('draft'), and only 1 audit row
+        // Submit cleanly to pending_review (0 -> 1), then force audit failure on /decision -> rolls back status/version!
+        mvc.perform(post("/api/admin/recipes/rollback-dish/status")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"to\":\"pending_review\",\"version\":0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("pending_review"))
+                .andExpect(jsonPath("$.version").value(1));
+
+        sqlHook.setBeforePrepare(sql -> {
+            if (sql.toLowerCase(Locale.ROOT).contains("insert into audit_log")) {
+                throw new IllegalStateException("Forced audit write failure on decision");
+            }
+        });
+        try {
+            mvc.perform(post("/api/admin/recipes/rollback-dish/decision")
+                            .session(session)
+                            .cookie(csrf)
+                            .header("X-XSRF-TOKEN", csrf.getValue())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"decision\":\"approve\",\"version\":1}"))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+        } finally {
+            sqlHook.clearBeforePrepare();
+        }
+
+        // Verify original DB row, ingredients (3), steps (2), version (1), status ('pending_review'), and 2 audits (create + submit)
         mvc.perform(get("/api/admin/recipes/rollback-dish").session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Món gốc"))
                 .andExpect(jsonPath("$.cuisine.id").value("vietnamese"))
-                .andExpect(jsonPath("$.status").value("draft"))
-                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.status").value("pending_review"))
+                .andExpect(jsonPath("$.version").value(1))
                 .andExpect(jsonPath("$.ingredients.length()").value(3))
                 .andExpect(jsonPath("$.steps.length()").value(2));
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE target_id = 'rollback-dish'", Integer.class))
-                .isEqualTo(1);
+                .isEqualTo(2);
         mvc.perform(get("/api/public/recipes/rollback-dish")).andExpect(status().isNotFound());
     }
 
@@ -1119,10 +1343,77 @@ class RecipeAdminControllerIT extends AbstractPostgresIT {
                             .cookie(csrf)
                             .header("X-XSRF-TOKEN", csrf.getValue())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"to\":\"approved\",\"version\":1}"))
+                            .content("{\"to\":\"pending_review\",\"version\":1}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("pending_review"));
+
+            mvc.perform(post("/api/admin/recipes/{id}/decision", legacyId)
+                            .session(session)
+                            .cookie(csrf)
+                            .header("X-XSRF-TOKEN", csrf.getValue())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"decision\":\"approve\",\"version\":2}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("approved"));
         }
+    }
+
+    @Test
+    void auditEndpointFiltersByActorActionTargetTypeDateRangeRedactsSecretsAndHasNoDelete() throws Exception {
+        MockHttpSession session = loginAsAdmin();
+        Cookie csrf = fetchCsrfCookie();
+
+        jdbc.update(
+                """
+                INSERT INTO audit_log (actor, action, target_type, target_id, detail, created_at) VALUES
+                    ('import', 'IMPORT_CREATE', 'recipe', 'r1', 'status=draft', TIMESTAMPTZ '2026-12-19T10:00:00Z'),
+                    ('admin', 'RECIPE_REJECT', 'recipe', 'r2', '{"before":{"status":"pending_review","passwordHash":"leak","clientIp":"10.1.1.1"},"after":{"status":"rejected","kitchen":["egg"]},"reason":"Thiếu bước 2"}', TIMESTAMPTZ '2026-12-20T05:00:00Z'),
+                    ('admin', 'RECIPE_APPROVE', 'recipe', 'r3', '{"before":{"status":"pending_review"},"after":{"status":"approved"}}', TIMESTAMPTZ '2026-12-20T12:00:00Z')
+                """);
+
+        // All items sorted created_at DESC, id DESC
+        String allBody = mvc.perform(get("/api/admin/audit").session(session))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.items[0].targetId").value("r3"))
+                .andExpect(jsonPath("$.items[1].targetId").value("r2"))
+                .andExpect(jsonPath("$.items[1].reason").value("Thiếu bước 2"))
+                .andExpect(jsonPath("$.items[1].before.status").value("pending_review"))
+                .andExpect(jsonPath("$.items[1].after.status").value("rejected"))
+                .andExpect(jsonPath("$.items[2].targetId").value("r1"))
+                .andExpect(jsonPath("$.items[2].summary").value("status=draft"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(allBody).doesNotContain("passwordHash", "10.1.1.1", "kitchen");
+
+        // Filter by actor + action + targetType + date range
+        mvc.perform(get("/api/admin/audit")
+                        .param("actor", "admin")
+                        .param("action", "RECIPE_REJECT")
+                        .param("targetType", "recipe")
+                        .param("from", "2026-12-20")
+                        .param("to", "2026-12-20")
+                        .session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].targetId").value("r2"));
+
+        // Pagination
+        mvc.perform(get("/api/admin/audit").param("page", "1").param("size", "2").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].targetId").value("r1"));
+
+        // Delete rejected
+        mvc.perform(delete("/api/admin/audit")
+                        .session(session)
+                        .cookie(csrf)
+                        .header("X-XSRF-TOKEN", csrf.getValue()))
+                .andExpect(status().isMethodNotAllowed());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class)).isEqualTo(3);
     }
 
     private static String addVersion(String jsonWithoutVersion, long version) {

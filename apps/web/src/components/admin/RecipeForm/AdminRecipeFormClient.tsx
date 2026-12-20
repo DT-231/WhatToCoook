@@ -40,7 +40,7 @@ type Props = {
   mode: 'create' | 'edit';
   catalog: PublicCatalog;
   initialRecipe?: AdminRecipeDetail;
-  initialNotice?: 'saved' | 'published' | null;
+  initialNotice?: 'saved' | 'submitted' | 'published' | null;
 };
 
 const EMPTY_SET = new Set<string>();
@@ -67,11 +67,13 @@ export function AdminRecipeFormClient({
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [previewPromptOpen, setPreviewPromptOpen] = useState(false);
   const [initialBannerToast, setInitialBannerToast] = useState<string | null>(
-    initialNotice === 'published'
-      ? 'Đã ghi nhận quyết định. Công thức đã được công bố.'
-      : initialNotice === 'saved'
-        ? 'Đã lưu thay đổi.'
-        : null,
+    initialNotice === 'submitted'
+      ? 'Đã gửi công thức vào hàng chờ duyệt.'
+      : initialNotice === 'published'
+        ? 'Đã ghi nhận quyết định. Công thức đã được công bố.'
+        : initialNotice === 'saved'
+          ? 'Đã lưu thay đổi.'
+          : null,
   );
 
   const hydratedRef = useRef(false);
@@ -190,7 +192,7 @@ export function AdminRecipeFormClient({
     [],
   );
 
-  async function saveRecipe(options: { publishAfterSave?: boolean; navigateToPreview?: boolean } = {}) {
+  async function saveRecipe(options: { submitForReview?: boolean; navigateToPreview?: boolean } = {}) {
     if (inFlightRef.current || state.submitting) return;
     inFlightRef.current = true;
     setInitialBannerToast(null);
@@ -207,7 +209,7 @@ export function AdminRecipeFormClient({
         currentRecipeId = created.id;
         saved = created;
 
-        if (!options.publishAfterSave) {
+        if (!options.submitForReview) {
           dispatch({
             type: 'SAVE_SUCCESS',
             recipe: created,
@@ -217,7 +219,7 @@ export function AdminRecipeFormClient({
           return;
         }
 
-        // Cập nhật ngay state sang chế độ sửa trước bước công bố để nếu công bố lỗi sẽ không POST trùng ID.
+        // Cập nhật ngay state sang chế độ sửa trước bước gửi duyệt để nếu chuyển trạng thái lỗi sẽ không POST trùng ID.
         dispatch({
           type: 'SAVE_SUCCESS',
           recipe: created,
@@ -230,17 +232,17 @@ export function AdminRecipeFormClient({
             `/admin/recipes/${encodeURIComponent(created.id)}`,
           );
         }
-        const published = await transitionAdminRecipeStatus(created.id, {
-          to: 'approved',
+        const submitted = await transitionAdminRecipeStatus(created.id, {
+          to: 'pending_review',
           version: created.version,
         });
-        clearAdminDraft(`recipe:${published.id}`);
+        clearAdminDraft(`recipe:${submitted.id}`);
         dispatch({
           type: 'SAVE_SUCCESS',
-          recipe: published,
-          toastMessage: 'Đã ghi nhận quyết định. Công thức đã được công bố.',
+          recipe: submitted,
+          toastMessage: 'Đã gửi công thức vào hàng chờ duyệt.',
         });
-        router.replace(`/admin/recipes/${encodeURIComponent(published.id)}?published=1`);
+        router.replace(`/admin/recipes/${encodeURIComponent(submitted.id)}?submitted=1`);
         return;
       }
 
@@ -248,11 +250,11 @@ export function AdminRecipeFormClient({
         throw new Error('Missing recipe ID');
       }
 
-      const needSaveBeforeAction = state.dirty || !options.publishAfterSave;
+      const needSaveBeforeAction = state.dirty || !options.submitForReview;
       if (needSaveBeforeAction) {
         saved = await updateAdminRecipe(currentRecipeId, payload);
         clearAdminDraft(draftKey);
-        if (!options.publishAfterSave) {
+        if (!options.submitForReview) {
           dispatch({
             type: 'SAVE_SUCCESS',
             recipe: saved,
@@ -266,7 +268,7 @@ export function AdminRecipeFormClient({
           }
           return;
         }
-        // Đã lưu thành công (version mới) trước khi gọi công bố, tránh gửi lại version cũ nếu bước status lỗi.
+        // Đã lưu thành công (version mới) trước khi gửi duyệt, tránh gửi lại version cũ nếu bước status lỗi.
         dispatch({
           type: 'SAVE_SUCCESS',
           recipe: saved,
@@ -283,15 +285,15 @@ export function AdminRecipeFormClient({
         };
       }
 
-      const published = await transitionAdminRecipeStatus(currentRecipeId, {
-        to: 'approved',
+      const submitted = await transitionAdminRecipeStatus(currentRecipeId, {
+        to: 'pending_review',
         version: saved.version,
       });
       clearAdminDraft(draftKey);
       dispatch({
         type: 'SAVE_SUCCESS',
-        recipe: published,
-        toastMessage: 'Đã ghi nhận quyết định. Công thức đã được công bố.',
+        recipe: submitted,
+        toastMessage: 'Đã gửi công thức vào hàng chờ duyệt.',
       });
     } catch (err) {
       await handleApiError(err, currentRecipeId);
@@ -365,7 +367,7 @@ export function AdminRecipeFormClient({
       });
       applyStatusTransitionSuccess(
         updated,
-        'Đã khôi phục về Bản nháp. Công thức vẫn chưa công khai cho tới khi được Công bố lại.',
+        'Đã chuyển về Bản nháp. Công thức vẫn chưa công khai cho tới khi được gửi duyệt và duyệt lại.',
       );
     } catch (err) {
       await handleApiError(err, state.recipeId);
@@ -919,7 +921,7 @@ export function AdminRecipeFormClient({
                     value: e.target.value,
                   })
                 }
-                placeholder="Mỗi dòng một ghi chú. Phải xóa trống trước khi Công bố."
+                placeholder="Mỗi dòng một ghi chú. Phải xóa trống trước khi PO duyệt công khai."
                 disabled={state.submitting}
                 aria-invalid={state.fieldErrors.reviewNotes ? true : undefined}
                 aria-describedby={
@@ -1349,10 +1351,10 @@ export function AdminRecipeFormClient({
                   type="button"
                   disabled={state.submitting}
                   aria-busy={state.submitting || undefined}
-                  onClick={() => void saveRecipe({ publishAfterSave: true })}
+                  onClick={() => void saveRecipe({ submitForReview: true })}
                   className="w-full enabled:!bg-orange"
                 >
-                  {state.submitting ? 'Đang xử lý…' : 'Công bố'}
+                  {state.submitting ? 'Đang xử lý…' : 'Gửi duyệt'}
                 </Button>
                 <Button
                   type="submit"
@@ -1362,6 +1364,51 @@ export function AdminRecipeFormClient({
                   className="w-full"
                 >
                   {state.submitting ? 'Đang lưu…' : 'Lưu nháp'}
+                </Button>
+              </>
+            )}
+
+            {state.status === 'pending_review' && (
+              <>
+                {state.recipeId && (
+                  <Link
+                    href={`/admin/review/${encodeURIComponent(state.recipeId)}`}
+                    className="inline-flex min-h-11 w-full items-center justify-center rounded-nb border-3 border-black bg-orange px-6 py-3 font-mono text-[15px] leading-[normal] font-bold tracking-[0.02em] text-black no-underline shadow-nb hover:shadow-nb-hover"
+                  >
+                    Mở màn duyệt →
+                  </Link>
+                )}
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  disabled={state.submitting}
+                  aria-busy={state.submitting || undefined}
+                  className="w-full"
+                >
+                  {state.submitting ? 'Đang lưu…' : 'Lưu thay đổi'}
+                </Button>
+              </>
+            )}
+
+            {state.status === 'rejected' && (
+              <>
+                <Button
+                  type="button"
+                  disabled={state.submitting}
+                  aria-busy={state.submitting || undefined}
+                  onClick={() => void handleRestoreToDraft()}
+                  className="w-full enabled:!bg-orange"
+                >
+                  {state.submitting ? 'Đang chuyển…' : 'Chuyển về bản nháp'}
+                </Button>
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  disabled={state.submitting}
+                  aria-busy={state.submitting || undefined}
+                  className="w-full"
+                >
+                  {state.submitting ? 'Đang lưu…' : 'Lưu thay đổi'}
                 </Button>
               </>
             )}
@@ -1430,9 +1477,13 @@ export function AdminRecipeFormClient({
             <p className="!m-0 text-xs leading-normal text-ink-muted">
               {state.status === 'approved'
                 ? 'Chỉnh sửa trên công thức đã công bố sẽ cập nhật trực tiếp bản công khai sau khi lưu. Rút công khai sẽ ẩn ngay khỏi trang tìm kiếm và chi tiết công khai.'
-                : state.status === 'withdrawn'
-                  ? 'Công thức đã rút chỉ khôi phục được về Bản nháp, sau đó mới có thể Công bố lại.'
-                  : 'Công thức ở Bản nháp chưa hiển thị công khai. Bấm Công bố để đưa lên trang tìm món (yêu cầu xóa hết ghi chú nội bộ).'}
+                : state.status === 'pending_review'
+                  ? 'Công thức đang chờ PO duyệt. Mở màn duyệt để Chấp nhận và xuất bản hoặc Từ chối kèm lý do.'
+                  : state.status === 'rejected'
+                    ? 'Công thức đã bị từ chối. Chuyển về Bản nháp để chỉnh sửa rồi gửi duyệt lại.'
+                    : state.status === 'withdrawn'
+                      ? 'Công thức đã rút chỉ khôi phục được về Bản nháp, sau đó phải gửi duyệt và duyệt lại mới công khai.'
+                      : 'Công thức ở Bản nháp chưa hiển thị công khai. Bấm Gửi duyệt để đưa vào hàng chờ duyệt.'}
             </p>
           </Card>
         </div>

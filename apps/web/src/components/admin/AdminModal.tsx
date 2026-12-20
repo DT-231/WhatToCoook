@@ -9,6 +9,7 @@ type Props = {
   onClose: () => void;
   closeLabel?: string;
   initialFocusId?: string;
+  maxWidthClassName?: string;
   children: ReactNode;
 };
 
@@ -20,6 +21,7 @@ export function AdminModal({
   onClose,
   closeLabel = 'Đóng hộp thoại',
   initialFocusId,
+  maxWidthClassName = 'max-w-[580px]',
   children,
 }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -80,7 +82,7 @@ export function AdminModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex max-h-[90vh] w-full max-w-[580px] flex-col gap-4 overflow-y-auto rounded-nb border-3 border-black bg-white p-5 shadow-nb-lg md:p-7"
+        className={`flex max-h-[90vh] w-full ${maxWidthClassName} flex-col gap-4 overflow-y-auto rounded-nb border-3 border-black bg-white p-5 shadow-nb-lg md:p-7`}
       >
         <div className="flex items-start justify-between gap-3">
           <h2

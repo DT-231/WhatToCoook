@@ -1,10 +1,12 @@
 package com.whattocook.recipe;
 
-public enum RecipeStatus {
-    DRAFT, APPROVED, WITHDRAWN;
+import java.util.Locale;
 
-    /** Giá trị lưu trong DB là chữ thường: draft / approved / withdrawn. */
+public enum RecipeStatus {
+    DRAFT, PENDING_REVIEW, APPROVED, REJECTED, WITHDRAWN;
+
+    /** Giá trị lưu trong DB là chữ thường: draft / pending_review / approved / rejected / withdrawn. */
     public String dbValue() {
-        return name().toLowerCase();
+        return name().toLowerCase(Locale.ROOT);
     }
 }

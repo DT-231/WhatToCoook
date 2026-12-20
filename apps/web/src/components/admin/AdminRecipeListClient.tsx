@@ -25,7 +25,9 @@ const PAGE_SIZE = 20;
 const STATUS_FILTER_OPTIONS: ReadonlyArray<{ value: AdminRecipeStatus | ''; label: string }> = [
   { value: '', label: 'Tất cả' },
   { value: 'draft', label: 'Bản nháp' },
+  { value: 'pending_review', label: 'Chờ duyệt' },
   { value: 'approved', label: 'Đã đăng' },
+  { value: 'rejected', label: 'Bị từ chối' },
   { value: 'withdrawn', label: 'Đã rút' },
 ];
 
@@ -167,7 +169,7 @@ export function AdminRecipeListClient({ catalog }: Props) {
       });
       setToast({
         tone: 'success',
-        message: `Đã khôi phục "${item.title}" về Bản nháp. Công thức vẫn chưa công khai cho tới khi được Công bố lại.`,
+        message: `Đã chuyển "${item.title}" về Bản nháp. Công thức vẫn chưa công khai cho tới khi được gửi duyệt và duyệt lại.`,
       });
       triggerReload();
     } catch (err) {
@@ -406,6 +408,14 @@ export function AdminRecipeListClient({ catalog }: Props) {
                           <Link href={previewHref} className={actionLinkClass}>
                             Xem trước
                           </Link>
+                          {item.status === 'pending_review' && (
+                            <Link
+                              href={`/admin/review/${encodeURIComponent(item.id)}`}
+                              className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-yellow px-3.5 py-2 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb-sm hover:bg-orange"
+                            >
+                              Duyệt
+                            </Link>
+                          )}
                           {item.status === 'approved' && (
                             <Button
                               type="button"
@@ -420,7 +430,7 @@ export function AdminRecipeListClient({ catalog }: Props) {
                               Rút công khai
                             </Button>
                           )}
-                          {item.status === 'withdrawn' && (
+                          {(item.status === 'withdrawn' || item.status === 'rejected') && (
                             <Button
                               type="button"
                               variant="secondary"
@@ -429,7 +439,11 @@ export function AdminRecipeListClient({ catalog }: Props) {
                               onClick={() => void handleRestoreToDraft(item)}
                               className="px-3.5 py-2 text-sm shadow-nb-sm"
                             >
-                              {busy ? 'Đang khôi phục…' : 'Khôi phục về nháp'}
+                              {busy
+                                ? 'Đang chuyển…'
+                                : item.status === 'withdrawn'
+                                  ? 'Khôi phục về nháp'
+                                  : 'Chuyển về nháp'}
                             </Button>
                           )}
                         </div>
@@ -482,6 +496,14 @@ export function AdminRecipeListClient({ catalog }: Props) {
                     <Link href={previewHref} className={actionLinkClass}>
                       Xem trước
                     </Link>
+                    {item.status === 'pending_review' && (
+                      <Link
+                        href={`/admin/review/${encodeURIComponent(item.id)}`}
+                        className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-yellow px-3.5 py-2 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb-sm hover:bg-orange"
+                      >
+                        Duyệt
+                      </Link>
+                    )}
                     {item.status === 'approved' && (
                       <Button
                         type="button"
@@ -496,7 +518,7 @@ export function AdminRecipeListClient({ catalog }: Props) {
                         Rút công khai
                       </Button>
                     )}
-                    {item.status === 'withdrawn' && (
+                    {(item.status === 'withdrawn' || item.status === 'rejected') && (
                       <Button
                         type="button"
                         variant="secondary"
@@ -505,7 +527,11 @@ export function AdminRecipeListClient({ catalog }: Props) {
                         onClick={() => void handleRestoreToDraft(item)}
                         className="px-3.5 py-2 text-sm shadow-nb-sm"
                       >
-                        {busy ? 'Đang khôi phục…' : 'Khôi phục về nháp'}
+                        {busy
+                          ? 'Đang chuyển…'
+                          : item.status === 'withdrawn'
+                            ? 'Khôi phục về nháp'
+                            : 'Chuyển về nháp'}
                       </Button>
                     )}
                   </div>

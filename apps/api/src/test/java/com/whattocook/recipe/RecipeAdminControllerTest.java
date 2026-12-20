@@ -30,6 +30,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
@@ -151,7 +152,7 @@ class RecipeAdminControllerTest {
     @Test
     void rejectsInvalidListQueryParametersWithAggregatedErrorsAndEnforcesSizeBounds() throws Exception {
         mvc.perform(get("/api/admin/recipes")
-                        .param("status", "pending_review")
+                        .param("status", "bogus_status")
                         .param("page", "-1")
                         .param("size", "101")
                         .param("q", "a".repeat(201)))
@@ -162,6 +163,13 @@ class RecipeAdminControllerTest {
                 .andExpect(jsonPath("$.errors[?(@.field=='page')].code").value("INVALID_PARAMETER"))
                 .andExpect(jsonPath("$.errors[?(@.field=='size')].code").value("LIMIT_EXCEEDED"))
                 .andExpect(jsonPath("$.errors[?(@.field=='q')].code").value("TOO_LONG"));
+
+        stub.listRows = List.of();
+        for (String validStatus : List.of("draft", "pending_review", "approved", "rejected", "withdrawn")) {
+            mvc.perform(get("/api/admin/recipes").param("status", validStatus))
+                    .andExpect(status().isOk());
+        }
+        stub.calls.clear();
 
         mvc.perform(get("/api/admin/recipes").param("size", "abc").param("page", "1.5"))
                 .andExpect(status().isBadRequest())
@@ -304,26 +312,21 @@ class RecipeAdminControllerTest {
     }
 
     @Test
-    void enforcesBaselineStatusTransitionMatrixAndSlugRules() {
-        assertThat(RecipeAdminService.isBaselineTransitionAllowed(RecipeStatus.DRAFT, RecipeStatus.APPROVED))
-                .isTrue();
-        assertThat(RecipeAdminService.isBaselineTransitionAllowed(RecipeStatus.APPROVED, RecipeStatus.WITHDRAWN))
-                .isTrue();
-        assertThat(RecipeAdminService.isBaselineTransitionAllowed(RecipeStatus.WITHDRAWN, RecipeStatus.DRAFT))
-                .isTrue();
+    void enforcesWorkflowStatusTransitionMatrixAndSlugRules() {
+        Set<List<RecipeStatus>> allowed = Set.of(
+                List.of(RecipeStatus.DRAFT, RecipeStatus.PENDING_REVIEW),
+                List.of(RecipeStatus.REJECTED, RecipeStatus.DRAFT),
+                List.of(RecipeStatus.APPROVED, RecipeStatus.WITHDRAWN),
+                List.of(RecipeStatus.WITHDRAWN, RecipeStatus.DRAFT));
 
-        assertThat(RecipeAdminService.isBaselineTransitionAllowed(RecipeStatus.WITHDRAWN, RecipeStatus.APPROVED))
-                .isFalse();
-        assertThat(RecipeAdminService.isBaselineTransitionAllowed(RecipeStatus.DRAFT, RecipeStatus.WITHDRAWN))
-                .isFalse();
-        assertThat(RecipeAdminService.isBaselineTransitionAllowed(RecipeStatus.APPROVED, RecipeStatus.DRAFT))
-                .isFalse();
-        assertThat(RecipeAdminService.isBaselineTransitionAllowed(RecipeStatus.DRAFT, RecipeStatus.DRAFT))
-                .isFalse();
-        assertThat(RecipeAdminService.isBaselineTransitionAllowed(RecipeStatus.APPROVED, RecipeStatus.APPROVED))
-                .isFalse();
-        assertThat(RecipeAdminService.isBaselineTransitionAllowed(RecipeStatus.WITHDRAWN, RecipeStatus.WITHDRAWN))
-                .isFalse();
+        for (RecipeStatus from : RecipeStatus.values()) {
+            for (RecipeStatus to : RecipeStatus.values()) {
+                boolean expected = allowed.contains(List.of(from, to));
+                assertThat(RecipeAdminService.isStatusTransitionAllowed(from, to))
+                        .as("transition %s -> %s", from, to)
+                        .isEqualTo(expected);
+            }
+        }
 
         assertThat(RecipeValidator.isValidSlug("pho-bo-1")).isTrue();
         assertThat(RecipeValidator.isValidSlug("abc")).isTrue();

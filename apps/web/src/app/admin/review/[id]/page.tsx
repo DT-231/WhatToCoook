@@ -1,0 +1,64 @@
+import Link from 'next/link';
+import { notFound, redirect } from 'next/navigation';
+import { AdminReviewDetailClient } from '@/components/admin/AdminReviewDetailClient';
+import { Card } from '@/components/ui/Card';
+import { buildAdminLoginHref } from '@/lib/admin/navigation';
+import { getServerAdminSession } from '@/lib/admin/serverAuth';
+import { getServerAdminRecipe } from '@/lib/admin/serverRecipes';
+
+export const dynamic = 'force-dynamic';
+
+export default async function AdminReviewDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const session = await getServerAdminSession();
+  if (session.status === 'unauthenticated') {
+    redirect(
+      buildAdminLoginHref(
+        `/admin/review/${encodeURIComponent(id)}`,
+        session.hadSessionCookie,
+      ),
+    );
+  }
+  if (session.status !== 'authenticated') {
+    return null;
+  }
+
+  const recipeRes = await getServerAdminRecipe(id);
+  if (recipeRes.status === 'unauthenticated') {
+    redirect(
+      buildAdminLoginHref(
+        `/admin/review/${encodeURIComponent(id)}`,
+        recipeRes.hadSessionCookie,
+      ),
+    );
+  }
+  if (recipeRes.status === 'not_found') {
+    notFound();
+  }
+  if (recipeRes.status !== 'ok') {
+    return (
+      <Card className="mx-auto flex max-w-[720px] flex-col gap-3">
+        <h1 className="!m-0 font-display text-xl font-extrabold text-ink">
+          Chưa tải được công thức cần duyệt
+        </h1>
+        <p className="!m-0 text-sm text-ink-muted">
+          Tạm thời không kết nối được máy chủ quản trị. Vui lòng thử lại.
+        </p>
+        <div>
+          <Link
+            href="/admin/review"
+            className="inline-flex min-h-11 items-center rounded-nb border-3 border-ink bg-white px-4 py-2 font-mono text-sm font-bold text-ink no-underline shadow-nb-sm"
+          >
+            ← Quay lại hàng chờ
+          </Link>
+        </div>
+      </Card>
+    );
+  }
+
+  return <AdminReviewDetailClient initialRecipe={recipeRes.data} />;
+}
