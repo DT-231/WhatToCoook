@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { KitchenPicker } from '@/components/kitchen/KitchenPicker';
 import { apiGet, apiPost } from '@/lib/api/client';
@@ -11,8 +12,32 @@ import {
   type MatchedRecipe,
   type RawSearchParams,
 } from '@/lib/results/match';
+import { buildAbsoluteUrl, buildHomeAlternates, getSiteUrl } from '@/lib/seo/siteUrl';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  if (!isLocale(locale)) {
+    const m = getMessages('vi');
+    return {
+      title: `${m.msg.m04} · ${m.app.name}`,
+      description: m.msg.m04,
+      robots: { index: false, follow: false },
+    };
+  }
+  const siteUrl = getSiteUrl();
+  return {
+    alternates: {
+      canonical: buildAbsoluteUrl(`/${locale}`, siteUrl),
+      languages: buildHomeAlternates(siteUrl),
+    },
+  };
+}
 
 async function loadPublicCatalog(): Promise<PublicCatalog | null> {
   try {

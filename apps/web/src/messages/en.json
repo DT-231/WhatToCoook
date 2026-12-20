@@ -49,6 +49,13 @@
     "submit": "Find matching recipes"
   },
   "common": { "retry": "Try again" },
+  "errors": {
+    "notFoundHint": "The link may have changed or this content no longer exists. You can return home and find recipes from ingredients you have.",
+    "temporaryTitle": "Temporary loading issue",
+    "temporaryHint": "Your kitchen ingredient selections are preserved. Please try again in a moment.",
+    "goHome": "Back to home",
+    "browseRecipes": "Find by ingredients"
+  },
   "nameSearch": {
     "modeGroupLabel": "Search mode",
     "tabByName": "By dish name",

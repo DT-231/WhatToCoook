@@ -49,6 +49,13 @@
     "submit": "Tìm món phù hợp"
   },
   "common": { "retry": "Thử lại" },
+  "errors": {
+    "notFoundHint": "Đường dẫn có thể đã đổi hoặc nội dung không còn tồn tại. Bạn có thể quay về trang chủ và tìm món từ nguyên liệu đang có.",
+    "temporaryTitle": "Có sự cố tạm thời",
+    "temporaryHint": "Lựa chọn nguyên liệu của bạn vẫn được giữ. Hãy thử lại sau ít phút.",
+    "goHome": "Về trang chủ",
+    "browseRecipes": "Tìm theo nguyên liệu"
+  },
   "nameSearch": {
     "modeGroupLabel": "Chế độ tìm món",
     "tabByName": "Theo tên món",

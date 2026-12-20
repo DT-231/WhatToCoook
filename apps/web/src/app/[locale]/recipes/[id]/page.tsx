@@ -35,6 +35,7 @@ import {
   type RawSearchParams,
 } from '@/lib/results/match';
 import { buildRecipeJsonLd, serializeRecipeJsonLd } from '@/lib/seo/recipeJsonLd';
+import { buildAbsoluteUrl, buildCanonicalRecipeUrl } from '@/lib/seo/siteUrl';
 
 export const dynamic = 'force-dynamic';
 
@@ -160,20 +161,20 @@ export async function generateMetadata({
 
     const { recipe } = lookup;
     const canonicalLocale = resolveRecipeContentLocale(recipe.language, locale);
-    const canonicalPath = buildCanonicalRecipePath(recipe, locale);
+    const canonicalUrl = buildCanonicalRecipeUrl(recipe);
     const description = buildRecipeMetaDescription(recipe, locale, m);
 
     return {
       title: `${recipe.title} · ${m.app.name}`,
       description,
       alternates: {
-        canonical: canonicalPath,
+        canonical: canonicalUrl,
       },
       openGraph: {
         type: 'article',
         title: recipe.title,
         description,
-        url: canonicalPath,
+        url: canonicalUrl,
         siteName: m.app.name,
         locale: canonicalLocale === 'vi' ? 'vi_VN' : 'en_US',
       },
@@ -232,7 +233,8 @@ export default async function RecipeDetailPage({ params, searchParams }: PagePro
   const cuisineLabel = pickLocalizedName(recipe.cuisine, locale);
   const servingsLabel = formatServingsLabel(recipe.servings, m);
   const canonicalPath = buildCanonicalRecipePath(recipe, locale);
-  const jsonLd = buildRecipeJsonLd(recipe, { canonicalPath });
+  const canonicalUrl = buildAbsoluteUrl(canonicalPath);
+  const jsonLd = buildRecipeJsonLd(recipe, { canonicalUrl });
 
   const missingSummary = hasMatchingContext
     ? resolveRecipeMissingSummary(recipe, backendMissingIds, locale)

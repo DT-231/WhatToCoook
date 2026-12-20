@@ -18,7 +18,7 @@ vi.mock('next/headers', () => ({
   cookies: async () => ({ getAll: () => [] }),
 }));
 
-import AdminRecipesPage from '@/app/admin/recipes/page';
+import AdminRecipesPage from '@/app/admin/(protected)/recipes/page';
 import { AdminOverview } from '@/components/admin/AdminOverview';
 import { AdminRecipeListClient } from '@/components/admin/AdminRecipeListClient';
 import {

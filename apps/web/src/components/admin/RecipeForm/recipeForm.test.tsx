@@ -20,7 +20,7 @@ vi.mock('@/lib/admin/serverRecipes', () => ({
   getServerAdminRecipe: (id: string) => mockGetServerAdminRecipe(id),
 }));
 
-import AdminPreviewRecipePage from '@/app/admin/recipes/[id]/preview/page';
+import AdminPreviewRecipePage from '@/app/admin/(protected)/recipes/[id]/preview/page';
 import { AdminRecipePreviewClient } from '@/components/admin/AdminRecipePreviewClient';
 import { AdminWithdrawModal } from '@/components/admin/AdminWithdrawModal';
 import {

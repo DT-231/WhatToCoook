@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { forbidden, notFound, redirect } from 'next/navigation';
 import { AdminRecipeFormClient } from '@/components/admin/RecipeForm/AdminRecipeFormClient';
 import { Card } from '@/components/ui/Card';
 import { buildAdminLoginHref } from '@/lib/admin/navigation';
@@ -44,6 +44,9 @@ export default async function AdminEditRecipePage({
         recipeRes.hadSessionCookie,
       ),
     );
+  }
+  if (recipeRes.status === 'forbidden') {
+    forbidden();
   }
   if (recipeRes.status === 'not_found') {
     notFound();

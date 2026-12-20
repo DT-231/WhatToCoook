@@ -1,15 +1,14 @@
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
-import { AdminRecipePreviewClient } from '@/components/admin/AdminRecipePreviewClient';
+import { forbidden, notFound, redirect } from 'next/navigation';
+import { AdminReviewDetailClient } from '@/components/admin/AdminReviewDetailClient';
 import { Card } from '@/components/ui/Card';
 import { buildAdminLoginHref } from '@/lib/admin/navigation';
-import { toPublicRecipePreview } from '@/lib/admin/recipes';
 import { getServerAdminSession } from '@/lib/admin/serverAuth';
 import { getServerAdminRecipe } from '@/lib/admin/serverRecipes';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminPreviewRecipePage({
+export default async function AdminReviewDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
@@ -19,7 +18,7 @@ export default async function AdminPreviewRecipePage({
   if (session.status === 'unauthenticated') {
     redirect(
       buildAdminLoginHref(
-        `/admin/recipes/${encodeURIComponent(id)}/preview`,
+        `/admin/review/${encodeURIComponent(id)}`,
         session.hadSessionCookie,
       ),
     );
@@ -28,45 +27,41 @@ export default async function AdminPreviewRecipePage({
     return null;
   }
 
-  const adminRes = await getServerAdminRecipe(id);
-
-  if (adminRes.status === 'unauthenticated') {
+  const recipeRes = await getServerAdminRecipe(id);
+  if (recipeRes.status === 'unauthenticated') {
     redirect(
       buildAdminLoginHref(
-        `/admin/recipes/${encodeURIComponent(id)}/preview`,
-        adminRes.hadSessionCookie,
+        `/admin/review/${encodeURIComponent(id)}`,
+        recipeRes.hadSessionCookie,
       ),
     );
   }
-  if (adminRes.status === 'not_found') {
+  if (recipeRes.status === 'forbidden') {
+    forbidden();
+  }
+  if (recipeRes.status === 'not_found') {
     notFound();
   }
-  if (adminRes.status !== 'ok') {
+  if (recipeRes.status !== 'ok') {
     return (
       <Card className="mx-auto flex max-w-[720px] flex-col gap-3">
         <h1 className="!m-0 font-display text-xl font-extrabold text-ink">
-          Chưa tải được bản xem trước
+          Chưa tải được công thức cần duyệt
         </h1>
         <p className="!m-0 text-sm text-ink-muted">
           Tạm thời không kết nối được máy chủ quản trị. Vui lòng thử lại.
         </p>
         <div>
           <Link
-            href={`/admin/recipes/${encodeURIComponent(id)}`}
+            href="/admin/review"
             className="inline-flex min-h-11 items-center rounded-nb border-3 border-ink bg-white px-4 py-2 font-mono text-sm font-bold text-ink no-underline shadow-nb-sm"
           >
-            ← Quay lại soạn
+            ← Quay lại hàng chờ
           </Link>
         </div>
       </Card>
     );
   }
 
-  return (
-    <AdminRecipePreviewClient
-      recipe={toPublicRecipePreview(adminRes.data)}
-      initialStatus={adminRes.data.status}
-      initialVersion={adminRes.data.version}
-    />
-  );
+  return <AdminReviewDetailClient initialRecipe={recipeRes.data} />;
 }
