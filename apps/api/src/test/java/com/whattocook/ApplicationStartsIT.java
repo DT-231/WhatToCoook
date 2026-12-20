@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -19,9 +20,11 @@ class ApplicationStartsIT extends AbstractPostgresIT {
 
     @Test
     void flywayAppliedMigrationsAndJpaValidated() {
-        // Context load đã chạy ddl-auto=validate; ở đây kiểm Flyway (V1 + V2 admin_user).
-        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(2);
+        // Context load đã chạy ddl-auto=validate; ở đây kiểm Flyway (V1 init + V2 admin_user + V3 catalog_version).
+        List<String> versions = jdbc.queryForList(
+                "select version from flyway_schema_history where success order by installed_rank",
+                String.class);
+        assertThat(versions).containsExactly("1", "2", "3");
     }
 
     @Test

@@ -65,7 +65,7 @@ type NavItem =
 const ADMIN_NAV_ITEMS: readonly NavItem[] = [
   { kind: 'link', key: 'overview', label: 'Tổng quan', href: '/admin' },
   { kind: 'link', key: 'recipes', label: 'Công thức', href: '/admin/recipes', matchPrefix: true },
-  { kind: 'coming_soon', key: 'catalog', label: 'Danh mục' },
+  { kind: 'link', key: 'catalog', label: 'Danh mục', href: '/admin/catalog', matchPrefix: true },
   { kind: 'coming_soon', key: 'history', label: 'Lịch sử' },
 ];
 

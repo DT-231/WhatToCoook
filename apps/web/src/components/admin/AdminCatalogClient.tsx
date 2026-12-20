@@ -1,0 +1,1215 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { AdminModal } from '@/components/admin/AdminModal';
+import {
+  addAliasTag,
+  buildCatalogDraftKey,
+  commitPendingAliasDraft,
+  createClosedFormState,
+  createEditItemFormState,
+  createNewItemFormState,
+  isCatalogFormDirty,
+  mapServerCatalogFieldErrors,
+  restoreCatalogFormWithDraft,
+  updateFormNameField,
+  validateCatalogFormClient,
+  type CatalogFormFieldErrors,
+  type CatalogFormState,
+  type PersistedCatalogDraft,
+} from '@/components/admin/catalogFormState';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { Input } from '@/components/ui/Input';
+import { Toast } from '@/components/ui/Toast';
+import {
+  createAdminCuisine,
+  createAdminIngredient,
+  createAdminUnit,
+  deleteAdminCuisine,
+  deleteAdminIngredient,
+  deleteAdminUnit,
+  formatCatalogInUseMessage,
+  getAdminCuisine,
+  getAdminIngredient,
+  getAdminUnit,
+  listAdminCuisines,
+  listAdminIngredients,
+  listAdminUnits,
+  updateAdminCuisine,
+  updateAdminIngredient,
+  updateAdminUnit,
+  type AdminCatalogIngredient,
+  type AdminCatalogRef,
+  type CatalogTab,
+} from '@/lib/admin/catalog';
+import { AdminApiError } from '@/lib/admin/clientAuth';
+import { clearAdminDraft, readAdminDraft, writeAdminDraft } from '@/lib/admin/draftStore';
+import { useRegisterUnsavedChanges, useUnsavedNavigation } from '@/lib/admin/unsavedChanges';
+
+const PAGE_SIZE = 20;
+
+const TAB_META: Record<
+  CatalogTab,
+  {
+    label: string;
+    heading: string;
+    countSuffix: string;
+    addLabel: string;
+    searchPlaceholder: string;
+    refHeader: string;
+    refUnit: string;
+    emptyText: string;
+    emptyFilterText: string;
+  }
+> = {
+  ingredients: {
+    label: 'Nguyên liệu',
+    heading: 'Danh mục',
+    countSuffix: 'nguyên liệu',
+    addLabel: '+ Thêm nguyên liệu',
+    searchPlaceholder: 'Tìm nguyên liệu (VI/EN, alias)…',
+    refHeader: 'THAM CHIẾU',
+    refUnit: 'công thức',
+    emptyText: 'Chưa có nguyên liệu nào trong danh mục.',
+    emptyFilterText: 'Không tìm thấy nguyên liệu phù hợp với từ khóa hiện tại.',
+  },
+  units: {
+    label: 'Đơn vị',
+    heading: 'Đơn vị',
+    countSuffix: 'đơn vị VI/EN',
+    addLabel: '+ Thêm đơn vị',
+    searchPlaceholder: 'Tìm đơn vị (VI/EN)…',
+    refHeader: 'THAM CHIẾU',
+    refUnit: 'công thức',
+    emptyText: 'Chưa có đơn vị nào trong danh mục.',
+    emptyFilterText: 'Không tìm thấy đơn vị phù hợp với từ khóa hiện tại.',
+  },
+  cuisines: {
+    label: 'Nhóm ẩm thực',
+    heading: 'Nhóm ẩm thực',
+    countSuffix: 'nhóm ẩm thực',
+    addLabel: '+ Thêm nhóm',
+    searchPlaceholder: 'Tìm nhóm ẩm thực (VI/EN)…',
+    refHeader: 'SỐ MÓN',
+    refUnit: 'món',
+    emptyText: 'Chưa có nhóm ẩm thực nào trong danh mục.',
+    emptyFilterText: 'Không tìm thấy nhóm ẩm thực phù hợp với từ khóa hiện tại.',
+  },
+};
+
+const TABS: readonly CatalogTab[] = ['ingredients', 'units', 'cuisines'];
+
+type CatalogRow = AdminCatalogIngredient | AdminCatalogRef;
+
+export function AdminCatalogClient() {
+  const { requestLeave } = useUnsavedNavigation();
+
+  const [tab, setTab] = useState<CatalogTab>('ingredients');
+  const [searchInput, setSearchInput] = useState('');
+  const [committedQuery, setCommittedQuery] = useState('');
+  const [page, setPage] = useState(0);
+
+  const [items, setItems] = useState<CatalogRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const requestCounterRef = useRef(0);
+
+  const [toast, setToast] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
+  const [defaultAvailableWarning, setDefaultAvailableWarning] = useState<string | null>(null);
+
+  const [formState, setFormState] = useState<CatalogFormState>(() =>
+    createClosedFormState('ingredients'),
+  );
+  const [fieldErrors, setFieldErrors] = useState<CatalogFormFieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [staleConflict, setStaleConflict] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [reloadingLatest, setReloadingLatest] = useState(false);
+  const [pendingReloadItem, setPendingReloadItem] = useState<CatalogRow | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<CatalogRow | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const formDirty = isCatalogFormDirty(formState);
+  const activeDraftKey = formState.open
+    ? buildCatalogDraftKey(formState.tab, formState.mode, formState.targetId)
+    : null;
+
+  useEffect(() => {
+    if (!activeDraftKey) return;
+    if (formDirty) {
+      const payload: PersistedCatalogDraft = {
+        mode: formState.mode,
+        tab: formState.tab,
+        targetId: formState.targetId,
+        baseVersion: formState.baseVersion,
+        values: formState.values,
+      };
+      writeAdminDraft(activeDraftKey, payload);
+    } else {
+      clearAdminDraft(activeDraftKey);
+    }
+  }, [
+    activeDraftKey,
+    formDirty,
+    formState.mode,
+    formState.tab,
+    formState.targetId,
+    formState.baseVersion,
+    formState.values,
+  ]);
+
+  const handleConfirmDiscardDraft = useCallback(() => {
+    if (activeDraftKey) {
+      clearAdminDraft(activeDraftKey);
+    }
+  }, [activeDraftKey]);
+
+  useRegisterUnsavedChanges(formDirty, handleConfirmDiscardDraft);
+
+  const triggerReload = useCallback(() => {
+    setLoading(true);
+    setLoadError(null);
+    setReloadNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    const reqId = ++requestCounterRef.current;
+    const params = {
+      q: committedQuery || undefined,
+      page,
+      size: PAGE_SIZE,
+    };
+
+    const fetcher =
+      tab === 'ingredients'
+        ? listAdminIngredients(params)
+        : tab === 'units'
+          ? listAdminUnits(params)
+          : listAdminCuisines(params);
+
+    fetcher
+      .then((res) => {
+        if (reqId !== requestCounterRef.current) return;
+        setItems(res.items);
+        setTotal(res.total);
+        setLoadError(null);
+      })
+      .catch((err) => {
+        if (reqId !== requestCounterRef.current) return;
+        if (err instanceof AdminApiError && err.status === 401) {
+          setLoadError('Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi bấm Thử lại để tải danh mục.');
+          return;
+        }
+        setLoadError(
+          err instanceof AdminApiError && err.status === 400
+            ? err.detail
+            : 'Chưa tải được danh mục. Vui lòng thử lại.',
+        );
+      })
+      .finally(() => {
+        if (reqId === requestCounterRef.current) {
+          setLoading(false);
+        }
+      });
+  }, [tab, committedQuery, page, reloadNonce]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  function resetFormErrors() {
+    setFieldErrors({});
+    setFormError(null);
+    setStaleConflict(false);
+    setPendingReloadItem(null);
+  }
+
+  function applyPersistedDraftIfAny(nextState: CatalogFormState): CatalogFormState {
+    const key = buildCatalogDraftKey(nextState.tab, nextState.mode, nextState.targetId);
+    const persisted = readAdminDraft<unknown>(key, null);
+    const restored = restoreCatalogFormWithDraft(nextState, persisted);
+    if (restored.staleVersionConflict) {
+      setStaleConflict(true);
+      setFormError(restored.conflictMessage);
+    }
+    return restored.formState;
+  }
+
+  function handleTabChange(nextTab: CatalogTab) {
+    if (nextTab === tab) return;
+    requestLeave(() => {
+      if (activeDraftKey) clearAdminDraft(activeDraftKey);
+      setFormState(createClosedFormState(nextTab));
+      resetFormErrors();
+      setDefaultAvailableWarning(null);
+      setSearchInput('');
+      setCommittedQuery('');
+      setPage(0);
+      setTab(nextTab);
+      setLoading(true);
+      setLoadError(null);
+    });
+  }
+
+  function handleOpenCreate(triggerEl?: HTMLElement | null) {
+    requestLeave(() => {
+      if (activeDraftKey) clearAdminDraft(activeDraftKey);
+      resetFormErrors();
+      const next = applyPersistedDraftIfAny(createNewItemFormState(tab));
+      setFormState(next);
+    }, triggerEl);
+  }
+
+  function handleOpenEdit(item: CatalogRow, triggerEl?: HTMLElement | null) {
+    requestLeave(() => {
+      if (activeDraftKey) clearAdminDraft(activeDraftKey);
+      resetFormErrors();
+      const next = applyPersistedDraftIfAny(createEditItemFormState(tab, item));
+      setFormState(next);
+    }, triggerEl);
+  }
+
+  function handleCancelForm(triggerEl?: HTMLElement | null) {
+    requestLeave(() => {
+      if (activeDraftKey) clearAdminDraft(activeDraftKey);
+      resetFormErrors();
+      setFormState(createClosedFormState(tab));
+    }, triggerEl);
+  }
+
+  function handleAddAlias() {
+    const res = addAliasTag(formState.values.aliases, formState.values.aliasDraft);
+    if (res.error) {
+      setFieldErrors((prev) => ({ ...prev, aliases: res.error }));
+      return;
+    }
+    setFieldErrors((prev) => ({ ...prev, aliases: undefined }));
+    setFormState((prev) => ({
+      ...prev,
+      values: { ...prev.values, aliases: res.nextAliases, aliasDraft: '' },
+    }));
+  }
+
+  function handleAliasKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAddAlias();
+    }
+  }
+
+  function handleRemoveAlias(idx: number) {
+    setFieldErrors((prev) => ({ ...prev, aliases: undefined }));
+    setFormState((prev) => ({
+      ...prev,
+      values: {
+        ...prev.values,
+        aliases: prev.values.aliases.filter((_, i) => i !== idx),
+      },
+    }));
+  }
+
+  async function handleSaveForm(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (saving) return;
+
+    resetFormErrors();
+    const clientErrors = validateCatalogFormClient(formState);
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setFormError('Vui lòng kiểm tra lại các trường đánh dấu lỗi.');
+      return;
+    }
+
+    const committed =
+      formState.tab === 'ingredients'
+        ? commitPendingAliasDraft(formState.values)
+        : { aliases: [] };
+    if (committed.aliasDraftError) {
+      setFieldErrors({ aliases: committed.aliasDraftError });
+      setFormError(committed.aliasDraftError);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const name = {
+        vi: formState.values.nameVi.trim(),
+        en: formState.values.nameEn.trim(),
+      };
+      let warnings: string[] = [];
+
+      if (formState.tab === 'ingredients') {
+        const payload = {
+          ...(formState.mode === 'create' ? { id: formState.values.id.trim() } : {}),
+          name,
+          aliases: committed.aliases,
+          defaultAvailable: formState.values.defaultAvailable,
+          ...(formState.mode === 'edit' ? { version: formState.baseVersion ?? 0 } : {}),
+        };
+        const saved =
+          formState.mode === 'create'
+            ? await createAdminIngredient(payload)
+            : await updateAdminIngredient(formState.targetId!, payload);
+        warnings = saved.warnings ?? [];
+      } else if (formState.tab === 'units') {
+        const payload = {
+          ...(formState.mode === 'create' ? { id: formState.values.id.trim() } : {}),
+          name,
+          ...(formState.mode === 'edit' ? { version: formState.baseVersion ?? 0 } : {}),
+        };
+        if (formState.mode === 'create') {
+          await createAdminUnit(payload);
+        } else {
+          await updateAdminUnit(formState.targetId!, payload);
+        }
+      } else {
+        const payload = {
+          ...(formState.mode === 'create' ? { id: formState.values.id.trim() } : {}),
+          name,
+          ...(formState.mode === 'edit' ? { version: formState.baseVersion ?? 0 } : {}),
+        };
+        if (formState.mode === 'create') {
+          await createAdminCuisine(payload);
+        } else {
+          await updateAdminCuisine(formState.targetId!, payload);
+        }
+      }
+
+      if (activeDraftKey) clearAdminDraft(activeDraftKey);
+      const savedLabel = name.vi;
+      const wasCreate = formState.mode === 'create';
+      setFormState(createClosedFormState(formState.tab));
+      setDefaultAvailableWarning(warnings.length > 0 ? warnings.join(' ') : null);
+      setToast({
+        tone: 'success',
+        message: wasCreate ? `Đã thêm "${savedLabel}".` : `Đã lưu thay đổi "${savedLabel}".`,
+      });
+      triggerReload();
+    } catch (err) {
+      if (err instanceof AdminApiError) {
+        if (err.status === 401) {
+          setFormError(
+            'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại trên hộp thoại — nội dung đang nhập vẫn được giữ.',
+          );
+          return;
+        }
+        if (err.code === 'STALE_VERSION') {
+          setStaleConflict(true);
+          setFormError(err.detail);
+          return;
+        }
+        if (err.code === 'DUPLICATE_ID') {
+          setFieldErrors({ id: err.detail });
+          setFormError(err.detail);
+          return;
+        }
+        const mapped = mapServerCatalogFieldErrors(err.errors);
+        setFieldErrors(mapped);
+        setFormError(err.detail);
+      } else {
+        setFormError('Chưa lưu được. Nội dung đang nhập được giữ lại để bạn thử lại.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function applyFreshItemToEditForm(freshItem: CatalogRow) {
+    if (activeDraftKey) clearAdminDraft(activeDraftKey);
+    resetFormErrors();
+    setFormState(createEditItemFormState(tab, freshItem));
+    setItems((prev) => prev.map((it) => (it.id === freshItem.id ? freshItem : it)));
+    setToast({ tone: 'success', message: 'Đã tải bản mới nhất từ máy chủ.' });
+  }
+
+  async function handleReloadLatestForEdit() {
+    if (!formState.targetId || reloadingLatest || saving) return;
+    setReloadingLatest(true);
+    try {
+      const freshItem =
+        tab === 'ingredients'
+          ? await getAdminIngredient(formState.targetId)
+          : tab === 'units'
+            ? await getAdminUnit(formState.targetId)
+            : await getAdminCuisine(formState.targetId);
+
+      setItems((prev) => prev.map((it) => (it.id === freshItem.id ? freshItem : it)));
+      if (isCatalogFormDirty(formState)) {
+        setPendingReloadItem(freshItem);
+      } else {
+        applyFreshItemToEditForm(freshItem);
+      }
+    } catch (err) {
+      if (err instanceof AdminApiError) {
+        if (err.status === 401) {
+          setFormError(
+            'Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi thử tải lại bản mới nhất; nội dung đang sửa vẫn được giữ.',
+          );
+          return;
+        }
+        if (err.status === 404) {
+          setFormError('Mục này không còn tồn tại trên máy chủ. Nội dung đang sửa vẫn được giữ trên màn.');
+          return;
+        }
+        setFormError(err.detail);
+      } else {
+        setFormError('Chưa tải được bản mới nhất từ máy chủ. Nội dung đang sửa vẫn được giữ.');
+      }
+    } finally {
+      setReloadingLatest(false);
+    }
+  }
+
+  function handleSearchSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setLoading(true);
+    setLoadError(null);
+    setPage(0);
+    setCommittedQuery(searchInput.trim());
+    setReloadNonce((n) => n + 1);
+  }
+
+  function handleClearSearch() {
+    setLoading(true);
+    setLoadError(null);
+    setSearchInput('');
+    setCommittedQuery('');
+    setPage(0);
+    setReloadNonce((n) => n + 1);
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget || deleting) return;
+    setDeleteError(null);
+    setDeleting(true);
+    const target = deleteTarget;
+    try {
+      if (tab === 'ingredients') {
+        await deleteAdminIngredient(target.id);
+      } else if (tab === 'units') {
+        await deleteAdminUnit(target.id);
+      } else {
+        await deleteAdminCuisine(target.id);
+      }
+      setDeleteTarget(null);
+      if (formState.open && formState.mode === 'edit' && formState.targetId === target.id) {
+        if (activeDraftKey) clearAdminDraft(activeDraftKey);
+        resetFormErrors();
+        setFormState(createClosedFormState(tab));
+      }
+      setToast({
+        tone: 'success',
+        message: `Đã xóa hẳn "${target.name.vi}".`,
+      });
+      triggerReload();
+    } catch (err) {
+      if (err instanceof AdminApiError) {
+        if (err.status === 401) {
+          setDeleteError('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại rồi thử lại.');
+          return;
+        }
+        if (err.code === 'IN_USE') {
+          setDeleteError(
+            formatCatalogInUseMessage(target.name.vi, err.recipeCount, err.detail),
+          );
+          triggerReload();
+          return;
+        }
+        if (err.status === 404) {
+          setDeleteError('Mục này không còn tồn tại trong hệ thống.');
+          triggerReload();
+          return;
+        }
+        setDeleteError(err.detail);
+      } else {
+        setDeleteError('Chưa xóa được mục này. Vui lòng thử lại.');
+      }
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const meta = TAB_META[tab];
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="!m-0 font-display text-xl leading-tight font-extrabold text-ink md:text-2xl">
+            {meta.heading}
+          </h1>
+          <p className="!m-0 font-mono text-xs text-ink-muted">
+            {loading ? 'Đang tải danh sách…' : `${total} ${meta.countSuffix}`}
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          onClick={(e) => handleOpenCreate(e.currentTarget)}
+          className="w-full enabled:!bg-orange sm:w-auto"
+        >
+          {meta.addLabel}
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Loại danh mục">
+        {TABS.map((t) => {
+          const active = tab === t;
+          return (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => handleTabChange(t)}
+              className={[
+                'inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-nb border-3 border-ink px-4 py-2 font-mono text-sm font-bold text-ink',
+                active ? 'bg-yellow shadow-nb-sm' : 'bg-white hover:bg-paper',
+              ].join(' ')}
+            >
+              {active && <span aria-hidden="true">✓</span>}
+              <span>{TAB_META[t].label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {toast && <Toast tone={toast.tone} message={toast.message} />}
+
+      {defaultAvailableWarning && (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-3 rounded-nb border-3 border-ink bg-orange/25 px-4 py-3 text-sm text-ink shadow-nb-sm"
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            <span
+              aria-hidden="true"
+              className="grid size-6 shrink-0 place-items-center rounded-nb border-2 border-ink bg-orange font-mono text-xs font-bold text-ink"
+            >
+              !
+            </span>
+            <p className="!m-0 min-w-0 flex-1 break-words font-medium">
+              {defaultAvailableWarning}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng cảnh báo"
+            onClick={() => setDefaultAvailableWarning(null)}
+            className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-nb border-2 border-ink bg-white font-mono text-sm font-bold text-ink"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {formState.open && (
+        <Card className="flex flex-col gap-4 shadow-nb">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="!m-0 font-display text-lg leading-tight font-extrabold text-ink">
+              {formState.mode === 'create'
+                ? meta.addLabel.replace(/^\+\s*/, '')
+                : `Sửa "${formState.baseline.nameVi}"`}
+            </h2>
+            {formState.mode === 'edit' && formState.targetId && (
+              <span className="inline-flex items-center rounded-nb border-2 border-ink bg-paper px-2.5 py-1 font-mono text-xs font-bold text-ink">
+                {formState.targetId} · v{formState.baseVersion ?? 0}
+              </span>
+            )}
+          </div>
+
+          {formError && (
+            <div
+              role="alert"
+              className="flex flex-col gap-2 rounded-nb border-3 border-red bg-error-bg px-3.5 py-3 text-sm text-ink"
+            >
+              <div className="flex items-start gap-2.5">
+                <span
+                  aria-hidden="true"
+                  className="grid size-6 shrink-0 place-items-center rounded-nb border-2 border-ink bg-red font-mono text-xs font-bold text-ink"
+                >
+                  !
+                </span>
+                <p className="!m-0 min-w-0 flex-1 break-words font-bold">{formError}</p>
+              </div>
+              {staleConflict && formState.mode === 'edit' && (
+                <div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={reloadingLatest || saving}
+                    aria-busy={reloadingLatest || undefined}
+                    onClick={() => void handleReloadLatestForEdit()}
+                    className="px-3.5 py-2 text-xs"
+                  >
+                    {reloadingLatest ? 'Đang tải bản mới nhất…' : 'Tải lại bản mới nhất'}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <form onSubmit={handleSaveForm} noValidate className="flex flex-col gap-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {formState.mode === 'create' && (
+                <Input
+                  id="catalog-form-id"
+                  label="ID (slug)"
+                  placeholder={tab === 'units' ? 'vd: tbsp' : tab === 'cuisines' ? 'vd: korean' : 'vd: pork'}
+                  value={formState.values.id}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setFieldErrors((prev) => ({ ...prev, id: undefined }));
+                    setFormState((prev) => ({
+                      ...prev,
+                      idManuallyEdited: true,
+                      values: { ...prev.values, id: nextId },
+                    }));
+                  }}
+                  error={fieldErrors.id}
+                  disabled={saving}
+                />
+              )}
+
+              <Input
+                id="catalog-form-name-vi"
+                label="Tên (VI)"
+                placeholder={tab === 'units' ? 'vd: Thìa canh' : tab === 'cuisines' ? 'vd: Hàn' : 'vd: Thịt heo'}
+                value={formState.values.nameVi}
+                onChange={(e) => {
+                  setFieldErrors((prev) => ({ ...prev, nameVi: undefined }));
+                  setFormState((prev) => updateFormNameField(prev, 'nameVi', e.target.value));
+                }}
+                error={fieldErrors.nameVi}
+                disabled={saving}
+              />
+
+              <Input
+                id="catalog-form-name-en"
+                label="Tên (EN)"
+                placeholder={tab === 'units' ? 'vd: Tablespoon' : tab === 'cuisines' ? 'vd: Korean' : 'vd: Pork'}
+                value={formState.values.nameEn}
+                onChange={(e) => {
+                  setFieldErrors((prev) => ({ ...prev, nameEn: undefined }));
+                  setFormState((prev) => updateFormNameField(prev, 'nameEn', e.target.value));
+                }}
+                error={fieldErrors.nameEn}
+                disabled={saving}
+              />
+            </div>
+
+            {tab === 'ingredients' && (
+              <>
+                <div className="flex flex-col gap-2">
+                  <label
+                    htmlFor="catalog-form-alias-input"
+                    className="font-display text-sm leading-[normal] font-bold text-ink"
+                  >
+                    Từ đồng nghĩa / Alias (nhập từng thẻ)
+                  </label>
+
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+                    <input
+                      id="catalog-form-alias-input"
+                      type="text"
+                      value={formState.values.aliasDraft}
+                      onChange={(e) => {
+                        setFieldErrors((prev) => ({ ...prev, aliases: undefined }));
+                        const nextAlias = e.target.value;
+                        setFormState((prev) => ({
+                          ...prev,
+                          values: { ...prev.values, aliasDraft: nextAlias },
+                        }));
+                      }}
+                      onKeyDown={handleAliasKeyDown}
+                      placeholder="Nhập alias rồi nhấn Enter hoặc + Thêm…"
+                      disabled={saving}
+                      aria-invalid={fieldErrors.aliases ? true : undefined}
+                      aria-describedby={fieldErrors.aliases ? 'catalog-form-aliases-error' : undefined}
+                      className={[
+                        'min-h-11 min-w-0 flex-1 rounded-nb border-3 bg-white px-3.5 py-2.5 text-base text-ink focus-visible:shadow-nb',
+                        fieldErrors.aliases ? 'border-red' : 'border-ink',
+                      ].join(' ')}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={handleAddAlias}
+                      disabled={saving}
+                      className="sm:shrink-0"
+                    >
+                      + Thêm alias
+                    </Button>
+                  </div>
+
+                  {fieldErrors.aliases && (
+                    <p
+                      id="catalog-form-aliases-error"
+                      role="alert"
+                      className="!m-0 rounded-nb bg-error-bg px-2.5 py-1 text-sm font-bold text-ink"
+                    >
+                      ⚠ {fieldErrors.aliases}
+                    </p>
+                  )}
+
+                  {formState.values.aliases.length > 0 && (
+                    <ul
+                      aria-label="Danh sách alias đã thêm"
+                      className="m-0 flex list-none flex-wrap gap-2 p-0 pt-1"
+                    >
+                      {formState.values.aliases.map((alias, idx) => (
+                        <li
+                          key={`${alias}-${idx}`}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 border-ink bg-paper py-1 pr-1.5 pl-3 font-body text-sm font-bold text-ink shadow-nb-sm"
+                        >
+                          <span className="break-all">{alias}</span>
+                          <button
+                            type="button"
+                            aria-label={`Xóa alias ${alias}`}
+                            onClick={() => handleRemoveAlias(idx)}
+                            disabled={saving}
+                            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border-2 border-ink bg-white font-mono text-sm font-bold text-ink hover:bg-yellow"
+                          >
+                            ×
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <label className="inline-flex min-h-11 cursor-pointer items-start gap-3 rounded-nb border-2 border-ink bg-paper px-3.5 py-2.5">
+                  <input
+                    id="catalog-form-default-available"
+                    type="checkbox"
+                    checked={formState.values.defaultAvailable}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setFormState((prev) => ({
+                        ...prev,
+                        values: { ...prev.values, defaultAvailable: checked },
+                      }));
+                    }}
+                    disabled={saving}
+                    className="mt-0.5 size-5 shrink-0 cursor-pointer accent-ink"
+                  />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="font-display text-sm font-bold text-ink">
+                      Mặc định có trong bếp
+                    </span>
+                    <span className="text-xs text-ink-muted">
+                      Gia vị/nguyên liệu cơ bản được bật sẵn khi người dùng chọn bếp. Đổi cờ này ảnh hưởng tới mọi kết quả tìm kiếm.
+                    </span>
+                  </span>
+                </label>
+              </>
+            )}
+
+            <p className="!m-0 text-xs text-ink-muted">
+              Thay đổi được ghi vào Lịch sử. Tên VI/EN đổi sẽ cập nhật mọi công thức đang tham chiếu.
+            </p>
+
+            <div className="flex flex-wrap gap-2.5">
+              <Button
+                type="submit"
+                disabled={saving}
+                aria-busy={saving || undefined}
+                className="enabled:!bg-orange"
+              >
+                {saving
+                  ? 'Đang lưu…'
+                  : formState.mode === 'create'
+                    ? meta.addLabel.replace(/^\+\s*/, '')
+                    : 'Lưu thay đổi'}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={saving}
+                onClick={(e) => handleCancelForm(e.currentTarget)}
+              >
+                Hủy
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      <form onSubmit={handleSearchSubmit} className="flex flex-col gap-2 sm:flex-row sm:gap-0">
+        <label htmlFor="admin-catalog-search" className="sr-only">
+          {meta.searchPlaceholder}
+        </label>
+        <input
+          id="admin-catalog-search"
+          type="search"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          placeholder={meta.searchPlaceholder}
+          className="min-h-11 min-w-0 flex-1 rounded-nb border-3 border-ink bg-white px-3.5 py-2.5 text-base text-ink shadow-nb-sm focus-visible:shadow-nb sm:rounded-r-none"
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          className="sm:rounded-l-none sm:border-l-0"
+        >
+          Tìm
+        </Button>
+        {committedQuery && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleClearSearch}
+            className="sm:ml-2"
+          >
+            Xóa tìm
+          </Button>
+        )}
+      </form>
+
+      {loading ? (
+        <Card className="flex flex-col gap-3 p-4" aria-busy="true" aria-label="Đang tải danh mục">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="h-14 rounded-nb border-2 border-ink/30 bg-paper motion-safe:animate-pulse"
+            />
+          ))}
+        </Card>
+      ) : loadError ? (
+        <Card>
+          <ErrorState
+            message={loadError}
+            retryLabel="Thử lại"
+            onRetry={() => triggerReload()}
+          />
+        </Card>
+      ) : items.length === 0 ? (
+        <Card className="flex flex-col items-center gap-4 text-center">
+          <EmptyState message={committedQuery ? meta.emptyFilterText : meta.emptyText} />
+          {committedQuery ? (
+            <Button type="button" variant="secondary" onClick={handleClearSearch}>
+              Xóa tìm
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              onClick={(e) => handleOpenCreate(e.currentTarget)}
+              className="enabled:!bg-orange"
+            >
+              {meta.addLabel}
+            </Button>
+          )}
+        </Card>
+      ) : (
+        <>
+          {/* Bảng desktop >= 1024px */}
+          <div className="hidden overflow-hidden rounded-nb border-3 border-ink bg-white shadow-nb lg:block">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b-3 border-ink bg-yellow font-mono text-xs font-bold tracking-wider text-ink uppercase">
+                  <th scope="col" className="px-4 py-3">
+                    TÊN (VI)
+                  </th>
+                  <th scope="col" className="px-4 py-3">
+                    TÊN (EN)
+                  </th>
+                  <th scope="col" className="px-4 py-3">
+                    {meta.refHeader}
+                  </th>
+                  <th scope="col" className="px-4 py-3 text-right">
+                    THAO TÁC
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y-2 divide-ink">
+                {items.map((item) => {
+                  const isIng = tab === 'ingredients' && 'aliases' in item;
+                  return (
+                    <tr key={item.id} className="align-middle hover:bg-paper/45">
+                      <td className="max-w-[340px] px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-base leading-snug font-bold break-words text-ink">
+                            {item.name.vi}
+                          </span>
+                          {isIng && item.defaultAvailable && (
+                            <span className="inline-flex items-center rounded-full border-2 border-ink bg-green px-2 py-0.5 font-mono text-xs font-bold text-ink">
+                              Mặc định có
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono text-xs break-all text-ink-muted">
+                          {item.id}
+                        </div>
+                        {isIng && item.aliases.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {item.aliases.map((alias) => (
+                              <span
+                                key={alias}
+                                className="inline-flex items-center rounded-full border-2 border-ink/50 bg-paper px-2 py-0.5 font-body text-xs text-ink"
+                              >
+                                {alias}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-sm font-medium text-ink">
+                        {item.name.en}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-ink">
+                        {item.recipeCount} {meta.refUnit}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={(e) => handleOpenEdit(item, e.currentTarget)}
+                            className="px-3.5 py-2 text-sm shadow-nb-sm"
+                          >
+                            Sửa
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="danger"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleteTarget(item);
+                            }}
+                            className="px-3.5 py-2 text-sm shadow-nb-sm"
+                          >
+                            Xóa
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Danh sách thẻ 375px / 768px */}
+          <div className="divide-y-2 divide-ink overflow-hidden rounded-nb border-3 border-ink bg-white shadow-nb lg:hidden">
+            {items.map((item) => {
+              const isIng = tab === 'ingredients' && 'aliases' in item;
+              return (
+                <article key={item.id} className="flex flex-col gap-3 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <h2 className="!m-0 font-display text-base leading-snug font-extrabold break-words text-ink">
+                        {item.name.vi}
+                      </h2>
+                      <p className="!m-0 mt-0.5 font-mono text-xs break-all text-ink-muted">
+                        TÊN (EN): {item.name.en} · {item.id} · {item.recipeCount} {meta.refUnit}
+                      </p>
+                    </div>
+                    {isIng && item.defaultAvailable && (
+                      <span className="inline-flex shrink-0 items-center rounded-full border-2 border-ink bg-green px-2.5 py-0.5 font-mono text-xs font-bold text-ink">
+                        Mặc định có
+                      </span>
+                    )}
+                  </div>
+
+                  {isIng && item.aliases.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {item.aliases.map((alias) => (
+                        <span
+                          key={alias}
+                          className="inline-flex items-center rounded-full border-2 border-ink/50 bg-paper px-2.5 py-0.5 font-body text-xs text-ink"
+                        >
+                          {alias}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={(e) => handleOpenEdit(item, e.currentTarget)}
+                      className="px-3.5 py-2 text-sm shadow-nb-sm"
+                    >
+                      Sửa
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleteTarget(item);
+                      }}
+                      className="px-3.5 py-2 text-sm shadow-nb-sm"
+                    >
+                      Xóa
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {totalPages > 1 && (
+            <nav
+              aria-label="Phân trang danh mục"
+              className="flex flex-wrap items-center justify-between gap-3 pt-1"
+            >
+              <p className="!m-0 font-mono text-xs text-ink-muted">
+                Trang {page + 1} / {totalPages} · {total} mục
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={page === 0}
+                  onClick={() => {
+                    setLoading(true);
+                    setLoadError(null);
+                    setPage((p) => Math.max(0, p - 1));
+                  }}
+                  className="px-4 py-2 text-sm"
+                >
+                  ← Trang trước
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={page + 1 >= totalPages}
+                  onClick={() => {
+                    setLoading(true);
+                    setLoadError(null);
+                    setPage((p) => p + 1);
+                  }}
+                  className="px-4 py-2 text-sm"
+                >
+                  Trang sau →
+                </Button>
+              </div>
+            </nav>
+          )}
+        </>
+      )}
+
+      <AdminModal
+        open={Boolean(deleteTarget)}
+        titleId="admin-catalog-delete-title"
+        title={deleteTarget ? `Xóa hẳn "${deleteTarget.name.vi}"?` : 'Xóa mục danh mục?'}
+        onClose={() => {
+          if (deleting) return;
+          setDeleteError(null);
+          setDeleteTarget(null);
+        }}
+        initialFocusId="admin-catalog-delete-cancel"
+      >
+        <div className="flex items-start gap-2.5 rounded-nb border-3 border-ink bg-paper px-3 py-2.5 text-sm text-ink">
+          <span
+            aria-hidden="true"
+            className="grid size-6 shrink-0 place-items-center rounded-nb border-2 border-ink bg-yellow font-mono text-xs font-bold text-ink"
+          >
+            !
+          </span>
+          <p className="!m-0 min-w-0 flex-1 break-words">
+            Mục này sẽ bị xóa vĩnh viễn khỏi danh mục và không thể khôi phục.
+            {deleteTarget && deleteTarget.recipeCount > 0
+              ? ` Hiện có ${deleteTarget.recipeCount} công thức đang tham chiếu mục này.`
+              : ''}
+          </p>
+        </div>
+
+        {deleteError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-nb border-3 border-red bg-error-bg px-3 py-2.5 text-sm text-ink"
+          >
+            <span
+              aria-hidden="true"
+              className="grid size-6 shrink-0 place-items-center rounded-nb border-2 border-ink bg-red font-mono text-xs font-bold text-ink"
+            >
+              !
+            </span>
+            <p className="!m-0 min-w-0 flex-1 break-words font-bold">{deleteError}</p>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+          <Button
+            type="button"
+            variant="danger"
+            disabled={deleting}
+            aria-busy={deleting || undefined}
+            onClick={() => void handleConfirmDelete()}
+          >
+            {deleting ? 'Đang xóa…' : 'Xóa hẳn'}
+          </Button>
+          <Button
+            id="admin-catalog-delete-cancel"
+            type="button"
+            variant="secondary"
+            disabled={deleting}
+            onClick={() => {
+              setDeleteError(null);
+              setDeleteTarget(null);
+            }}
+          >
+            Hủy
+          </Button>
+        </div>
+      </AdminModal>
+
+      <AdminModal
+        open={Boolean(pendingReloadItem)}
+        titleId="admin-catalog-reload-latest-title"
+        title="Tải bản mới nhất và bỏ thay đổi chưa lưu?"
+        onClose={() => setPendingReloadItem(null)}
+        initialFocusId="admin-catalog-reload-latest-cancel"
+      >
+        <div className="flex items-start gap-2.5 rounded-nb border-3 border-ink bg-paper px-3 py-2.5 text-sm text-ink">
+          <span
+            aria-hidden="true"
+            className="grid size-6 shrink-0 place-items-center rounded-nb border-2 border-ink bg-yellow font-mono text-xs font-bold text-ink"
+          >
+            !
+          </span>
+          <p className="!m-0 min-w-0 flex-1 break-words">
+            {pendingReloadItem
+              ? `Máy chủ hiện đang có "${pendingReloadItem.name.vi}" (v${pendingReloadItem.version}). Nếu tiếp tục, các thay đổi chưa lưu trên biểu mẫu sẽ bị thay thế bằng dữ liệu mới nhất này.`
+              : 'Các thay đổi chưa lưu trên biểu mẫu sẽ bị thay thế bằng dữ liệu mới nhất từ máy chủ.'}
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+          <Button
+            type="button"
+            variant="danger"
+            onClick={() => {
+              if (pendingReloadItem) {
+                applyFreshItemToEditForm(pendingReloadItem);
+              }
+            }}
+          >
+            Tải bản mới nhất
+          </Button>
+          <Button
+            id="admin-catalog-reload-latest-cancel"
+            type="button"
+            variant="secondary"
+            onClick={() => setPendingReloadItem(null)}
+          >
+            Giữ nội dung đang sửa
+          </Button>
+        </div>
+      </AdminModal>
+    </div>
+  );
+}

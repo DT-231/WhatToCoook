@@ -11,10 +11,12 @@ import com.whattocook.catalog.CatalogDraft.RefDraft;
 import com.whattocook.common.validation.ValidationResult;
 import com.whattocook.common.validation.ValidationResult.Violation;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
@@ -42,6 +44,69 @@ public class CatalogValidator {
         return new ValidationResult(errors);
     }
 
+    /** Kiểm một nguyên liệu đơn lẻ theo quy tắc T04 và đối chiếu trùng tên/alias với các nguyên liệu khác. */
+    public ValidationResult validateSingleIngredient(
+            IngredientDraft item, Collection<IngredientDraft> existingOthers) {
+        if (item == null) {
+            return new ValidationResult(List.of(new Violation("", REQUIRED, "Nguyên liệu không được để trống")));
+        }
+        List<Violation> errors = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
+        validateId(item.id(), "id", ids, errors);
+
+        Map<String, Owner> owners = new HashMap<>();
+        if (existingOthers != null) {
+            for (IngredientDraft other : existingOthers) {
+                if (other == null || (item.id() != null && Objects.equals(other.id(), item.id()))) {
+                    continue;
+                }
+                String label = formatOwnerLabel(other);
+                Owner otherOwner = new Owner(-1, label);
+                if (other.name() != null) {
+                    indexExistingOwner(other.name().vi(), otherOwner, owners);
+                    indexExistingOwner(other.name().en(), otherOwner, owners);
+                }
+                if (other.aliases() != null) {
+                    for (String alias : other.aliases()) {
+                        indexExistingOwner(alias, otherOwner, owners);
+                    }
+                }
+            }
+        }
+
+        Owner selfOwner = new Owner(0, NameNormalizer.hasText(item.id()) ? item.id() : "ingredient");
+        validateIngredientFields(item, "", selfOwner, owners, errors);
+        return new ValidationResult(errors);
+    }
+
+    /** Kiểm một đơn vị hoặc nhóm ẩm thực đơn lẻ theo quy tắc T04. */
+    public ValidationResult validateSingleRef(RefDraft item) {
+        if (item == null) {
+            return new ValidationResult(List.of(new Violation("", REQUIRED, "Mục danh mục không được để trống")));
+        }
+        List<Violation> errors = new ArrayList<>();
+        validateRefFields(item, "", new HashSet<>(), errors);
+        return new ValidationResult(errors);
+    }
+
+    private static void indexExistingOwner(String rawValue, Owner owner, Map<String, Owner> owners) {
+        if (!NameNormalizer.hasText(rawValue)) {
+            return;
+        }
+        owners.putIfAbsent(NameNormalizer.normalize(rawValue), owner);
+    }
+
+    private static String formatOwnerLabel(IngredientDraft other) {
+        String id = NameNormalizer.hasText(other.id()) ? other.id() : "";
+        String vi = other.name() != null && NameNormalizer.hasText(other.name().vi())
+                ? NameNormalizer.trimEcma(other.name().vi())
+                : "";
+        if (!vi.isEmpty() && !id.isEmpty()) {
+            return vi + " (" + id + ")";
+        }
+        return !vi.isEmpty() ? vi : id;
+    }
+
     private static void validateIngredients(List<IngredientDraft> ingredients, List<Violation> errors) {
         if (ingredients == null || ingredients.isEmpty()) {
             errors.add(new Violation("ingredients", REQUIRED, "Danh mục nguyên liệu không được để trống"));
@@ -58,22 +123,31 @@ public class CatalogValidator {
             }
             validateId(item.id(), prefix + ".id", ids, errors);
             Owner owner = new Owner(i, NameNormalizer.hasText(item.id()) ? item.id() : prefix);
-            validateIngredientNames(item.name(), prefix + ".name", owner, owners, errors);
-            if (item.defaultAvailable() == null) {
-                errors.add(new Violation(prefix + ".defaultAvailable", REQUIRED, "Thiếu cờ defaultAvailable"));
-            }
-            if (item.aliases() == null) {
-                errors.add(new Violation(prefix + ".aliases", REQUIRED, "Thiếu danh sách aliases"));
-            } else {
-                for (int j = 0; j < item.aliases().size(); j++) {
-                    checkNameAndCollision(
-                            item.aliases().get(j),
-                            MAX_INGREDIENT_NAME_LENGTH,
-                            prefix + ".aliases[" + j + "]",
-                            owner,
-                            owners,
-                            errors);
-                }
+            validateIngredientFields(item, prefix + ".", owner, owners, errors);
+        }
+    }
+
+    private static void validateIngredientFields(
+            IngredientDraft item,
+            String prefix,
+            Owner owner,
+            Map<String, Owner> owners,
+            List<Violation> errors) {
+        validateIngredientNames(item.name(), prefix + "name", owner, owners, errors);
+        if (item.defaultAvailable() == null) {
+            errors.add(new Violation(prefix + "defaultAvailable", REQUIRED, "Thiếu cờ defaultAvailable"));
+        }
+        if (item.aliases() == null) {
+            errors.add(new Violation(prefix + "aliases", REQUIRED, "Thiếu danh sách aliases"));
+        } else {
+            for (int j = 0; j < item.aliases().size(); j++) {
+                checkNameAndCollision(
+                        item.aliases().get(j),
+                        MAX_INGREDIENT_NAME_LENGTH,
+                        prefix + "aliases[" + j + "]",
+                        owner,
+                        owners,
+                        errors);
             }
         }
     }
@@ -111,11 +185,11 @@ public class CatalogValidator {
         if (existing == null) {
             owners.put(normalized, owner);
         } else if (existing.index() != owner.index()) {
-            // Alias/tên lặp trong cùng một nguyên liệu là hợp lệ ở T04 (T05 sẽ khử trùng khi import)
-            errors.add(new Violation(
-                    path,
-                    AMBIGUOUS_ALIAS,
-                    "Tên/alias '" + value + "' trùng sau chuẩn hóa với nguyên liệu '" + existing.label() + "'"));
+            // Alias/tên lặp trong cùng một nguyên liệu là hợp lệ ở T04 (T05/T16 khử trùng khi ghi)
+            String message = existing.index() < 0
+                    ? "Tên/alias '" + value + "' đã thuộc về: " + existing.label()
+                    : "Tên/alias '" + value + "' trùng sau chuẩn hóa với nguyên liệu '" + existing.label() + "'";
+            errors.add(new Violation(path, AMBIGUOUS_ALIAS, message));
         }
     }
 
@@ -132,14 +206,19 @@ public class CatalogValidator {
                 errors.add(new Violation(prefix, REQUIRED, "Mục danh mục không được để trống"));
                 continue;
             }
-            validateId(item.id(), prefix + ".id", ids, errors);
-            LocalizedName name = item.name();
-            if (name == null) {
-                errors.add(new Violation(prefix + ".name", REQUIRED, "Thiếu tên song ngữ VI/EN"));
-            } else {
-                validateText(name.vi(), MAX_REF_NAME_LENGTH, prefix + ".name.vi", errors);
-                validateText(name.en(), MAX_REF_NAME_LENGTH, prefix + ".name.en", errors);
-            }
+            validateRefFields(item, prefix + ".", ids, errors);
+        }
+    }
+
+    private static void validateRefFields(
+            RefDraft item, String prefix, Set<String> seenIds, List<Violation> errors) {
+        validateId(item.id(), prefix + "id", seenIds, errors);
+        LocalizedName name = item.name();
+        if (name == null) {
+            errors.add(new Violation(prefix + "name", REQUIRED, "Thiếu tên song ngữ VI/EN"));
+        } else {
+            validateText(name.vi(), MAX_REF_NAME_LENGTH, prefix + "name.vi", errors);
+            validateText(name.en(), MAX_REF_NAME_LENGTH, prefix + "name.en", errors);
         }
     }
 
