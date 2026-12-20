@@ -160,6 +160,7 @@ export function AdminOverview({
   const recipesBlock = dashboard?.recipes;
   const catalogBlock = dashboard?.catalog;
   const recentBlock = dashboard?.recentEdits;
+  const viewsBlock = dashboard?.views;
 
   return (
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
@@ -318,27 +319,105 @@ export function AdminOverview({
       </section>
 
       <section aria-labelledby="dashboard-views-heading">
-        <div className="flex flex-col gap-2.5 rounded-nb border-3 border-black bg-white p-4 shadow-nb md:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="dashboard-views-heading"
-              className="!m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted"
-            >
-              LƯỢT XEM CÔNG THỨC (7 NGÀY · {ADMIN_DASHBOARD_TIMEZONE})
-            </h2>
+        {loadError && !dashboard ? (
+          <DashboardBlockError onRetry={triggerReload} retrying={loading} />
+        ) : loading && !dashboard ? (
+          <SkeletonCards count={1} gridClassName="grid grid-cols-1 gap-3" />
+        ) : viewsBlock?.status === 'error' ? (
+          <DashboardBlockError onRetry={triggerReload} retrying={loading} />
+        ) : viewsBlock?.status === 'ok' ? (
+          <div className="flex flex-col gap-4 rounded-nb border-3 border-black bg-white p-4 shadow-nb md:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <h2
+                  id="dashboard-views-heading"
+                  className="!m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted"
+                >
+                  LƯỢT XEM CÔNG THỨC ({viewsBlock.windowDays} NGÀY ·{' '}
+                  {viewsBlock.timezone || ADMIN_DASHBOARD_TIMEZONE})
+                </h2>
+                <p className="!m-0 font-display text-[36px] leading-[44px] font-extrabold text-black">
+                  {formatDashboardCount(viewsBlock.totalViews ?? 0)}
+                </p>
+                <p className="!m-0 font-body text-[13px] leading-[19px] text-ink-muted">
+                  Lượt xem hợp lệ theo ngày Việt Nam (đã lọc trùng 30 phút · không tính admin).
+                </p>
+              </div>
+              <Link
+                href="/admin/analytics"
+                className="inline-flex min-h-11 items-center rounded-nb border-3 border-black bg-lime px-4 py-2 font-display text-sm font-bold text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:bg-yellow hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)]"
+              >
+                Xem thống kê lượt xem →
+              </Link>
+            </div>
+
+            {viewsBlock.topRecipes && viewsBlock.topRecipes.length > 0 ? (
+              <ul className="!m-0 flex list-none flex-col divide-y-2 divide-black/15 rounded-nb border-2 border-black bg-paper/45 !p-0">
+                {viewsBlock.topRecipes.map((recipe) => {
+                  const statusMeta = ADMIN_STATUS_META[recipe.status] ?? {
+                    label: recipe.status,
+                    badgeClass: 'bg-white',
+                  };
+                  return (
+                    <li key={recipe.id}>
+                      <Link
+                        href={`/admin/analytics/${encodeURIComponent(recipe.id)}`}
+                        className="flex min-h-11 items-center justify-between gap-3 px-3.5 py-2.5 text-ink no-underline transition-colors hover:bg-yellow/35"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="truncate font-display text-sm font-bold text-black">
+                            {recipe.title}
+                          </span>
+                          <span
+                            className={`inline-flex shrink-0 items-center rounded-nb border-2 border-black px-2 py-0.5 font-mono text-[11px] font-bold text-black ${statusMeta.badgeClass}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-mono text-sm font-bold text-black">
+                          {formatDashboardCount(recipe.views)} lượt
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="!m-0 font-body text-sm text-ink-muted">
+                Chưa có công thức nào phát sinh lượt xem trong {viewsBlock.windowDays} ngày qua.
+              </p>
+            )}
           </div>
-          <div className="inline-flex w-fit items-center gap-2 rounded-nb border-2 border-black bg-paper px-3 py-1.5 text-black">
-            <span aria-hidden="true" className="font-mono text-xs font-bold">
-              !
-            </span>
-            <span className="font-body text-base font-bold">
-              {ADMIN_DASHBOARD_UNAVAILABLE_LABEL}
-            </span>
+        ) : (
+          <div className="flex flex-col gap-2.5 rounded-nb border-3 border-black bg-white p-4 shadow-nb md:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2
+                id="dashboard-views-heading"
+                className="!m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted"
+              >
+                LƯỢT XEM CÔNG THỨC ({viewsBlock?.windowDays ?? 7} NGÀY ·{' '}
+                {viewsBlock?.timezone ?? ADMIN_DASHBOARD_TIMEZONE})
+              </h2>
+              <Link
+                href="/admin/analytics"
+                className="inline-flex min-h-11 items-center rounded-nb border-2 border-black bg-paper px-3 py-1.5 font-display text-xs font-bold text-black no-underline hover:bg-yellow"
+              >
+                Mở thống kê →
+              </Link>
+            </div>
+            <div className="inline-flex w-fit items-center gap-2 rounded-nb border-2 border-black bg-paper px-3 py-1.5 text-black">
+              <span aria-hidden="true" className="font-mono text-xs font-bold">
+                !
+              </span>
+              <span className="font-body text-base font-bold">
+                {ADMIN_DASHBOARD_UNAVAILABLE_LABEL}
+              </span>
+            </div>
+            <p className="!m-0 font-body text-[13px] leading-[19px] text-ink-muted">
+              Thống kê lượt xem công thức chưa được kích hoạt hoặc chưa có dữ liệu đo, không phải 0.
+            </p>
           </div>
-          <p className="!m-0 font-body text-[13px] leading-[19px] text-ink-muted">
-            Thống kê lượt xem công thức chưa được kích hoạt, không phải 0.
-          </p>
-        </div>
+        )}
       </section>
 
       <section

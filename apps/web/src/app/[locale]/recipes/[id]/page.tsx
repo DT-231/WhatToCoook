@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { IngredientTable } from '@/components/recipe/IngredientTable';
 import { RecipeKitchenSync } from '@/components/recipe/RecipeInteractive';
+import { RecipeViewTracker } from '@/components/recipe/RecipeViewTracker';
 import { SourceNote } from '@/components/recipe/SourceNote';
 import { StepList } from '@/components/recipe/StepList';
 import { EditKitchenLink } from '@/components/results/ResultsInteractive';
@@ -276,6 +277,8 @@ export default async function RecipeDetailPage({ params, searchParams }: PagePro
         useKitchen={parsedSearch.useKitchen}
         isNameOnlyContext={parsedSearch.isNameOnlyContext}
       />
+
+      <RecipeViewTracker recipeId={recipe.id} />
 
       <nav
         lang={locale}

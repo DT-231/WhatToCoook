@@ -41,7 +41,25 @@ public class AdminDashboardController {
     public record RecentRecipeEditDto(
             String id, String title, String status, RefDto cuisine, Instant updatedAt) {}
 
-    public record DashboardViewsBlock(String status, int windowDays, String timezone) {}
+    public record DashboardTopRecipeDto(String id, String title, String status, long views) {}
+
+    public record DashboardViewsBlock(
+            String status,
+            int windowDays,
+            String timezone,
+            Instant rangeStartUtc,
+            Instant rangeEndUtcExclusive,
+            Long totalViews,
+            List<DashboardTopRecipeDto> topRecipes) {
+
+        public DashboardViewsBlock {
+            topRecipes = topRecipes == null ? List.of() : List.copyOf(topRecipes);
+        }
+
+        public DashboardViewsBlock(String status, int windowDays, String timezone) {
+            this(status, windowDays, timezone, null, null, null, List.of());
+        }
+    }
 
     public record AdminDashboardResponse(
             Instant generatedAt,

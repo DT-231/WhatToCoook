@@ -21,6 +21,7 @@ export type AdminRecipeListItem = {
   cuisine: CatalogRef;
   updatedAt: string;
   version: number;
+  views7d?: number | null;
 };
 
 export type AdminRecipeListResponse = {

@@ -13,7 +13,26 @@ const FORWARDED_REQ_HEADERS = [
   'accept',
   'accept-language',
   'if-match',
+  'user-agent',
 ] as const;
+
+const VIEW_EVENT_PREFETCH_HEADERS = [
+  'purpose',
+  'sec-purpose',
+  'x-moz',
+  'next-router-prefetch',
+  'x-nextjs-data',
+] as const;
+
+function isExactPublicViewEvent(method: string, segments: string[]): boolean {
+  return (
+    method === 'POST' &&
+    segments.length === 3 &&
+    segments[0] === 'public' &&
+    segments[1] === 'events' &&
+    segments[2] === 'view'
+  );
+}
 
 const FORWARDED_RES_HEADERS = [
   'content-type',
@@ -222,7 +241,10 @@ async function handleProxy(
     }
   }
 
-  if (segments.length < 2 || !ALLOWED_PREFIXES.has(segments[0])) {
+  const exactPublicViewEvent = isExactPublicViewEvent(method, segments);
+  const isAllowedRoute =
+    (segments.length >= 2 && ALLOWED_PREFIXES.has(segments[0])) || exactPublicViewEvent;
+  if (!isAllowedRoute) {
     return problemResponse(404, 'Not Found', 'NOT_FOUND', 'Không tìm thấy endpoint.');
   }
 
@@ -248,11 +270,11 @@ async function handleProxy(
 
   const safePathname = `/api/${segments.map((s) => encodeURIComponent(s)).join('/')}`;
   const upstreamUrl = new URL(`${safePathname}${incomingUrl.search}`, upstreamBase.origin);
-  if (
-    upstreamUrl.origin !== upstreamBase.origin ||
-    (!upstreamUrl.pathname.startsWith('/api/auth/') &&
-      !upstreamUrl.pathname.startsWith('/api/admin/'))
-  ) {
+  const isAllowedUpstreamPath =
+    upstreamUrl.pathname.startsWith('/api/auth/') ||
+    upstreamUrl.pathname.startsWith('/api/admin/') ||
+    (method === 'POST' && upstreamUrl.pathname === '/api/public/events/view');
+  if (upstreamUrl.origin !== upstreamBase.origin || !isAllowedUpstreamPath) {
     return problemResponse(400, 'Bad Request', 'BAD_REQUEST', 'Đích proxy không hợp lệ.');
   }
 
@@ -262,6 +284,14 @@ async function handleProxy(
     const val = request.headers.get(name);
     if (val !== null) {
       upstreamHeaders.set(name, val);
+    }
+  }
+  if (exactPublicViewEvent) {
+    for (const name of VIEW_EVENT_PREFETCH_HEADERS) {
+      const val = request.headers.get(name);
+      if (val !== null) {
+        upstreamHeaders.set(name, val);
+      }
     }
   }
   if (!upstreamHeaders.has('accept')) {
