@@ -29,6 +29,14 @@ public final class CatalogRepositories {
         String getId();
     }
 
+    public interface CatalogCountsRow {
+        long getIngredients();
+
+        long getUnits();
+
+        long getCuisines();
+    }
+
     public interface AdminRefRow {
         String getId();
 
@@ -147,6 +155,15 @@ public final class CatalogRepositories {
 
         @Query(value = "SELECT COUNT(DISTINCT recipe_id) FROM recipe_ingredient WHERE unit_id = :id", nativeQuery = true)
         long countDistinctRecipesByUnitId(@Param("id") String id);
+
+        @Query(
+                value = """
+                        SELECT (SELECT COUNT(*) FROM ingredient) AS ingredients,
+                               (SELECT COUNT(*) FROM unit) AS units,
+                               (SELECT COUNT(*) FROM cuisine) AS cuisines
+                        """,
+                nativeQuery = true)
+        CatalogCountsRow countCatalogItems();
     }
 
     public interface IngredientRepository extends JpaRepository<Ingredient, String> {
