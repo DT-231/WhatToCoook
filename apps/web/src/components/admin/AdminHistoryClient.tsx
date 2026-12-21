@@ -16,10 +16,13 @@ import {
 } from '@/lib/admin/audit';
 import { AdminApiError } from '@/lib/admin/clientAuth';
 import { formatAdminDateTime } from '@/lib/admin/recipes';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 
 const PAGE_SIZE = 20;
 
 export function AdminHistoryClient() {
+  const adm = getAdminMessages();
+  const h = adm.history;
   const [targetType, setTargetType] = useState('');
   const [actorInput, setActorInput] = useState('');
   const [actionFilter, setActionFilter] = useState('');
@@ -66,14 +69,15 @@ export function AdminHistoryClient() {
       })
       .catch((err) => {
         if (reqId !== requestCounterRef.current) return;
+        const historyAdm = getAdminMessages();
         if (err instanceof AdminApiError && err.status === 401) {
-          setLoadError('Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi bấm Thử lại để tải lịch sử.');
+          setLoadError(historyAdm.common.sessionExpiredReload);
           return;
         }
         setLoadError(
           err instanceof AdminApiError && err.status === 400
             ? err.detail
-            : 'Chưa tải được lịch sử thao tác. Thử lại.',
+            : historyAdm.history.loadError,
         );
       })
       .finally(() => {
@@ -86,7 +90,7 @@ export function AdminHistoryClient() {
   function handleFilterSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (fromDate && toDate && fromDate > toDate) {
-      setFilterError('Ngày bắt đầu không được sau ngày kết thúc.');
+      setFilterError(h.dateRangeError);
       return;
     }
     setFilterError(null);
@@ -126,11 +130,11 @@ export function AdminHistoryClient() {
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5">
       <div className="flex flex-col gap-1.5">
         <h1 className="!m-0 font-display text-2xl leading-tight font-extrabold text-ink md:text-3xl">
-          Lịch sử thao tác
+          {h.title}
         </h1>
         <p className="!m-0 font-mono text-xs text-ink-muted">
-          Ghi lại người, đối tượng, hành động, lý do, thời điểm và dữ liệu trước/sau (chỉ xem,
-          không xóa). {loading ? 'Đang tải…' : `${total} bản ghi`}
+          {h.subtitlePrefix}{' '}
+          {loading ? h.loadingCount : formatMessage(h.countText, { count: total })}
         </p>
       </div>
 
@@ -138,7 +142,7 @@ export function AdminHistoryClient() {
       <div
         className="flex flex-wrap items-center gap-2"
         role="group"
-        aria-label="Lọc theo đối tượng"
+        aria-label={h.targetFilterGroup}
       >
         {AUDIT_TARGET_FILTER_OPTIONS.map((opt) => {
           const active = targetType === opt.value;
@@ -170,21 +174,21 @@ export function AdminHistoryClient() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="flex flex-col gap-1">
             <label htmlFor="audit-actor" className="font-mono text-xs font-bold text-ink">
-              Người thực hiện
+              {h.actorLabel}
             </label>
             <input
               id="audit-actor"
               type="search"
               value={actorInput}
               onChange={(e) => setActorInput(e.target.value)}
-              placeholder="vd: admin"
+              placeholder={h.actorPlaceholder}
               className="min-h-11 w-full rounded-nb border-3 border-ink bg-white px-3 py-2 text-sm text-ink shadow-nb-sm focus-visible:shadow-nb"
             />
           </div>
 
           <div className="flex flex-col gap-1">
             <label htmlFor="audit-action" className="font-mono text-xs font-bold text-ink">
-              Hành động
+              {h.actionLabel}
             </label>
             <select
               id="audit-action"
@@ -202,7 +206,7 @@ export function AdminHistoryClient() {
 
           <div className="flex flex-col gap-1">
             <label htmlFor="audit-from" className="font-mono text-xs font-bold text-ink">
-              Từ ngày (VN)
+              {h.fromLabel}
             </label>
             <input
               id="audit-from"
@@ -218,7 +222,7 @@ export function AdminHistoryClient() {
 
           <div className="flex flex-col gap-1">
             <label htmlFor="audit-to" className="font-mono text-xs font-bold text-ink">
-              Đến ngày (VN)
+              {h.toLabel}
             </label>
             <input
               id="audit-to"
@@ -234,7 +238,7 @@ export function AdminHistoryClient() {
 
           <div className="flex items-end gap-2">
             <Button type="submit" variant="primary" className="flex-1 px-4 py-2 text-sm">
-              Lọc
+              {h.filterSubmit}
             </Button>
             {hasActiveFilters && (
               <Button
@@ -243,7 +247,7 @@ export function AdminHistoryClient() {
                 onClick={handleClearFilters}
                 className="px-3 py-2 text-xs"
               >
-                Xóa lọc
+                {h.clearFilterShort}
               </Button>
             )}
           </div>
@@ -257,7 +261,7 @@ export function AdminHistoryClient() {
       </form>
 
       {loading ? (
-        <Card className="flex flex-col gap-3 p-4" aria-busy="true" aria-label="Đang tải lịch sử">
+        <Card className="flex flex-col gap-3 p-4" aria-busy="true" aria-label={h.loadingAria}>
           {[0, 1, 2, 3].map((idx) => (
             <div
               key={idx}
@@ -267,20 +271,20 @@ export function AdminHistoryClient() {
         </Card>
       ) : loadError ? (
         <Card>
-          <ErrorState message={loadError} retryLabel="Thử lại" onRetry={triggerReload} />
+          <ErrorState message={loadError} retryLabel={adm.common.retry} onRetry={triggerReload} />
         </Card>
       ) : items.length === 0 ? (
         <Card className="flex flex-col items-center gap-4 text-center">
           <EmptyState
             message={
               hasActiveFilters
-                ? 'Không có bản ghi lịch sử phù hợp với bộ lọc hiện tại.'
-                : 'Chưa có bản ghi lịch sử nào.'
+                ? h.emptyFiltered
+                : h.emptyAll
             }
           />
           {hasActiveFilters && (
             <Button type="button" variant="secondary" onClick={handleClearFilters}>
-              Xóa bộ lọc
+              {adm.common.clearFilter}
             </Button>
           )}
         </Card>
@@ -292,22 +296,22 @@ export function AdminHistoryClient() {
               <thead>
                 <tr className="border-b-2 border-black bg-yellow font-mono text-xs font-bold tracking-wider text-ink uppercase">
                   <th scope="col" className="px-4 py-2.5">
-                    THỜI ĐIỂM
+                    {h.colTime}
                   </th>
                   <th scope="col" className="px-4 py-2.5">
-                    NGƯỜI
+                    {h.colActor}
                   </th>
                   <th scope="col" className="px-4 py-2.5">
-                    ĐỐI TƯỢNG
+                    {h.colTarget}
                   </th>
                   <th scope="col" className="px-4 py-2.5">
-                    HÀNH ĐỘNG
+                    {h.colAction}
                   </th>
                   <th scope="col" className="px-4 py-2.5">
-                    LÝ DO / TÓM TẮT
+                    {h.colNote}
                   </th>
                   <th scope="col" className="px-4 py-2.5 text-right">
-                    TRƯỚC &amp; SAU
+                    {h.colDiff}
                   </th>
                 </tr>
               </thead>
@@ -343,7 +347,7 @@ export function AdminHistoryClient() {
                           onClick={() => setSelectedEntry(entry)}
                           className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-2 border-black bg-white px-3.5 py-1.5 font-mono text-xs font-bold whitespace-nowrap text-black shadow-nb-sm hover:bg-yellow"
                         >
-                          Chi tiết
+                          {h.detailButton}
                         </button>
                       </td>
                     </tr>
@@ -372,7 +376,9 @@ export function AdminHistoryClient() {
                     </span>
                     {entry.changedFields.length > 0 && (
                       <span className="inline-flex items-center rounded-nb border-2 border-black bg-green px-2.5 py-0.5 font-mono text-xs font-bold text-black">
-                        {entry.changedFields.length} trường đổi
+                        {formatMessage(h.changedFieldsCount, {
+                          count: entry.changedFields.length,
+                        })}
                       </span>
                     )}
                   </div>
@@ -383,7 +389,7 @@ export function AdminHistoryClient() {
 
                   {note && (
                     <p className="!m-0 text-sm break-words text-ink-muted">
-                      Lý do: {note}
+                      {formatMessage(h.reasonPrefix, { note })}
                     </p>
                   )}
 
@@ -393,7 +399,7 @@ export function AdminHistoryClient() {
                       onClick={() => setSelectedEntry(entry)}
                       className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-2 border-black bg-white px-3.5 py-1.5 font-mono text-xs font-bold text-black shadow-nb-sm hover:bg-yellow"
                     >
-                      Xem trước &amp; sau
+                      {h.mobileDetailButton}
                     </button>
                   </div>
                 </article>
@@ -403,11 +409,16 @@ export function AdminHistoryClient() {
 
           {totalPages > 1 && (
             <nav
-              aria-label="Phân trang lịch sử"
+              aria-label={h.paginationLabel}
               className="flex flex-wrap items-center justify-between gap-3 pt-1"
             >
               <p className="!m-0 font-mono text-xs text-ink-muted">
-                Trang {page + 1} / {totalPages} · {total} bản ghi
+                {formatMessage(adm.common.pageSummary, {
+                  page: page + 1,
+                  totalPages,
+                  total,
+                  unit: h.unitLabel,
+                })}
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -421,7 +432,7 @@ export function AdminHistoryClient() {
                   }}
                   className="px-4 py-2 text-sm"
                 >
-                  ← Trang trước
+                  {adm.common.prevPage}
                 </Button>
                 <Button
                   type="button"
@@ -434,7 +445,7 @@ export function AdminHistoryClient() {
                   }}
                   className="px-4 py-2 text-sm"
                 >
-                  Trang sau →
+                  {adm.common.nextPage}
                 </Button>
               </div>
             </nav>

@@ -1,3 +1,4 @@
+import { getAdminMessages } from '@/lib/i18n';
 import { adminFetch } from './clientAuth';
 
 export type AuditLogEntry = {
@@ -29,60 +30,62 @@ export type AuditLogFilters = {
   size?: number;
 };
 
+const adm = getAdminMessages();
+
 const TARGET_TYPE_LABELS: Record<string, string> = {
-  recipe: 'Công thức',
-  ingredient: 'Nguyên liệu',
-  unit: 'Đơn vị',
-  cuisine: 'Nhóm ẩm thực',
-  admin_user: 'Tài khoản admin',
+  recipe: adm.history.targetTypes.recipe,
+  ingredient: adm.history.targetTypes.ingredient,
+  unit: adm.history.targetTypes.unit,
+  cuisine: adm.history.targetTypes.cuisine,
+  admin_user: adm.history.targetTypes.admin_user,
 };
 
 const ACTION_LABELS: Record<string, string> = {
-  RECIPE_CREATE: 'Tạo mới',
-  RECIPE_UPDATE: 'Cập nhật',
-  RECIPE_STATUS_CHANGE: 'Đổi trạng thái',
-  RECIPE_APPROVE: 'Chấp nhận',
-  RECIPE_REJECT: 'Từ chối',
-  INGREDIENT_CREATE: 'Thêm nguyên liệu',
-  INGREDIENT_UPDATE: 'Sửa nguyên liệu',
-  INGREDIENT_DELETE: 'Xóa nguyên liệu',
-  UNIT_CREATE: 'Thêm đơn vị',
-  UNIT_UPDATE: 'Sửa đơn vị',
-  UNIT_DELETE: 'Xóa đơn vị',
-  CUISINE_CREATE: 'Thêm nhóm ẩm thực',
-  CUISINE_UPDATE: 'Sửa nhóm ẩm thực',
-  CUISINE_DELETE: 'Xóa nhóm ẩm thực',
-  IMPORT_CREATE: 'Import JSON',
-  PASSWORD_RESET: 'Đặt lại mật khẩu',
+  RECIPE_CREATE: adm.history.actions.RECIPE_CREATE,
+  RECIPE_UPDATE: adm.history.actions.RECIPE_UPDATE,
+  RECIPE_STATUS_CHANGE: adm.history.actions.RECIPE_STATUS_CHANGE,
+  RECIPE_APPROVE: adm.history.actions.RECIPE_APPROVE,
+  RECIPE_REJECT: adm.history.actions.RECIPE_REJECT,
+  INGREDIENT_CREATE: adm.history.actions.INGREDIENT_CREATE,
+  INGREDIENT_UPDATE: adm.history.actions.INGREDIENT_UPDATE,
+  INGREDIENT_DELETE: adm.history.actions.INGREDIENT_DELETE,
+  UNIT_CREATE: adm.history.actions.UNIT_CREATE,
+  UNIT_UPDATE: adm.history.actions.UNIT_UPDATE,
+  UNIT_DELETE: adm.history.actions.UNIT_DELETE,
+  CUISINE_CREATE: adm.history.actions.CUISINE_CREATE,
+  CUISINE_UPDATE: adm.history.actions.CUISINE_UPDATE,
+  CUISINE_DELETE: adm.history.actions.CUISINE_DELETE,
+  IMPORT_CREATE: adm.history.actions.IMPORT_CREATE,
+  PASSWORD_RESET: adm.history.actions.PASSWORD_RESET,
 };
 
 export const AUDIT_TARGET_FILTER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: '', label: 'Tất cả' },
-  { value: 'recipe', label: 'Công thức' },
-  { value: 'ingredient', label: 'Nguyên liệu' },
-  { value: 'unit', label: 'Đơn vị' },
-  { value: 'cuisine', label: 'Nhóm ẩm thực' },
-  { value: 'admin_user', label: 'Tài khoản admin' },
+  { value: '', label: adm.history.targetTypes.all },
+  { value: 'recipe', label: adm.history.targetTypes.recipe },
+  { value: 'ingredient', label: adm.history.targetTypes.ingredient },
+  { value: 'unit', label: adm.history.targetTypes.unit },
+  { value: 'cuisine', label: adm.history.targetTypes.cuisine },
+  { value: 'admin_user', label: adm.history.targetTypes.admin_user },
 ];
 
 export const AUDIT_ACTION_FILTER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: '', label: 'Mọi hành động' },
-  { value: 'RECIPE_CREATE', label: 'Tạo công thức' },
-  { value: 'RECIPE_UPDATE', label: 'Cập nhật công thức' },
-  { value: 'RECIPE_STATUS_CHANGE', label: 'Đổi trạng thái công thức' },
-  { value: 'RECIPE_APPROVE', label: 'Duyệt công thức' },
-  { value: 'RECIPE_REJECT', label: 'Từ chối công thức' },
-  { value: 'INGREDIENT_CREATE', label: 'Thêm nguyên liệu' },
-  { value: 'INGREDIENT_UPDATE', label: 'Sửa nguyên liệu' },
-  { value: 'INGREDIENT_DELETE', label: 'Xóa nguyên liệu' },
-  { value: 'UNIT_CREATE', label: 'Thêm đơn vị' },
-  { value: 'UNIT_UPDATE', label: 'Sửa đơn vị' },
-  { value: 'UNIT_DELETE', label: 'Xóa đơn vị' },
-  { value: 'CUISINE_CREATE', label: 'Thêm nhóm ẩm thực' },
-  { value: 'CUISINE_UPDATE', label: 'Sửa nhóm ẩm thực' },
-  { value: 'CUISINE_DELETE', label: 'Xóa nhóm ẩm thực' },
-  { value: 'IMPORT_CREATE', label: 'Import JSON' },
-  { value: 'PASSWORD_RESET', label: 'Đặt lại mật khẩu' },
+  { value: '', label: adm.history.actions.all },
+  { value: 'RECIPE_CREATE', label: adm.history.actionFilters.RECIPE_CREATE },
+  { value: 'RECIPE_UPDATE', label: adm.history.actionFilters.RECIPE_UPDATE },
+  { value: 'RECIPE_STATUS_CHANGE', label: adm.history.actionFilters.RECIPE_STATUS_CHANGE },
+  { value: 'RECIPE_APPROVE', label: adm.history.actionFilters.RECIPE_APPROVE },
+  { value: 'RECIPE_REJECT', label: adm.history.actionFilters.RECIPE_REJECT },
+  { value: 'INGREDIENT_CREATE', label: adm.history.actions.INGREDIENT_CREATE },
+  { value: 'INGREDIENT_UPDATE', label: adm.history.actions.INGREDIENT_UPDATE },
+  { value: 'INGREDIENT_DELETE', label: adm.history.actions.INGREDIENT_DELETE },
+  { value: 'UNIT_CREATE', label: adm.history.actions.UNIT_CREATE },
+  { value: 'UNIT_UPDATE', label: adm.history.actions.UNIT_UPDATE },
+  { value: 'UNIT_DELETE', label: adm.history.actions.UNIT_DELETE },
+  { value: 'CUISINE_CREATE', label: adm.history.actions.CUISINE_CREATE },
+  { value: 'CUISINE_UPDATE', label: adm.history.actions.CUISINE_UPDATE },
+  { value: 'CUISINE_DELETE', label: adm.history.actions.CUISINE_DELETE },
+  { value: 'IMPORT_CREATE', label: adm.history.actions.IMPORT_CREATE },
+  { value: 'PASSWORD_RESET', label: adm.history.actions.PASSWORD_RESET },
 ];
 
 export function formatAuditTargetType(targetType: string): string {

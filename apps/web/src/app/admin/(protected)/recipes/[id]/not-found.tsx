@@ -1,14 +1,16 @@
 import { ErrorPageTemplate } from '@/components/ui/ErrorPageTemplate';
+import { getAdminMessages } from '@/lib/i18n';
 
 export default function AdminRecipeNotFound() {
+  const adm = getAdminMessages();
   return (
     <ErrorPageTemplate
       symbol="?"
       errorKind="404"
-      title="Không tìm thấy công thức"
-      description="Công thức này không tồn tại hoặc mã đường dẫn không hợp lệ."
-      primaryLink={{ href: '/admin/recipes', label: '← Về danh sách công thức' }}
-      secondaryLink={{ href: '/admin', label: 'Về tổng quan' }}
+      title={adm.errors.recipeNotFoundTitle}
+      description={adm.errors.recipeNotFoundDesc}
+      primaryLink={{ href: '/admin/recipes', label: adm.errors.recipeNotFoundPrimary }}
+      secondaryLink={{ href: '/admin', label: adm.common.backToOverview }}
     />
   );
 }

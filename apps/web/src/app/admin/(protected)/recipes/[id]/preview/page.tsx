@@ -6,6 +6,7 @@ import { buildAdminLoginHref } from '@/lib/admin/navigation';
 import { toPublicRecipePreview } from '@/lib/admin/recipes';
 import { getServerAdminSession } from '@/lib/admin/serverAuth';
 import { getServerAdminRecipe } from '@/lib/admin/serverRecipes';
+import { getAdminMessages } from '@/lib/i18n';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,20 +46,21 @@ export default async function AdminPreviewRecipePage({
     notFound();
   }
   if (adminRes.status !== 'ok') {
+    const adm = getAdminMessages();
     return (
       <Card className="mx-auto flex max-w-[720px] flex-col gap-3">
         <h1 className="!m-0 font-display text-xl font-extrabold text-ink">
-          Chưa tải được bản xem trước
+          {adm.errors.previewLoadFailedTitle}
         </h1>
         <p className="!m-0 text-sm text-ink-muted">
-          Tạm thời không kết nối được máy chủ quản trị. Vui lòng thử lại.
+          {adm.errors.previewLoadFailedDesc}
         </p>
         <div>
           <Link
             href={`/admin/recipes/${encodeURIComponent(id)}`}
             className="inline-flex min-h-11 items-center rounded-nb border-3 border-ink bg-white px-4 py-2 font-mono text-sm font-bold text-ink no-underline shadow-nb-sm"
           >
-            ← Quay lại soạn
+            {adm.errors.backToEditor}
           </Link>
         </div>
       </Card>

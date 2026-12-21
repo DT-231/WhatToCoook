@@ -1,6 +1,7 @@
 'use client';
 
 import { AdminTemporaryErrorView } from '@/components/admin/AdminTemporaryErrorView';
+import { getAdminMessages } from '@/lib/i18n';
 
 export default function AdminProtectedError({
   reset,
@@ -8,12 +9,13 @@ export default function AdminProtectedError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const adm = getAdminMessages();
   return (
     <AdminTemporaryErrorView
       reset={reset}
-      title="Có sự cố tạm thời"
-      hint="Nội dung nháp trên trình duyệt vẫn được giữ nguyên."
-      secondaryLink={{ href: '/admin', label: 'Về tổng quan' }}
+      title={adm.errors.temporaryTitle}
+      hint={adm.errors.temporaryProtectedHint}
+      secondaryLink={{ href: '/admin', label: adm.common.backToOverview }}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 import type { CatalogRef } from '@/lib/kitchen/catalog';
 import type {
   PublicRecipeDetail,
@@ -77,15 +78,17 @@ export type AdminListFilters = {
   size?: number;
 };
 
+const adm = getAdminMessages();
+
 export const ADMIN_STATUS_META: Record<
   AdminRecipeStatus,
   { label: string; badgeClass: string }
 > = {
-  draft: { label: 'Bản nháp', badgeClass: 'bg-white' },
-  pending_review: { label: 'Chờ duyệt', badgeClass: 'bg-yellow' },
-  approved: { label: 'Đã đăng', badgeClass: 'bg-green' },
-  rejected: { label: 'Bị từ chối', badgeClass: 'bg-red-tint border-red' },
-  withdrawn: { label: 'Đã rút', badgeClass: 'bg-paper' },
+  draft: { label: adm.status.draft, badgeClass: 'bg-white' },
+  pending_review: { label: adm.status.pending_review, badgeClass: 'bg-yellow' },
+  approved: { label: adm.status.approved, badgeClass: 'bg-green' },
+  rejected: { label: adm.status.rejected, badgeClass: 'bg-red-tint border-red' },
+  withdrawn: { label: adm.status.withdrawn, badgeClass: 'bg-paper' },
 };
 
 export function parseAdminRecipeStatusFilter(
@@ -181,6 +184,7 @@ export type ReviewChecklistItem = {
 
 /** Kiểm tra điều kiện duyệt thực tế từ dữ liệu công thức trên máy chủ (không bịa dữ liệu giả). */
 export function evaluateRecipeReviewChecks(recipe: AdminRecipeDetail): ReviewChecklistItem[] {
+  const admChecks = getAdminMessages().recipes;
   const cuisineName = recipe.cuisine?.name?.vi || recipe.cuisine?.name?.en || recipe.cuisine?.id;
   const mainCount = recipe.ingredients.filter((i) => i.role === 'main').length;
   const hasSource = Boolean(recipe.source?.title?.trim() && recipe.source?.url?.trim());
@@ -189,36 +193,47 @@ export function evaluateRecipeReviewChecks(recipe: AdminRecipeDetail): ReviewChe
     {
       key: 'cuisine',
       tone: cuisineName ? 'ok' : 'warn',
-      text: cuisineName ? `Nhóm ẩm thực: ${cuisineName}` : 'Chưa gắn nhóm ẩm thực',
+      text: cuisineName
+        ? formatMessage(admChecks.checkCuisineOk, { name: cuisineName })
+        : admChecks.checkCuisineMissing,
     },
     {
       key: 'source',
       tone: hasSource ? 'ok' : 'error',
       text: hasSource
-        ? `Có nguồn: ${recipe.source!.title}`
-        : 'Thiếu thông tin nguồn hoặc liên kết HTTPS hợp lệ',
+        ? formatMessage(admChecks.checkSourceOk, { title: recipe.source!.title ?? '' })
+        : admChecks.checkSourceMissing,
     },
     {
       key: 'servings',
       tone: recipe.servings > 0 ? 'ok' : 'error',
-      text: `Khẩu phần: ${recipe.servings} người · Ngôn ngữ nội dung: ${recipe.language === 'en' ? 'EN' : 'VI'}`,
+      text: formatMessage(admChecks.checkServings, {
+        servings: recipe.servings,
+        language: recipe.language === 'en' ? 'EN' : 'VI',
+      }),
     },
     {
       key: 'content',
       tone: recipe.ingredients.length > 0 && recipe.steps.length > 0 ? 'ok' : 'error',
-      text: `Nguyên liệu: ${recipe.ingredients.length} dòng (${mainCount} chính) · Cách làm: ${recipe.steps.length} bước`,
+      text: formatMessage(admChecks.checkContent, {
+        ingredients: recipe.ingredients.length,
+        main: mainCount,
+        steps: recipe.steps.length,
+      }),
     },
     recipe.reviewNotes.length > 0
       ? {
           key: 'reviewNotes',
           tone: 'error',
-          text: `Còn ${recipe.reviewNotes.length} ghi chú nội bộ chưa giải quyết — cần xóa trống trước khi duyệt công khai.`,
+          text: formatMessage(admChecks.checkReviewNotesError, {
+            count: recipe.reviewNotes.length,
+          }),
           notes: recipe.reviewNotes,
         }
       : {
           key: 'reviewNotes',
           tone: 'ok',
-          text: 'Không còn ghi chú nội bộ chưa giải quyết',
+          text: admChecks.checkReviewNotesOk,
         },
   ];
 

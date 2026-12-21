@@ -1,3 +1,4 @@
+import { getAdminMessages } from '@/lib/i18n';
 import type { FieldError } from '../api/client';
 import { clearAllAdminDrafts } from './draftStore';
 import type { AdminUser } from './serverAuth';
@@ -75,7 +76,7 @@ export async function fetchFreshCsrfToken(
     (typeof data?.token === 'string' && data.token.length > 0 ? data.token : null) ??
     readCsrfCookie();
   if (!token) {
-    throw new AdminApiError(502, 'CSRF_UNAVAILABLE', 'Không lấy được mã bảo vệ phiên (CSRF).');
+    throw new AdminApiError(502, 'CSRF_UNAVAILABLE', getAdminMessages().common.csrfUnavailable);
   }
   const headerName =
     typeof data?.headerName === 'string' && data.headerName.length > 0
@@ -89,16 +90,17 @@ async function parseAdminApiError(res: Response): Promise<AdminApiError> {
     | { code?: unknown; detail?: unknown; errors?: unknown; recipeCount?: unknown }
     | null;
   const code = typeof pd?.code === 'string' ? pd.code : `HTTP_${res.status}`;
+  const adm = getAdminMessages();
   const detail =
     typeof pd?.detail === 'string' && pd.detail.length > 0
       ? pd.detail
       : res.status === 401
-        ? 'Phiên đăng nhập đã hết hạn.'
+        ? adm.common.http401
         : res.status === 403
-          ? 'Không có quyền thực hiện thao tác này.'
+          ? adm.common.http403
           : res.status === 429
-            ? 'Quá nhiều lần thử. Vui lòng thử lại sau.'
-            : 'Chưa thực hiện được yêu cầu. Vui lòng thử lại.';
+            ? adm.common.http429
+            : adm.common.requestFailed;
   const retryHeader = res.headers.get('retry-after');
   const parsedRetry = retryHeader ? Number.parseInt(retryHeader, 10) : Number.NaN;
   const errors: FieldError[] = Array.isArray(pd?.errors)

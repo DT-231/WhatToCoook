@@ -16,7 +16,7 @@ import {
   transitionAdminRecipeStatus,
   type AdminRecipeStatus,
 } from '@/lib/admin/recipes';
-import { getMessages } from '@/lib/i18n';
+import { formatMessage, getAdminMessages, getMessages } from '@/lib/i18n';
 import {
   formatServingsLabel,
   pickLocalizedName,
@@ -37,6 +37,9 @@ export function AdminRecipePreviewClient({
 }: Props) {
   const router = useRouter();
   const m = getMessages('vi');
+  const adm = getAdminMessages();
+  const p = adm.preview;
+  const rf = adm.recipeForm;
   const contentLocale = resolveRecipeContentLocale(recipe.language, 'vi');
   const cuisineLabel = pickLocalizedName(recipe.cuisine, 'vi');
   const servingsLabel = formatServingsLabel(recipe.servings, m);
@@ -77,7 +80,7 @@ export function AdminRecipePreviewClient({
       setVersion(updated.version);
       setBannerMessage({
         tone: 'success',
-        text: 'Đã gửi công thức vào hàng chờ duyệt.',
+        text: rf.noticeSubmitted,
       });
       router.refresh();
     } catch (err) {
@@ -85,7 +88,9 @@ export function AdminRecipePreviewClient({
       if (err instanceof AdminApiError && err.status === 400 && err.errors.length > 0) {
         setBannerMessage({
           tone: 'error',
-          text: `${err.errors.map((e) => e.message).join(' ')} Hãy quay lại Soạn thảo để chỉnh sửa.`,
+          text: formatMessage(p.submitValidationSuffix, {
+            messages: err.errors.map((e) => e.message).join(' '),
+          }),
         });
       } else {
         setBannerMessage({
@@ -93,7 +98,7 @@ export function AdminRecipePreviewClient({
           text:
             err instanceof AdminApiError
               ? err.detail
-              : 'Chưa gửi duyệt được. Vui lòng thử lại.',
+              : p.submitErrorFallback,
         });
       }
     } finally {
@@ -114,7 +119,7 @@ export function AdminRecipePreviewClient({
       setVersion(updated.version);
       setBannerMessage({
         tone: 'success',
-        text: 'Đã chuyển công thức về Bản nháp. Cần gửi duyệt và duyệt lại mới công khai.',
+        text: p.moveToDraftSuccess,
       });
       router.refresh();
     } catch (err) {
@@ -124,7 +129,7 @@ export function AdminRecipePreviewClient({
         text:
           err instanceof AdminApiError
             ? err.detail
-            : 'Chưa chuyển về nháp được. Vui lòng thử lại.',
+            : p.moveToDraftError,
       });
     } finally {
       setSubmitting(false);
@@ -146,17 +151,17 @@ export function AdminRecipePreviewClient({
       setWithdrawOpen(false);
       setBannerMessage({
         tone: 'success',
-        text: 'Đã ghi nhận quyết định. Đã rút công khai công thức.',
+        text: p.withdrawSuccess,
       });
       router.refresh();
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
-        setWithdrawError('Phiên quản trị đã hết hạn. Đăng nhập lại rồi thử lại.');
+        setWithdrawError(adm.common.sessionExpiredModalRetry);
       } else {
         setWithdrawError(
           err instanceof AdminApiError
             ? err.detail
-            : 'Chưa rút công khai được. Vui lòng thử lại.',
+            : p.withdrawError,
         );
       }
     } finally {
@@ -171,11 +176,11 @@ export function AdminRecipePreviewClient({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="!m-0 font-display text-base font-extrabold text-ink">
             {status === 'approved'
-              ? 'Đang xem trước bản đã lưu (đang công khai). Lượt xem trang này không được tính.'
-              : 'Đang xem trước — chưa công khai. Lượt xem trang này không được tính.'}
+              ? p.bannerApproved
+              : p.bannerUnpublished}
           </p>
           <p className="!m-0 font-mono text-xs text-ink">
-            Trạng thái máy chủ: {statusMeta.label} · Phiên bản {version}
+            {formatMessage(p.serverMeta, { status: statusMeta.label, version })}
           </p>
         </div>
 
@@ -184,7 +189,7 @@ export function AdminRecipePreviewClient({
             href={editHref}
             className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-white px-4 py-2 font-display text-sm font-bold text-ink no-underline shadow-nb-sm hover:bg-paper"
           >
-            ← Quay lại soạn
+            {adm.errors.backToEditor}
           </Link>
 
           {status === 'draft' && (
@@ -195,7 +200,7 @@ export function AdminRecipePreviewClient({
               onClick={() => void handleSubmitForReview()}
               className="enabled:!bg-orange"
             >
-              {submitting ? 'Đang gửi duyệt…' : 'Gửi duyệt'}
+              {submitting ? p.submittingReview : rf.submitForReview}
             </Button>
           )}
 
@@ -204,7 +209,7 @@ export function AdminRecipePreviewClient({
               href={`/admin/review/${encodeURIComponent(recipe.id)}`}
               className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-orange px-4 py-2 font-display text-sm font-bold text-ink no-underline shadow-nb-sm"
             >
-              Mở màn duyệt →
+              {rf.openReview}
             </Link>
           )}
 
@@ -217,10 +222,10 @@ export function AdminRecipePreviewClient({
               className="enabled:!bg-orange"
             >
               {submitting
-                ? 'Đang chuyển…'
+                ? rf.moving
                 : status === 'withdrawn'
-                  ? 'Khôi phục về nháp'
-                  : 'Chuyển về nháp'}
+                  ? rf.restoreToDraft
+                  : adm.recipes.actionMoveToDraft}
             </Button>
           )}
 
@@ -234,7 +239,7 @@ export function AdminRecipePreviewClient({
                 setWithdrawOpen(true);
               }}
             >
-              Rút công khai
+              {rf.withdraw}
             </Button>
           )}
         </div>
@@ -252,7 +257,7 @@ export function AdminRecipePreviewClient({
             !
           </span>
           <p className="!m-0 min-w-0 flex-1 break-words">
-            Bạn đang có thay đổi chưa lưu ở màn Soạn thảo. Trang xem trước chỉ hiển thị bản đã lưu trên máy chủ; hãy quay lại soạn để lưu trước khi công bố.
+            {p.unsavedDraftBanner}
           </p>
         </div>
       )}
@@ -265,11 +270,11 @@ export function AdminRecipePreviewClient({
           href={editHref}
           className="inline-flex min-h-11 items-center rounded-nb border-3 border-ink bg-white px-4 py-2 font-mono text-sm font-bold text-ink no-underline shadow-nb-sm hover:bg-paper"
         >
-          Soạn thảo
+          {rf.tabEditor}
         </Link>
         <span className="inline-flex min-h-11 items-center gap-1.5 rounded-nb border-3 border-ink bg-yellow px-4 py-2 font-mono text-sm font-bold text-ink shadow-nb-sm">
           <span aria-hidden="true">✓</span>
-          <span>Xem trước</span>
+          <span>{rf.tabPreview}</span>
         </span>
       </div>
 
@@ -302,7 +307,9 @@ export function AdminRecipePreviewClient({
               {servingsLabel}
             </span>
             <span className="inline-flex items-center rounded-nb border-2 border-ink bg-white px-3 py-1 font-mono text-xs font-bold text-ink">
-              Ngôn ngữ: {contentLocale === 'en' ? 'EN' : 'VI'}
+              {formatMessage(p.languageBadge, {
+                lang: contentLocale === 'en' ? 'EN' : 'VI',
+              })}
             </span>
           </div>
         </header>

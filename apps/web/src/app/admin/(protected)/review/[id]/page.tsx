@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/Card';
 import { buildAdminLoginHref } from '@/lib/admin/navigation';
 import { getServerAdminSession } from '@/lib/admin/serverAuth';
 import { getServerAdminRecipe } from '@/lib/admin/serverRecipes';
+import { getAdminMessages } from '@/lib/i18n';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,20 +44,21 @@ export default async function AdminReviewDetailPage({
     notFound();
   }
   if (recipeRes.status !== 'ok') {
+    const adm = getAdminMessages();
     return (
       <Card className="mx-auto flex max-w-[720px] flex-col gap-3">
         <h1 className="!m-0 font-display text-xl font-extrabold text-ink">
-          Chưa tải được công thức cần duyệt
+          {adm.errors.reviewLoadFailedTitle}
         </h1>
         <p className="!m-0 text-sm text-ink-muted">
-          Tạm thời không kết nối được máy chủ quản trị. Vui lòng thử lại.
+          {adm.errors.reviewLoadFailedDesc}
         </p>
         <div>
           <Link
             href="/admin/review"
             className="inline-flex min-h-11 items-center rounded-nb border-3 border-ink bg-white px-4 py-2 font-mono text-sm font-bold text-ink no-underline shadow-nb-sm"
           >
-            ← Quay lại hàng chờ
+            {adm.errors.reviewNotFoundPrimary}
           </Link>
         </div>
       </Card>

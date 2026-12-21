@@ -25,6 +25,7 @@ import {
   formatDashboardGeneratedAt,
 } from '@/lib/admin/dashboard';
 import { ADMIN_STATUS_META } from '@/lib/admin/recipes';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 import { pickLocalizedName } from '@/lib/recipe/detail';
 
 export function AdminRecipeAnalyticsClient({
@@ -36,6 +37,8 @@ export function AdminRecipeAnalyticsClient({
   initialData?: RecipeAnalyticsDetail | null;
   initialError?: string | null;
 }) {
+  const adm = getAdminMessages();
+  const a = adm.analytics;
   const hasInitial = initialData !== undefined || initialError !== null;
   const defaultToday = getVnTodayDateString();
   const [preset, setPreset] = useState<AnalyticsPeriodPreset>('7d');
@@ -70,7 +73,7 @@ export function AdminRecipeAnalyticsClient({
         setData(null);
         if (err instanceof AdminApiError && err.status === 404) {
           setNotFoundError(true);
-          setLoadError('Không tìm thấy công thức cần xem thống kê.');
+          setLoadError(getAdminMessages().analytics.recipeNotFound);
           return;
         }
         if (err instanceof AdminApiError && err.status === 400) {
@@ -105,7 +108,7 @@ export function AdminRecipeAnalyticsClient({
             href="/admin/analytics"
             className="inline-flex min-h-11 items-center justify-center border-2 border-black bg-white px-4 py-1.5 font-mono text-[13px] font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
           >
-            ← Thống kê lượt xem
+            {a.backToOverview}
           </Link>
           {statusMeta && (
             <span
@@ -126,7 +129,7 @@ export function AdminRecipeAnalyticsClient({
             href={`/admin/recipes/${encodeURIComponent(recipeId)}`}
             className="inline-flex min-h-11 items-center justify-center border-2 border-black bg-white px-3.5 py-1.5 font-mono text-xs font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
           >
-            Mở công thức
+            {a.openRecipe}
           </Link>
           <Button
             type="button"
@@ -136,17 +139,17 @@ export function AdminRecipeAnalyticsClient({
             onClick={() => triggerFetch(range.from, range.to)}
             className="px-4 py-2 text-xs"
           >
-            {loading ? 'Đang làm mới…' : 'Làm mới'}
+            {loading ? adm.common.refreshing : adm.common.refresh}
           </Button>
         </div>
       </div>
 
       <div className="flex flex-col gap-1.5">
         <h1 className="!m-0 font-display text-[28px] leading-[34px] font-extrabold break-words text-black lg:text-[36px] lg:leading-[44px]">
-          {data ? data.recipe.title : 'Thống kê công thức'}
+          {data ? data.recipe.title : a.recipeTitleFallback}
         </h1>
         <p className="!m-0 font-mono text-[13px] leading-5 font-medium break-all text-ink-muted">
-          Thống kê nội dung · ID {recipeId}
+          {formatMessage(a.recipeSubtitle, { id: recipeId })}
         </p>
       </div>
 
@@ -169,20 +172,23 @@ export function AdminRecipeAnalyticsClient({
 
       <p className="!m-0 font-mono text-xs leading-[18px] font-medium break-words text-ink-muted">
         {loading && !data ? (
-          `Múi giờ báo cáo: ${ADMIN_DASHBOARD_TIMEZONE} · Đang tải số liệu…`
+          formatMessage(a.timezoneLoading, { timezone: ADMIN_DASHBOARD_TIMEZONE })
         ) : data ? (
           <>
-            Múi giờ báo cáo: {data.timezone} · Kỳ: {formatFullVnDate(data.from)} –{' '}
-            {formatFullVnDate(data.to)} · Cập nhật{' '}
+            {formatMessage(a.periodLabelPrefix, {
+              timezone: data.timezone,
+              from: formatFullVnDate(data.from),
+              to: formatFullVnDate(data.to),
+            })}
             <time dateTime={data.generatedAt}>{formatDashboardGeneratedAt(data.generatedAt)}</time>
           </>
         ) : (
-          `Múi giờ báo cáo: ${ADMIN_DASHBOARD_TIMEZONE}`
+          formatMessage(a.timezonePrefix, { timezone: ADMIN_DASHBOARD_TIMEZONE })
         )}
       </p>
 
       {loading && !data && !loadError ? (
-        <div className="flex flex-col gap-5" aria-busy="true" aria-label="Đang tải thống kê món">
+        <div className="flex flex-col gap-5" aria-busy="true" aria-label={a.loadingRecipeAria}>
           <div className="h-28 w-full max-w-[300px] rounded-nb border-3 border-black/30 bg-white motion-safe:animate-pulse" />
           <div className="h-60 w-full rounded-nb border-3 border-black/30 bg-white motion-safe:animate-pulse" />
         </div>
@@ -190,7 +196,7 @@ export function AdminRecipeAnalyticsClient({
         <Card className="flex flex-col gap-3">
           <ErrorState
             message={loadError}
-            retryLabel={notFoundError ? undefined : 'Thử lại'}
+            retryLabel={notFoundError ? undefined : adm.common.retry}
             onRetry={notFoundError ? undefined : () => triggerFetch(range.from, range.to)}
           />
           {notFoundError && (
@@ -199,7 +205,7 @@ export function AdminRecipeAnalyticsClient({
                 href="/admin/analytics"
                 className="inline-flex min-h-11 items-center border-2 border-black bg-white px-4 py-2 font-mono text-xs font-bold text-black no-underline shadow-nb-sm"
               >
-                ← Quay lại Thống kê lượt xem
+                {a.backToOverviewFull}
               </Link>
             </div>
           )}
@@ -209,7 +215,7 @@ export function AdminRecipeAnalyticsClient({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div className="flex min-w-0 flex-col gap-1.5 rounded-nb border-3 border-black bg-white p-4 shadow-nb">
               <span className="font-mono text-[11px] leading-[17px] font-bold text-ink-muted">
-                LƯỢT XEM
+                {a.kpiViews}
               </span>
               {data.measurementStatus === 'unmeasured' || data.totalViews === null ? (
                 <>
@@ -218,10 +224,10 @@ export function AdminRecipeAnalyticsClient({
                     className="inline-flex w-fit items-center gap-1.5 rounded-nb border-2 border-black bg-paper px-2.5 py-1 font-body text-base font-bold text-black"
                   >
                     <span aria-hidden="true">!</span>
-                    <span>Chưa đo (không phải 0)</span>
+                    <span>{a.unmeasuredBadge}</span>
                   </span>
                   <span className="font-mono text-[11px] leading-[17px] text-ink-muted">
-                    Món chưa công khai hoặc chưa phát sinh lượt xem
+                    {a.unmeasuredRecipeHint}
                   </span>
                 </>
               ) : (
@@ -234,8 +240,8 @@ export function AdminRecipeAnalyticsClient({
                   </span>
                   <span className="font-mono text-[11px] leading-[17px] text-ink-muted">
                     {data.totalViews === 0
-                      ? '0 lượt xem thật trong kỳ đã chọn'
-                      : 'Tối đa 1 lượt / phiên / 30 phút'}
+                      ? a.zeroViewsHint
+                      : a.dedupeRuleHint}
                   </span>
                 </>
               )}
@@ -243,13 +249,13 @@ export function AdminRecipeAnalyticsClient({
 
             <div className="flex min-w-0 flex-col gap-1.5 rounded-nb border-3 border-black bg-white p-4 shadow-nb">
               <span className="font-mono text-[11px] leading-[17px] font-bold text-ink-muted">
-                GHI CHÚ ĐO
+                {a.noteLabel}
               </span>
               <span className="font-display text-lg leading-6 font-extrabold text-black">
-                Không tính preview
+                {a.noteHeading}
               </span>
               <span className="font-mono text-[11px] leading-[17px] text-ink-muted">
-                Và không tính admin mở trang công khai
+                {a.noteSub}
               </span>
             </div>
           </div>
@@ -268,8 +274,7 @@ export function AdminRecipeAnalyticsClient({
               i
             </span>
             <p className="!m-0 min-w-0 flex-1 font-body text-[15px] leading-[22px] text-black">
-              Thống kê không lưu nguyên liệu bếp, IP hay URL đầy đủ của người xem. Khóa chống lặp
-              tự hết hạn và được dọn sau 30 phút.
+              {a.privacyNote}
             </p>
           </div>
         </>

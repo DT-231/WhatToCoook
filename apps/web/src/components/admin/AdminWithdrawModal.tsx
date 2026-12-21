@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { AdminModal } from '@/components/admin/AdminModal';
 import { Button } from '@/components/ui/Button';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 
 type Props = {
   open: boolean;
@@ -29,6 +30,7 @@ function AdminWithdrawModalContent({
   onConfirm,
   onCancel,
 }: Props) {
+  const adm = getAdminMessages();
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
 
@@ -44,7 +46,7 @@ function AdminWithdrawModalContent({
     if (submitting) return;
     const trimmed = reason.trim();
     if ([...trimmed].length > 1000) {
-      setReasonError('Lý do không được vượt quá 1000 ký tự.');
+      setReasonError(adm.withdrawModal.reasonTooLong);
       return;
     }
     setReasonError(null);
@@ -55,12 +57,12 @@ function AdminWithdrawModalContent({
     <AdminModal
       open={open}
       titleId="admin-withdraw-modal-title"
-      title={`Rút "${recipeTitle}" khỏi công khai?`}
+      title={formatMessage(adm.withdrawModal.title, { title: recipeTitle })}
       onClose={handleClose}
       initialFocusId="admin-withdraw-reason"
     >
       <p className="!m-0 text-sm leading-normal text-ink">
-        Bài sẽ không còn xuất hiện trong kết quả tìm kiếm công khai; trang chi tiết sẽ chuyển sang trạng thái không còn khả dụng. Bạn có thể khôi phục về bản nháp và công bố lại sau.
+        {adm.withdrawModal.body}
       </p>
 
       {hasUnsavedEdits && (
@@ -75,7 +77,7 @@ function AdminWithdrawModalContent({
             !
           </span>
           <p className="!m-0 min-w-0 flex-1 break-words">
-            Bạn đang có thay đổi chưa lưu trên biểu mẫu. Rút công khai chỉ đổi trạng thái bản đã lưu trên máy chủ; hãy lưu thay đổi nếu muốn ghi nội dung mới.
+            {adm.withdrawModal.unsavedNote}
           </p>
         </div>
       )}
@@ -101,7 +103,7 @@ function AdminWithdrawModalContent({
             htmlFor="admin-withdraw-reason"
             className="font-display text-sm leading-[normal] font-bold text-ink"
           >
-            Lý do (tùy chọn, ghi vào Lịch sử)
+            {adm.withdrawModal.reasonLabel}
           </label>
           <textarea
             id="admin-withdraw-reason"
@@ -111,7 +113,7 @@ function AdminWithdrawModalContent({
               setReason(e.target.value);
               if (reasonError) setReasonError(null);
             }}
-            placeholder="Vì sao rút?"
+            placeholder={adm.withdrawModal.reasonPlaceholder}
             disabled={submitting}
             aria-invalid={reasonError ? true : undefined}
             aria-describedby={reasonError ? 'admin-withdraw-reason-error' : undefined}
@@ -134,7 +136,7 @@ function AdminWithdrawModalContent({
             disabled={submitting}
             aria-busy={submitting || undefined}
           >
-            {submitting ? 'Đang rút…' : 'Rút công khai'}
+            {submitting ? adm.withdrawModal.submitting : adm.withdrawModal.confirm}
           </Button>
           <Button
             type="button"
@@ -142,7 +144,7 @@ function AdminWithdrawModalContent({
             disabled={submitting}
             onClick={handleClose}
           >
-            Giữ công khai
+            {adm.withdrawModal.keep}
           </Button>
         </div>
       </form>

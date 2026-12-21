@@ -6,6 +6,7 @@ import { buildAdminLoginHref } from '@/lib/admin/navigation';
 import { getServerAdminSession } from '@/lib/admin/serverAuth';
 import { getServerAdminRecipe } from '@/lib/admin/serverRecipes';
 import { apiGet } from '@/lib/api/client';
+import { getAdminMessages } from '@/lib/i18n';
 import type { PublicCatalog } from '@/lib/kitchen/catalog';
 import { isValidPublicCatalog } from '@/lib/results/match';
 
@@ -51,21 +52,22 @@ export default async function AdminEditRecipePage({
   if (recipeRes.status === 'not_found') {
     notFound();
   }
+  const adm = getAdminMessages();
   if (recipeRes.status !== 'ok') {
     return (
       <Card className="mx-auto flex max-w-[720px] flex-col gap-3">
         <h1 className="!m-0 font-display text-xl font-extrabold text-ink">
-          Chưa tải được công thức
+          {adm.errors.recipeLoadFailedTitle}
         </h1>
         <p className="!m-0 text-sm text-ink-muted">
-          Tạm thời không kết nối được máy chủ quản trị. Vui lòng tải lại trang để thử lại.
+          {adm.errors.recipeLoadFailedDesc}
         </p>
         <div>
           <Link
             href="/admin/recipes"
             className="inline-flex min-h-11 items-center rounded-nb border-3 border-ink bg-white px-4 py-2 font-mono text-sm font-bold text-ink no-underline shadow-nb-sm"
           >
-            ← Quay lại danh sách
+            {adm.errors.backToList}
           </Link>
         </div>
       </Card>
@@ -86,10 +88,10 @@ export default async function AdminEditRecipePage({
     return (
       <Card className="mx-auto flex max-w-[720px] flex-col gap-3">
         <h1 className="!m-0 font-display text-xl font-extrabold text-ink">
-          Chưa tải được danh mục món ăn
+          {adm.errors.catalogLoadFailedTitle}
         </h1>
         <p className="!m-0 text-sm text-ink-muted">
-          Tạm thời không lấy được danh mục nguyên liệu, đơn vị và nhóm ẩm thực từ máy chủ. Vui lòng tải lại trang để thử lại.
+          {adm.errors.catalogLoadFailedDesc}
         </p>
       </Card>
     );

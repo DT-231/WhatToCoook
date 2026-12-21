@@ -15,6 +15,7 @@ import {
   getAdminRecipe,
   type AdminRecipeDetail,
 } from '@/lib/admin/recipes';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 import { pickLocalizedName, sortByPosition } from '@/lib/recipe/detail';
 
 const MAX_REASON_LENGTH = 1000;
@@ -25,6 +26,8 @@ export function AdminReviewDetailClient({
   initialRecipe: AdminRecipeDetail;
 }) {
   const router = useRouter();
+  const adm = getAdminMessages();
+  const rv = adm.review;
   const [recipe, setRecipe] = useState<AdminRecipeDetail>(initialRecipe);
   const [decision, setDecision] = useState<'approve' | 'reject'>('approve');
   const [reason, setReason] = useState('');
@@ -54,14 +57,14 @@ export function AdminReviewDetailClient({
       setConflictActive(false);
       setToast({
         tone: 'success',
-        message: `Đã tải lại bản mới nhất (phiên bản ${latest.version}).`,
+        message: formatMessage(rv.loadedLatestToast, { version: latest.version }),
       });
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) return;
       setErrorMessage(
         err instanceof AdminApiError
           ? err.detail
-          : 'Không tải lại được công thức. Vui lòng thử lại.',
+          : rv.reloadLatestError,
       );
     } finally {
       setReloading(false);
@@ -74,11 +77,11 @@ export function AdminReviewDetailClient({
 
     const trimmedReason = reason.trim();
     if (decision === 'reject' && trimmedReason.length === 0) {
-      setErrorMessage('Vui lòng nhập lý do khi từ chối.');
+      setErrorMessage(rv.reasonRequired);
       return;
     }
     if ([...trimmedReason].length > MAX_REASON_LENGTH) {
-      setErrorMessage(`Lý do không được vượt quá ${MAX_REASON_LENGTH} ký tự.`);
+      setErrorMessage(formatMessage(rv.reasonTooLong, { max: MAX_REASON_LENGTH }));
       return;
     }
 
@@ -99,26 +102,26 @@ export function AdminReviewDetailClient({
         tone: 'success',
         message:
           updated.status === 'approved'
-            ? 'Đã ghi nhận quyết định. Công thức đã được xuất bản.'
-            : 'Đã ghi nhận quyết định. Đã từ chối công thức.',
+            ? rv.approveSuccess
+            : rv.rejectSuccess,
       });
       router.refresh();
     } catch (err) {
       if (err instanceof AdminApiError) {
         if (err.status === 401) {
-          setErrorMessage('Phiên quản trị đã hết hạn. Đăng nhập lại rồi thử lại.');
+          setErrorMessage(adm.common.sessionExpiredModalRetry);
         } else if (err.status === 409) {
           setConflictActive(true);
           setErrorMessage(
-            err.detail || 'Công thức đã thay đổi trên máy chủ. Hãy tải lại trước khi quyết định.',
+            err.detail || rv.conflictDefault,
           );
         } else if (err.status === 400 && err.errors.length > 0) {
           setErrorMessage(err.errors.map((item) => item.message).join(' '));
         } else {
-          setErrorMessage(err.detail || 'Chưa ghi nhận được quyết định. Vui lòng thử lại.');
+          setErrorMessage(err.detail || rv.decideErrorFallback);
         }
       } else {
-        setErrorMessage('Không kết nối được máy chủ quản trị. Vui lòng thử lại.');
+        setErrorMessage(adm.common.connectionFailed);
       }
     } finally {
       inFlightRef.current = false;
@@ -134,7 +137,7 @@ export function AdminReviewDetailClient({
           href="/admin/review"
           className="inline-flex min-h-11 items-center rounded-nb border-2 border-black bg-white px-4 py-2 font-mono text-xs font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
         >
-          ← Hàng chờ
+          {rv.backToQueue}
         </Link>
 
         <span
@@ -144,7 +147,11 @@ export function AdminReviewDetailClient({
         </span>
 
         <span className="font-mono text-xs break-words text-ink-muted">
-          Mã: {recipe.id} · Cập nhật {formatAdminDateTime(recipe.updatedAt)} · v{recipe.version}
+          {formatMessage(rv.metaLine, {
+            id: recipe.id,
+            updatedAt: formatAdminDateTime(recipe.updatedAt),
+            version: recipe.version,
+          })}
         </span>
       </div>
 
@@ -159,7 +166,7 @@ export function AdminReviewDetailClient({
         <div className="flex min-w-0 flex-1 flex-col gap-5">
           <Card className="flex flex-col gap-2.5 p-5 shadow-nb">
             <h2 className="!m-0 font-display text-lg font-bold text-black">
-              Kiểm tra trước khi duyệt
+              {rv.checksHeading}
             </h2>
 
             {checks.map((item) => {
@@ -209,11 +216,11 @@ export function AdminReviewDetailClient({
 
           <Card className="flex flex-col gap-3 p-5 shadow-nb">
             <h2 className="!m-0 font-display text-lg font-bold text-black">
-              Xem trước nội dung
+              {rv.contentPreviewHeading}
             </h2>
 
             <p className="!m-0 font-mono text-xs font-bold text-ink-muted uppercase">
-              NGUYÊN LIỆU · {orderedIngredients.length} DÒNG
+              {formatMessage(rv.ingredientsHeading, { count: orderedIngredients.length })}
             </p>
 
             <div className="flex flex-wrap gap-2">
@@ -223,8 +230,8 @@ export function AdminReviewDetailClient({
                 const amount = [line.amountText.trim(), unitLabel].filter(Boolean).join(' ');
                 const isMain = line.role === 'main';
                 const suffix = [
-                  line.optional ? 'tùy chọn' : null,
-                  isMain ? 'CHÍNH' : 'phụ',
+                  line.optional ? rv.optionalTag : null,
+                  isMain ? rv.roleMainUpper : rv.roleSecondaryLower,
                 ]
                   .filter(Boolean)
                   .join(' · ');
@@ -245,7 +252,7 @@ export function AdminReviewDetailClient({
             </div>
 
             <p className="!m-0 pt-1 font-mono text-xs font-bold text-ink-muted uppercase">
-              CÁCH LÀM · {orderedSteps.length} BƯỚC
+              {formatMessage(rv.stepsHeading, { count: orderedSteps.length })}
             </p>
 
             <ol className="!m-0 flex list-none flex-col gap-1.5 p-0 text-sm leading-relaxed text-black">
@@ -261,13 +268,13 @@ export function AdminReviewDetailClient({
                 href={`/admin/recipes/${encodeURIComponent(recipe.id)}/preview`}
                 className="inline-flex min-h-11 items-center justify-center rounded-nb border-2 border-black bg-white px-3.5 py-1.5 font-mono text-xs font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
               >
-                Mở trang xem trước công khai →
+                {rv.openPublicPreview}
               </Link>
               <Link
                 href={`/admin/recipes/${encodeURIComponent(recipe.id)}`}
                 className="inline-flex min-h-11 items-center justify-center rounded-nb border-2 border-black bg-white px-3.5 py-1.5 font-mono text-xs font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
               >
-                Sửa công thức →
+                {rv.editRecipe}
               </Link>
             </div>
           </Card>
@@ -276,31 +283,30 @@ export function AdminReviewDetailClient({
         {/* Cột phải: Khối Quyết định (Figma 35:166, 380px desktop) */}
         <div className="w-full lg:sticky lg:top-24 lg:w-[380px] lg:shrink-0">
           <Card className="flex flex-col gap-3.5 p-5 shadow-nb-lg">
-            <h2 className="!m-0 font-display text-lg font-bold text-black">Quyết định</h2>
+            <h2 className="!m-0 font-display text-lg font-bold text-black">{rv.decisionHeading}</h2>
 
             {!isPending ? (
               <div className="flex flex-col gap-3">
                 <div className="rounded-nb border-2 border-black bg-paper px-3 py-2.5 text-sm text-ink">
-                  Công thức hiện đang ở trạng thái <strong>{statusMeta.label}</strong> (không còn
-                  trong hàng chờ duyệt).
+                  {formatMessage(rv.notPendingNotice, { status: statusMeta.label })}
                 </div>
                 <Link
                   href="/admin/review"
                   className="inline-flex min-h-11 w-full items-center justify-center rounded-nb border-3 border-black bg-orange px-4 py-2.5 font-mono text-sm font-bold text-black no-underline shadow-nb"
                 >
-                  ← Quay lại hàng chờ
+                  {rv.backToQueueLong}
                 </Link>
                 <Link
                   href={`/admin/recipes/${encodeURIComponent(recipe.id)}`}
                   className="inline-flex min-h-11 w-full items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-2.5 font-mono text-sm font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
                 >
-                  Mở trang công thức
+                  {rv.openRecipePage}
                 </Link>
               </div>
             ) : (
               <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3.5">
                 <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-                  <legend className="sr-only">Chọn quyết định duyệt</legend>
+                  <legend className="sr-only">{rv.decisionLegend}</legend>
 
                   <label
                     className={[
@@ -320,7 +326,7 @@ export function AdminReviewDetailClient({
                       }}
                       className="size-5 accent-black"
                     />
-                    <span>Chấp nhận và xuất bản</span>
+                    <span>{rv.approveOption}</span>
                   </label>
 
                   <label
@@ -341,7 +347,7 @@ export function AdminReviewDetailClient({
                       }}
                       className="size-5 accent-black"
                     />
-                    <span>Từ chối (cần lý do)</span>
+                    <span>{rv.rejectOption}</span>
                   </label>
                 </fieldset>
 
@@ -351,8 +357,8 @@ export function AdminReviewDetailClient({
                     className="font-mono text-xs font-bold text-ink-muted uppercase"
                   >
                     {decision === 'reject'
-                      ? 'Lý do (bắt buộc khi từ chối)'
-                      : 'Ghi chú quyết định (tùy chọn)'}
+                      ? rv.reasonLabelReject
+                      : rv.reasonLabelApprove}
                   </label>
                   <textarea
                     id="review-decision-reason"
@@ -362,7 +368,7 @@ export function AdminReviewDetailClient({
                       setReason(e.target.value);
                       if (errorMessage) setErrorMessage(null);
                     }}
-                    placeholder="Nhập lý do ghi vào lịch sử duyệt…"
+                    placeholder={rv.reasonPlaceholder}
                     disabled={submitting}
                     aria-invalid={errorMessage ? true : undefined}
                     aria-describedby={errorMessage ? 'review-decision-error' : undefined}
@@ -394,7 +400,7 @@ export function AdminReviewDetailClient({
                           onClick={() => void handleReloadLatest()}
                           className="mt-2 inline-flex min-h-11 cursor-pointer items-center rounded-nb border-2 border-black bg-white px-3 py-1 font-mono text-xs font-bold text-black shadow-nb-sm"
                         >
-                          {reloading ? 'Đang tải lại…' : 'Tải lại bản mới nhất'}
+                          {reloading ? adm.common.reloadingLatest : adm.common.reloadLatest}
                         </button>
                       )}
                     </div>
@@ -407,19 +413,18 @@ export function AdminReviewDetailClient({
                   aria-busy={submitting || undefined}
                   className="w-full enabled:!bg-orange"
                 >
-                  {submitting ? 'Đang xử lý…' : 'Xác nhận quyết định'}
+                  {submitting ? adm.recipeForm.submitting : rv.confirmDecision}
                 </Button>
 
                 <Link
                   href="/admin/review"
                   className="inline-flex min-h-11 w-full items-center justify-center rounded-nb border-3 border-black bg-white px-5 py-2.5 font-mono text-sm font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
                 >
-                  Quay lại hàng chờ
+                  {rv.backToQueueButton}
                 </Link>
 
                 <p className="!m-0 text-xs leading-normal text-ink-muted">
-                  Quyết định được ghi vào lịch sử (người, lý do, thời điểm). Nếu không ghi được lịch
-                  sử, hệ thống sẽ không báo thành công.
+                  {rv.auditFootnote}
                 </p>
               </form>
             )}

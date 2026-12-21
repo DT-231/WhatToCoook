@@ -1,9 +1,10 @@
+import { getAdminMessages } from '@/lib/i18n';
 import type { CatalogRef } from '@/lib/kitchen/catalog';
 import { AdminApiError, adminFetch } from './clientAuth';
 import type { AdminRecipeStatus } from './recipes';
 
-export const ADMIN_DASHBOARD_ERROR_MESSAGE = 'Chưa tải được số liệu. Thử lại.';
-export const ADMIN_DASHBOARD_UNAVAILABLE_LABEL = 'Chưa có dữ liệu';
+export const ADMIN_DASHBOARD_ERROR_MESSAGE = getAdminMessages().dashboard.errorMessage;
+export const ADMIN_DASHBOARD_UNAVAILABLE_LABEL = getAdminMessages().dashboard.unavailableLabel;
 export const ADMIN_DASHBOARD_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
 export type DashboardBlock<T> =

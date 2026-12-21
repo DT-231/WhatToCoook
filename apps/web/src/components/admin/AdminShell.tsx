@@ -15,10 +15,20 @@ import {
 } from '@/lib/admin/clientAuth';
 import type { AdminUser } from '@/lib/admin/serverAuth';
 import { UnsavedChangesProvider, useUnsavedNavigation } from '@/lib/admin/unsavedChanges';
+import { formatMessage, getAdminMessages, getMessages } from '@/lib/i18n';
+
+const SHELL_M = getMessages('vi');
+const SHELL_ADM = getAdminMessages();
 
 export function AdminPublicFrame({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-paper text-ink">
+      <a
+        href="#admin-main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-nb focus:border-3 focus:border-black focus:bg-yellow focus:px-4 focus:py-2 focus:font-mono focus:text-sm focus:font-bold focus:text-black focus:shadow-nb"
+      >
+        {SHELL_M.nav.skipToContent}
+      </a>
       <header className="border-b-3 border-black bg-paper">
         <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
           <div className="flex items-center gap-4">
@@ -26,32 +36,36 @@ export function AdminPublicFrame({ children }: { children: React.ReactNode }) {
               href="/vi"
               className="inline-flex min-h-11 items-center rounded-nb border-3 border-black bg-orange px-3.5 py-1.5 font-body text-lg leading-[normal] font-bold text-ink no-underline shadow-nb"
             >
-              WhatToCook.
+              {SHELL_M.app.logoBadge}
             </Link>
             <Link
               href="/vi"
               className="hidden min-h-11 items-center font-mono text-sm font-bold text-black no-underline hover:underline hover:decoration-[3px] hover:underline-offset-4 sm:inline-flex"
             >
-              Tìm món
+              {SHELL_M.nav.findRecipes}
             </Link>
           </div>
           <Link
             href="/vi"
             className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-1.5 font-mono text-xs font-bold text-black no-underline shadow-nb-sm"
           >
-            Về trang công khai
+            {SHELL_ADM.common.backToPublic}
           </Link>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col justify-center px-4 py-8 md:px-8 md:py-12">
+      <main
+        id="admin-main-content"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col justify-center px-4 py-8 focus:outline-none md:px-8 md:py-12"
+      >
         {children}
       </main>
 
       <footer className="border-t-3 border-black bg-white">
         <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 px-4 py-4 font-mono text-xs text-ink-muted md:px-8">
-          <span>© 2026 WhatToCook · Khu vực quản trị PO</span>
-          <span>Không cần tài khoản để tìm món.</span>
+          <span>{SHELL_ADM.shell.publicFooterNote}</span>
+          <span>{SHELL_ADM.shell.publicFooterNoAccount}</span>
         </div>
       </footer>
     </div>
@@ -66,12 +80,12 @@ type NavItem = {
 };
 
 const ADMIN_NAV_ITEMS: readonly NavItem[] = [
-  { key: 'overview', label: 'Tổng quan', href: '/admin' },
-  { key: 'analytics', label: 'Thống kê', href: '/admin/analytics', matchPrefix: true },
-  { key: 'review', label: 'Hàng chờ', href: '/admin/review', matchPrefix: true },
-  { key: 'recipes', label: 'Công thức', href: '/admin/recipes', matchPrefix: true },
-  { key: 'catalog', label: 'Danh mục', href: '/admin/catalog', matchPrefix: true },
-  { key: 'history', label: 'Lịch sử', href: '/admin/history', matchPrefix: true },
+  { key: 'overview', label: SHELL_ADM.shell.navOverview, href: '/admin' },
+  { key: 'analytics', label: SHELL_ADM.shell.navAnalytics, href: '/admin/analytics', matchPrefix: true },
+  { key: 'review', label: SHELL_ADM.shell.navReview, href: '/admin/review', matchPrefix: true },
+  { key: 'recipes', label: SHELL_ADM.shell.navRecipes, href: '/admin/recipes', matchPrefix: true },
+  { key: 'catalog', label: SHELL_ADM.shell.navCatalog, href: '/admin/catalog', matchPrefix: true },
+  { key: 'history', label: SHELL_ADM.shell.navHistory, href: '/admin/history', matchPrefix: true },
 ];
 
 function isNavItemActive(pathname: string, item: NavItem): boolean {
@@ -105,7 +119,7 @@ export function requestGuardedAdminLogout(deps: {
           deps.onError(
             err instanceof AdminApiError
               ? err.detail
-              : 'Chưa đăng xuất được. Nội dung đang soạn vẫn được giữ lại — vui lòng thử lại.',
+              : getAdminMessages().shell.logoutErrorFallback,
           );
         });
     },
@@ -194,7 +208,7 @@ function AdminShellContent({
     e.preventDefault();
     setReauthSubmitError(null);
     if (!reauthPassword) {
-      setReauthPasswordError('Vui lòng nhập mật khẩu.');
+      setReauthPasswordError(SHELL_ADM.shell.passwordRequired);
       return;
     }
     setReauthPasswordError(undefined);
@@ -204,16 +218,21 @@ function AdminShellContent({
       setActiveUsername(refreshed.username);
       setReauthPassword('');
       setExpiredOpen(false);
-      setRestoredToast('Đã đăng nhập lại. Nội dung đang soạn vẫn được giữ nguyên trên màn.');
+      setRestoredToast(SHELL_ADM.shell.reauthRestoredToast);
     } catch (err) {
       if (err instanceof AdminApiError) {
         if (err.status === 429 && err.retryAfterSeconds) {
-          setReauthSubmitError(`${err.detail} (Thử lại sau ${err.retryAfterSeconds} giây.)`);
+          setReauthSubmitError(
+            formatMessage(SHELL_ADM.common.rateLimitRetry, {
+              detail: err.detail,
+              seconds: err.retryAfterSeconds,
+            }),
+          );
         } else {
           setReauthSubmitError(err.detail);
         }
       } else {
-        setReauthSubmitError('Không kết nối được máy chủ quản trị. Vui lòng thử lại.');
+        setReauthSubmitError(SHELL_ADM.common.connectionFailed);
       }
     } finally {
       setReauthing(false);
@@ -222,6 +241,12 @@ function AdminShellContent({
 
   return (
       <div className="flex min-h-screen flex-col bg-paper text-ink">
+        <a
+          href="#admin-main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-nb focus:border-3 focus:border-black focus:bg-yellow focus:px-4 focus:py-2 focus:font-mono focus:text-sm focus:font-bold focus:text-black focus:shadow-nb"
+        >
+          {SHELL_M.nav.skipToContent}
+        </a>
         <header className="sticky top-0 z-20 border-b-3 border-black bg-paper">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 md:px-6">
             <div className="flex min-w-0 items-center gap-2.5 md:gap-4">
@@ -229,10 +254,10 @@ function AdminShellContent({
                 href="/admin"
                 className="inline-flex min-h-11 items-center rounded-nb border-3 border-black bg-orange px-3 py-1.5 font-body text-base leading-[normal] font-bold text-ink no-underline shadow-nb md:px-4 md:text-lg"
               >
-                WhatToCook.
+                {SHELL_M.app.logoBadge}
               </Link>
               <span className="inline-flex items-center rounded-nb border-2 border-black bg-yellow px-2 py-0.5 font-mono text-xs font-bold text-black">
-                ADMIN
+                {SHELL_ADM.common.brandBadge}
               </span>
             </div>
 
@@ -245,11 +270,11 @@ function AdminShellContent({
                 className="px-3.5 py-2 font-mono text-xs"
               >
                 {loggingOut ? (
-                  'Đang xuất…'
+                  SHELL_ADM.shell.loggingOut
                 ) : (
                   <>
                     <span className="hidden sm:inline">{activeUsername} · </span>
-                    <span>Đăng xuất</span>
+                    <span>{SHELL_ADM.shell.logout}</span>
                   </>
                 )}
               </Button>
@@ -259,7 +284,7 @@ function AdminShellContent({
 
         <div className="flex flex-1 flex-col md:flex-row">
           <nav
-            aria-label="Điều hướng quản trị"
+            aria-label={SHELL_ADM.shell.navLabel}
             className="flex flex-wrap gap-2 border-b-3 border-black bg-paper px-4 py-3 md:w-[184px] md:shrink-0 md:flex-col md:border-r-3 md:border-b-0 md:bg-white md:px-2.5 md:py-5 lg:w-[240px] lg:px-4"
           >
             {ADMIN_NAV_ITEMS.map((item) => {
@@ -282,7 +307,7 @@ function AdminShellContent({
             })}
           </nav>
 
-          <main className="min-w-0 flex-1 p-4 md:p-5 lg:p-8">
+          <main id="admin-main-content" tabIndex={-1} className="min-w-0 flex-1 p-4 focus:outline-none md:p-5 lg:p-8">
             {logoutError && (
               <div className="mb-4" role="alert">
                 <Toast tone="error" message={logoutError} />
@@ -300,20 +325,20 @@ function AdminShellContent({
         <footer className="border-t-3 border-black bg-paper">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-6">
             <p className="!m-0 font-mono text-xs text-ink-muted">
-              WhatToCook Admin · Mọi thay đổi được ghi vào Lịch sử
+              {SHELL_ADM.shell.footerNote}
             </p>
             <div className="flex flex-wrap items-center gap-5">
               <Link
                 href="/vi"
                 className="inline-flex min-h-11 items-center font-body text-sm font-bold text-ink underline"
               >
-                Về trang công khai →
+                {SHELL_ADM.common.backToPublicArrow}
               </Link>
               <Link
                 href="/admin/history"
                 className="inline-flex min-h-11 items-center font-body text-sm font-bold text-ink underline"
               >
-                Lịch sử
+                {SHELL_ADM.shell.navHistory}
               </Link>
             </div>
           </div>
@@ -322,7 +347,7 @@ function AdminShellContent({
         <AdminModal
           open={expiredOpen}
           titleId="admin-session-expired-title"
-          title="Phiên quản trị đã hết hạn"
+          title={SHELL_ADM.shell.expiredTitle}
           onClose={closeExpiredModal}
           initialFocusId="admin-reauth-password"
         >
@@ -334,12 +359,12 @@ function AdminShellContent({
               !
             </span>
             <p className="!m-0 min-w-0 flex-1 break-words">
-              Phiên đã hết hạn. Đăng nhập lại để tiếp tục; nội dung đang soạn được giữ lại trên màn.
+              {SHELL_ADM.shell.expiredBody}
             </p>
           </div>
 
           <p className="!m-0 font-body text-sm font-bold break-words text-ink">
-            Tài khoản quản trị: {activeUsername}
+            {formatMessage(SHELL_ADM.shell.accountPrefix, { username: activeUsername })}
           </p>
 
           {reauthSubmitError && (
@@ -363,8 +388,8 @@ function AdminShellContent({
               name="password"
               type="password"
               autoComplete="current-password"
-              label="Mật khẩu"
-              placeholder="••••••••"
+              label={SHELL_ADM.shell.passwordLabel}
+              placeholder={SHELL_ADM.shell.passwordPlaceholder}
               value={reauthPassword}
               onChange={(e) => {
                 setReauthPassword(e.target.value);
@@ -380,7 +405,7 @@ function AdminShellContent({
               aria-busy={reauthing || undefined}
               className="w-full enabled:!bg-orange"
             >
-              {reauthing ? 'Đang đăng nhập lại…' : 'Đăng nhập lại'}
+              {reauthing ? SHELL_ADM.shell.reauthing : SHELL_ADM.shell.reauthButton}
             </Button>
           </form>
         </AdminModal>

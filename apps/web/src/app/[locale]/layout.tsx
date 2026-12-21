@@ -20,7 +20,8 @@ export const generateStaticParams = () => locales.map((locale) => ({ locale }));
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
-  return { title: 'WhatToCook', description: getMessages(isLocale(locale) ? locale : 'vi').app.tagline };
+  const m = getMessages(isLocale(locale) ? locale : 'vi');
+  return { title: m.app.name, description: m.app.tagline };
 }
 
 export default async function LocaleLayout({
@@ -36,8 +37,18 @@ export default async function LocaleLayout({
   return (
     <html lang={locale} className={`${body.variable} ${mono.variable}`}>
       <body>
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-nb focus:border-3 focus:border-black focus:bg-yellow focus:px-4 focus:py-2 focus:font-mono focus:text-sm focus:font-bold focus:text-black focus:shadow-nb"
+        >
+          {m.nav.skipToContent}
+        </a>
         <Header locale={locale} m={m} />
-        <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 pt-4 pb-6 md:px-6 md:py-8 lg:px-8 lg:py-12">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-[1280px] flex-1 px-4 pt-4 pb-6 focus:outline-none md:px-6 md:py-8 lg:px-8 lg:py-12"
+        >
           {children}
         </main>
         <Footer locale={locale} m={m} />

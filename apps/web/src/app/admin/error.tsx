@@ -2,6 +2,7 @@
 
 import { AdminPublicFrame } from '@/components/admin/AdminShell';
 import { AdminTemporaryErrorView } from '@/components/admin/AdminTemporaryErrorView';
+import { getAdminMessages } from '@/lib/i18n';
 
 export default function AdminError({
   reset,
@@ -9,13 +10,14 @@ export default function AdminError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const adm = getAdminMessages();
   return (
     <AdminPublicFrame>
       <AdminTemporaryErrorView
         reset={reset}
-        title="Tạm thời chưa kết nối được máy chủ quản trị"
-        hint="Chưa kiểm tra được phiên đăng nhập hiện tại. Nội dung nháp trên trình duyệt vẫn được giữ nguyên."
-        secondaryLink={{ href: '/vi', label: 'Về trang công khai' }}
+        title={adm.errors.rootTitle}
+        hint={adm.errors.rootHint}
+        secondaryLink={{ href: '/vi', label: adm.common.backToPublic }}
       />
     </AdminPublicFrame>
   );

@@ -4,6 +4,7 @@ import { Card } from '@/components/ui/Card';
 import { buildAdminLoginHref } from '@/lib/admin/navigation';
 import { getServerAdminSession } from '@/lib/admin/serverAuth';
 import { apiGet } from '@/lib/api/client';
+import { getAdminMessages } from '@/lib/i18n';
 import type { PublicCatalog } from '@/lib/kitchen/catalog';
 import { isValidPublicCatalog } from '@/lib/results/match';
 
@@ -29,13 +30,14 @@ export default async function AdminNewRecipePage() {
   }
 
   if (!catalog) {
+    const adm = getAdminMessages();
     return (
       <Card className="mx-auto flex max-w-[720px] flex-col gap-3">
         <h1 className="!m-0 font-display text-xl font-extrabold text-ink">
-          Chưa tải được danh mục để tạo công thức
+          {adm.errors.catalogCreateFailedTitle}
         </h1>
         <p className="!m-0 text-sm text-ink-muted">
-          Tạm thời không lấy được danh mục nguyên liệu, đơn vị và nhóm ẩm thực từ máy chủ. Vui lòng tải lại trang để thử lại.
+          {adm.errors.catalogCreateFailedDesc}
         </p>
       </Card>
     );

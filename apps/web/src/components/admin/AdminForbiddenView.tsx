@@ -4,9 +4,11 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ErrorPageTemplate } from '@/components/ui/ErrorPageTemplate';
 import { AdminApiError, logoutAndClearAdminDrafts } from '@/lib/admin/clientAuth';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 
 export function AdminForbiddenView({ username }: { username?: string }) {
   const router = useRouter();
+  const adm = getAdminMessages();
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
 
@@ -21,7 +23,7 @@ export function AdminForbiddenView({ username }: { username?: string }) {
       setSwitchError(
         err instanceof AdminApiError
           ? err.detail
-          : 'Chưa đăng xuất được tài khoản hiện tại. Vui lòng thử lại.',
+          : adm.forbidden.switchErrorFallback,
       );
       setSwitching(false);
     }
@@ -31,16 +33,16 @@ export function AdminForbiddenView({ username }: { username?: string }) {
     <ErrorPageTemplate
       symbol="!"
       errorKind="403"
-      title="Không có quyền quản trị"
-      description="Tài khoản hiện tại không được phép mở nội dung này. Nếu bạn nghĩ đây là nhầm lẫn, hãy liên hệ quản trị."
+      title={adm.forbidden.title}
+      description={adm.forbidden.description}
       hint={
         username
-          ? `Tài khoản "${username}" không được phép vào khu vực quản trị.`
+          ? formatMessage(adm.forbidden.hintWithUser, { username })
           : undefined
       }
-      primaryLink={{ href: '/vi', label: 'Về trang công khai' }}
+      primaryLink={{ href: '/vi', label: adm.common.backToPublic }}
       secondaryButton={{
-        label: switching ? 'Đang chuyển…' : 'Đăng nhập tài khoản khác',
+        label: switching ? adm.forbidden.switchingAccount : adm.forbidden.switchAccount,
         onClick: handleSwitchAccount,
         disabled: switching,
         busy: switching,

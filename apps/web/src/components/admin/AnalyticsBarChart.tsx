@@ -2,6 +2,7 @@
 
 import { formatFullVnDate, formatShortVnDate, type DailyViewBucket } from '@/lib/admin/analytics';
 import { formatDashboardCount } from '@/lib/admin/dashboard';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 
 export function AnalyticsBarChart({
   measurementStatus,
@@ -12,6 +13,7 @@ export function AnalyticsBarChart({
   daily: DailyViewBucket[];
   timezone: string;
 }) {
+  const adm = getAdminMessages();
   const maxViews = daily.reduce((acc, item) => Math.max(acc, item.views), 0);
 
   return (
@@ -23,7 +25,7 @@ export function AnalyticsBarChart({
         id="analytics-daily-chart-heading"
         className="!m-0 font-display text-lg leading-[26px] font-bold text-black md:text-xl"
       >
-        Lượt xem theo ngày
+        {adm.analytics.chartHeading}
       </h2>
 
       {measurementStatus === 'unmeasured' ? (
@@ -38,17 +40,17 @@ export function AnalyticsBarChart({
             !
           </span>
           <p className="!m-0 min-w-0 flex-1 font-body font-bold text-ink">
-            Chưa có dữ liệu — chưa phát sinh lượt xem nào được ghi nhận (không phải 0).
+            {adm.analytics.chartUnmeasured}
           </p>
         </div>
       ) : daily.length === 0 ? (
-        <p className="!m-0 font-body text-sm text-ink-muted">Không có ngày nào trong kỳ đã chọn.</p>
+        <p className="!m-0 font-body text-sm text-ink-muted">{adm.analytics.chartNoDays}</p>
       ) : (
         <div className="overflow-x-auto pb-1">
           <div
             className="flex min-w-0 items-end gap-2 px-1 pt-2 pb-1 sm:gap-3"
             role="list"
-            aria-label="Biểu đồ lượt xem theo ngày"
+            aria-label={adm.analytics.chartAriaLabel}
           >
             {daily.map((bucket) => {
               const isPeak = maxViews > 0 && bucket.views === maxViews;
@@ -64,7 +66,10 @@ export function AnalyticsBarChart({
                 <div
                   key={bucket.date}
                   role="listitem"
-                  aria-label={`${formatFullVnDate(bucket.date)}: ${formatDashboardCount(bucket.views)} lượt xem`}
+                  aria-label={formatMessage(adm.analytics.chartBarAria, {
+                    date: formatFullVnDate(bucket.date),
+                    count: formatDashboardCount(bucket.views),
+                  })}
                   className={`flex flex-col items-center gap-1.5 ${minColWidth}`}
                 >
                   <span className="font-mono text-[11px] leading-[15px] font-bold text-black">
@@ -86,7 +91,7 @@ export function AnalyticsBarChart({
       )}
 
       <p className="!m-0 font-body text-xs leading-[18px] text-ink-muted">
-        Mỗi cột có số cụ thể ở trên, không chỉ dựa vào màu. Dùng chung một múi giờ {timezone}.
+        {formatMessage(adm.analytics.chartFootnote, { timezone })}
       </p>
     </section>
   );

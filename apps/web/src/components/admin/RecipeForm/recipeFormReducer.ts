@@ -5,6 +5,7 @@ import {
   type AdminRecipeRequest,
   type AdminRecipeStatus,
 } from '@/lib/admin/recipes';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 import type { PublicCatalog } from '@/lib/kitchen/catalog';
 import { pickLocalizedName, sortByPosition } from '@/lib/recipe/detail';
 
@@ -502,7 +503,7 @@ export function recipeFormReducer(
       const bannerMessage =
         rootErrors.length > 0
           ? rootErrors.join(' ')
-          : action.message || 'Vui lòng bổ sung thông tin được đánh dấu.';
+          : action.message || getAdminMessages().recipeForm.validationFallback;
       return {
         ...state,
         submitting: false,
@@ -708,6 +709,8 @@ export function computeRecipeDiff(
   serverRecipe: AdminRecipeDetail,
   catalog: PublicCatalog | null,
 ): RecipeDiffEntry[] {
+  const admRf = getAdminMessages().recipeForm;
+  const d = admRf.diff;
   const serverForm = formFieldsFromServerRecipe(serverRecipe);
   const cuisineMap = new Map(
     (catalog?.cuisines ?? []).map((c) => [c.id, pickLocalizedName(c, 'vi') ?? c.id]),
@@ -721,30 +724,30 @@ export function computeRecipeDiff(
     if (a !== b) diffs.push({ label, yours: a || '—', server: b || '—' });
   };
 
-  checkText('Tên món', yours.title, serverForm.title);
+  checkText(d.title, yours.title, serverForm.title);
   checkText(
-    'Ngôn ngữ nội dung',
-    yours.language === 'en' ? 'Tiếng Anh (en)' : 'Tiếng Việt (vi)',
-    serverForm.language === 'en' ? 'Tiếng Anh (en)' : 'Tiếng Việt (vi)',
+    d.language,
+    yours.language === 'en' ? admRf.languageEn : admRf.languageVi,
+    serverForm.language === 'en' ? admRf.languageEn : admRf.languageVi,
   );
   checkText(
-    'Nhóm ẩm thực',
+    d.cuisine,
     cuisineMap.get(yours.cuisineId) ?? yours.cuisineId,
     cuisineMap.get(serverForm.cuisineId) ?? serverForm.cuisineId,
   );
-  checkText('Khẩu phần', yours.servings, serverForm.servings);
-  checkText('Tên nguồn', yours.sourceTitle, serverForm.sourceTitle);
-  checkText('Liên kết nguồn', yours.sourceUrl, serverForm.sourceUrl);
-  checkText('Ngày truy cập nguồn', yours.sourceAccessedOn, serverForm.sourceAccessedOn);
-  checkText('Ghi chú nội bộ', yours.reviewNotesText, serverForm.reviewNotesText);
+  checkText(d.servings, yours.servings, serverForm.servings);
+  checkText(d.sourceTitle, yours.sourceTitle, serverForm.sourceTitle);
+  checkText(d.sourceUrl, yours.sourceUrl, serverForm.sourceUrl);
+  checkText(d.sourceAccessedOn, yours.sourceAccessedOn, serverForm.sourceAccessedOn);
+  checkText(d.reviewNotes, yours.reviewNotesText, serverForm.reviewNotesText);
 
   const formatIngs = (rows: readonly RecipeIngredientFormRow[]) =>
     rows
       .map((r, i) => {
-        const name = r.ingredientName || r.ingredientId || '(chưa chọn)';
+        const name = r.ingredientName || r.ingredientId || d.unselectedIng;
         const unit = r.unitId ? ` ${unitMap.get(r.unitId) ?? r.unitId}` : '';
-        const role = r.role === 'main' ? 'Chính' : 'Phụ';
-        const opt = r.optional ? ', tùy chọn' : '';
+        const role = r.role === 'main' ? d.roleMain : d.roleSecondary;
+        const opt = r.optional ? d.optionalSuffix : '';
         return `${i + 1}. ${name}: ${r.amountText}${unit} (${role}${opt})`;
       })
       .join('\n');
@@ -752,7 +755,7 @@ export function computeRecipeDiff(
   const yourIngStr = formatIngs(yours.ingredients);
   const serverIngStr = formatIngs(serverForm.ingredients);
   if (yourIngStr !== serverIngStr) {
-    diffs.push({ label: 'Nguyên liệu', yours: yourIngStr || '—', server: serverIngStr || '—' });
+    diffs.push({ label: d.ingredients, yours: yourIngStr || '—', server: serverIngStr || '—' });
   }
 
   const formatSteps = (rows: readonly RecipeStepFormRow[]) =>
@@ -760,13 +763,13 @@ export function computeRecipeDiff(
   const yourStepStr = formatSteps(yours.steps);
   const serverStepStr = formatSteps(serverForm.steps);
   if (yourStepStr !== serverStepStr) {
-    diffs.push({ label: 'Các bước nấu', yours: yourStepStr || '—', server: serverStepStr || '—' });
+    diffs.push({ label: d.steps, yours: yourStepStr || '—', server: serverStepStr || '—' });
   }
 
   if (diffs.length === 0) {
     diffs.push({
-      label: 'Phiên bản máy chủ',
-      yours: 'Nội dung giống bản mới nhất',
+      label: d.serverVersion,
+      yours: d.sameAsLatest,
       server: `v${serverRecipe.version} (${formatAdminDateTime(serverRecipe.updatedAt)})`,
     });
   }
