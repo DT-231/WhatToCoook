@@ -312,6 +312,169 @@ const apiServer = http.createServer(async (req, res) => {
     return;
   }
 
+  if (method === 'POST' && url.pathname === '/api/auth/login') {
+    if (req.headers['x-xsrf-token'] !== 'e2e-csrf-token') {
+      return sendJson(
+        res,
+        403,
+        { status: 403, code: 'FORBIDDEN', detail: 'Invalid CSRF token' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const body = await readJsonBody(req);
+    if (body?.username !== 'e2e-admin' || body?.password !== 'e2e-test-pass-15ch') {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Invalid credentials' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Set-Cookie': 'JSESSIONID=e2e-admin-session; Path=/; HttpOnly; SameSite=Lax',
+    });
+    res.end(JSON.stringify({ username: 'e2e-admin', roles: ['ROLE_ADMIN'] }));
+    return;
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/logout') {
+    res.writeHead(204, {
+      'Set-Cookie': 'JSESSIONID=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
+    });
+    res.end();
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/api/auth/me') {
+    if ((req.headers.cookie ?? '').includes('JSESSIONID=e2e-admin-session')) {
+      return sendJson(res, 200, { username: 'e2e-admin', roles: ['ROLE_ADMIN'] });
+    }
+    return sendJson(
+      res,
+      401,
+      { status: 401, code: 'UNAUTHORIZED', detail: 'Not authenticated' },
+      'application/problem+json; charset=utf-8',
+    );
+  }
+
+  if (url.pathname.startsWith('/api/admin/')) {
+    if (!(req.headers.cookie ?? '').includes('JSESSIONID=e2e-admin-session')) {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Not authenticated' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const adminRecipe = {
+      ...RECIPES[0],
+      status: 'approved',
+      reviewNotes: ['Mock note'],
+      version: 1,
+    };
+    const dailyBuckets = [
+      { date: '2026-12-15', periodStartUtc: '2026-12-14T17:00:00Z', views: 5 },
+      { date: '2026-12-16', periodStartUtc: '2026-12-15T17:00:00Z', views: 12 },
+    ];
+    if (method === 'GET' && url.pathname === '/api/admin/dashboard') {
+      return sendJson(res, 200, {
+        generatedAt: '2026-12-21T04:00:00Z',
+        timezone: 'Asia/Ho_Chi_Minh',
+        recipes: {
+          status: 'ok',
+          data: { draft: 0, pendingReview: 0, approved: 3, rejected: 0, withdrawn: 0, total: 3, pendingCount: 0 },
+        },
+        catalog: { status: 'ok', data: { ingredients: 10, units: 6, cuisines: 3 } },
+        recentEdits: {
+          status: 'ok',
+          data: [{ id: adminRecipe.id, title: adminRecipe.title, status: 'approved', cuisine: adminRecipe.cuisine, updatedAt: adminRecipe.updatedAt }],
+        },
+        views: {
+          status: 'ok',
+          windowDays: 7,
+          timezone: 'Asia/Ho_Chi_Minh',
+          totalViews: 17,
+          topRecipes: [{ id: adminRecipe.id, title: adminRecipe.title, status: 'approved', views: 17 }],
+        },
+      });
+    }
+    if (method === 'GET' && (url.pathname === '/api/admin/recipes' || url.pathname === '/api/admin/review-queue')) {
+      return sendJson(res, 200, {
+        items: [{ id: adminRecipe.id, title: adminRecipe.title, status: 'approved', cuisine: adminRecipe.cuisine, updatedAt: adminRecipe.updatedAt, version: 1, views7d: 17 }],
+        total: 1,
+      });
+    }
+    if (method === 'GET' && url.pathname === `/api/admin/recipes/${adminRecipe.id}`) {
+      return sendJson(res, 200, adminRecipe);
+    }
+    if (method === 'GET' && url.pathname === '/api/admin/ingredients') {
+      return sendJson(res, 200, {
+        items: INGREDIENTS.map((ing) => ({ ...ing, recipeCount: 1, version: 1 })),
+        total: INGREDIENTS.length,
+      });
+    }
+    if (method === 'GET' && url.pathname === '/api/admin/units') {
+      return sendJson(res, 200, {
+        items: UNITS.map((u) => ({ ...u, recipeCount: 1, version: 1 })),
+        total: UNITS.length,
+      });
+    }
+    if (method === 'GET' && url.pathname === '/api/admin/cuisines') {
+      return sendJson(res, 200, {
+        items: CUISINES.map((c) => ({ ...c, recipeCount: 1, version: 1 })),
+        total: CUISINES.length,
+      });
+    }
+    if (method === 'GET' && url.pathname === '/api/admin/audit') {
+      return sendJson(res, 200, {
+        items: [{
+          id: 1,
+          actor: 'e2e-admin',
+          action: 'RECIPE_APPROVE',
+          targetType: 'recipe',
+          targetId: adminRecipe.id,
+          reason: null,
+          before: null,
+          after: null,
+          changedFields: ['status'],
+          summary: 'Approved recipe',
+          createdAt: '2026-12-20T10:00:00Z',
+        }],
+        total: 1,
+      });
+    }
+    if (method === 'GET' && url.pathname === '/api/admin/analytics/recipes') {
+      return sendJson(res, 200, {
+        generatedAt: '2026-12-21T04:00:00Z',
+        timezone: 'Asia/Ho_Chi_Minh',
+        from: '2026-12-15',
+        to: '2026-12-21',
+        rangeStartUtc: '2026-12-14T17:00:00Z',
+        rangeEndUtcExclusive: '2026-12-21T17:00:00Z',
+        measurementStatus: 'ok',
+        totalViews: 17,
+        daily: dailyBuckets,
+        topRecipes: [{ id: adminRecipe.id, title: adminRecipe.title, status: 'approved', cuisine: adminRecipe.cuisine, views: 17, measurementStatus: 'ok' }],
+      });
+    }
+    if (method === 'GET' && url.pathname === `/api/admin/analytics/recipes/${adminRecipe.id}`) {
+      return sendJson(res, 200, {
+        generatedAt: '2026-12-21T04:00:00Z',
+        timezone: 'Asia/Ho_Chi_Minh',
+        from: '2026-12-15',
+        to: '2026-12-21',
+        rangeStartUtc: '2026-12-14T17:00:00Z',
+        rangeEndUtcExclusive: '2026-12-21T17:00:00Z',
+        recipe: { id: adminRecipe.id, title: adminRecipe.title, status: 'approved', cuisine: adminRecipe.cuisine, updatedAt: adminRecipe.updatedAt },
+        measurementStatus: 'ok',
+        totalViews: 17,
+        daily: dailyBuckets,
+      });
+    }
+  }
+
   if (method === 'GET' && url.pathname === '/api/public/catalog') {
     if (consumeOneShot('catalog-503')) {
       return sendJson(
@@ -395,6 +558,7 @@ apiServer.listen(API_PORT, HOST, () => {
         ...process.env,
         API_BASE_URL: `http://${HOST}:${API_PORT}`,
         NEXT_PUBLIC_SITE_URL: `http://${HOST}:${WEB_PORT}`,
+        WEB_ORIGIN: `http://${HOST}:${WEB_PORT}`,
       },
     },
   );
