@@ -437,6 +437,8 @@ describe('admin proxy.ts, noindex metadata, and UI components', () => {
     expect(shellHtml).toContain('Công thức');
     expect(shellHtml).toContain('Danh mục');
     expect(shellHtml).toContain('href="/admin/catalog"');
+    expect(shellHtml).toContain('Chính sách');
+    expect(shellHtml).toContain('href="/admin/policies"');
     expect(shellHtml).toContain('Lịch sử');
     expect(shellHtml).toContain('href="/admin/history"');
     expect(shellHtml).not.toContain('Sắp có');
@@ -489,6 +491,18 @@ describe('admin proxy.ts, noindex metadata, and UI components', () => {
       ),
     );
     expect(recipesActiveHtml).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/admin\/recipes"/);
+    mockPathname = '/admin/policies/terms/preview';
+    const policiesActiveHtml = renderToStaticMarkup(
+      createElement(
+        AdminShell,
+        { user: { username: 'po-owner', roles: ['ROLE_ADMIN'] } } as ComponentProps<
+          typeof AdminShell
+        >,
+        createElement('div', null, 'policies-body'),
+      ),
+    );
+    expect(policiesActiveHtml).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/admin\/policies"/);
+
     mockPathname = '/admin';
   });
 

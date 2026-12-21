@@ -167,6 +167,30 @@ const RECIPES = [
 
 let faultMode = 'normal';
 const recordedViews = [];
+let policyNextVersionId = 1;
+let policyState = createEmptyPolicyState();
+
+function createEmptyPolicyState() {
+  return {
+    terms: { pageVersion: 0, versions: [] },
+    privacy: { pageVersion: 0, versions: [] },
+  };
+}
+
+function getPolicyLatestByStatus(type, status) {
+  return policyState[type]?.versions.find((v) => v.status === status) ?? null;
+}
+
+function buildAdminPolicyDetail(type) {
+  const page = policyState[type];
+  return {
+    type,
+    locale: 'vi',
+    pageVersion: page.pageVersion,
+    published: getPolicyLatestByStatus(type, 'published'),
+    draft: getPolicyLatestByStatus(type, 'draft'),
+  };
+}
 
 function normalizeSearchText(input) {
   return String(input ?? '')
@@ -300,6 +324,12 @@ const apiServer = http.createServer(async (req, res) => {
   if (method === 'DELETE' && url.pathname === '/__e2e/views') {
     recordedViews.length = 0;
     return sendJson(res, 200, { views: recordedViews });
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/reset-policies') {
+    policyNextVersionId = 1;
+    policyState = createEmptyPolicyState();
+    return sendJson(res, 200, { ok: true });
   }
 
   if (method === 'GET' && url.pathname === '/api/auth/csrf') {
@@ -473,6 +503,219 @@ const apiServer = http.createServer(async (req, res) => {
         daily: dailyBuckets,
       });
     }
+    if (method === 'GET' && url.pathname === '/api/admin/policies') {
+      return sendJson(res, 200, {
+        items: ['terms', 'privacy'].map((t) => {
+          const pub = getPolicyLatestByStatus(t, 'published');
+          const drf = getPolicyLatestByStatus(t, 'draft');
+          return {
+            type: t,
+            pageVersion: policyState[t].pageVersion,
+            published: pub
+              ? {
+                  id: pub.id,
+                  title: pub.title,
+                  versionNumber: pub.versionNumber,
+                  effectiveFrom: pub.effectiveFrom,
+                  publishedBy: pub.publishedBy,
+                  publishedAt: pub.publishedAt,
+                }
+              : null,
+            draft: drf
+              ? {
+                  id: drf.id,
+                  title: drf.title,
+                  updatedAt: drf.updatedAt,
+                  createdBy: drf.createdBy,
+                }
+              : null,
+          };
+        }),
+      });
+    }
+    const policyAdminMatch = /^\/api\/admin\/policies\/(terms|privacy)(?:\/(versions|draft|publish)(?:\/(\d+))?)?$/.exec(
+      url.pathname,
+    );
+    if (policyAdminMatch) {
+      const pType = policyAdminMatch[1];
+      const sub = policyAdminMatch[2] ?? '';
+      const verIdStr = policyAdminMatch[3] ?? '';
+      const page = policyState[pType];
+      if (method === 'GET' && !sub) {
+        if (faultMode === 'admin-policy-detail-503') {
+          return sendJson(
+            res,
+            503,
+            { status: 503, code: 'UNAVAILABLE', detail: 'Mock admin policy unavailable' },
+            'application/problem+json; charset=utf-8',
+          );
+        }
+        return sendJson(res, 200, buildAdminPolicyDetail(pType));
+      }
+      if (method === 'GET' && sub === 'versions' && !verIdStr) {
+        const p = Number.parseInt(url.searchParams.get('page') ?? '0', 10) || 0;
+        const s = Number.parseInt(url.searchParams.get('size') ?? '10', 10) || 10;
+        const sorted = [...page.versions].sort((a, b) => b.id - a.id);
+        return sendJson(res, 200, {
+          items: sorted.slice(p * s, p * s + s),
+          total: sorted.length,
+        });
+      }
+      if (method === 'GET' && sub === 'versions' && verIdStr) {
+        if (faultMode === 'admin-policy-version-503') {
+          return sendJson(
+            res,
+            503,
+            { status: 503, code: 'UNAVAILABLE', detail: 'Mock admin policy version unavailable' },
+            'application/problem+json; charset=utf-8',
+          );
+        }
+        const vid = Number.parseInt(verIdStr, 10);
+        const found = page.versions.find((v) => v.id === vid);
+        if (!found) {
+          return sendJson(res, 404, { status: 404, code: 'NOT_FOUND', detail: 'Version not found' });
+        }
+        return sendJson(res, 200, found);
+      }
+      if ((method === 'PUT' && sub === 'draft') || (method === 'POST' && sub === 'publish')) {
+        if (req.headers['x-xsrf-token'] !== 'e2e-csrf-token') {
+          return sendJson(
+            res,
+            403,
+            { status: 403, code: 'FORBIDDEN', detail: 'Invalid CSRF token' },
+            'application/problem+json; charset=utf-8',
+          );
+        }
+        const body = await readJsonBody(req);
+        if (body?.version !== page.pageVersion) {
+          return sendJson(
+            res,
+            409,
+            { status: 409, code: 'STALE_VERSION', detail: 'Nội dung đã thay đổi. Hãy xem lại trước khi tiếp tục.' },
+            'application/problem+json; charset=utf-8',
+          );
+        }
+        const now = new Date().toISOString();
+        page.pageVersion += 1;
+        const existingDraft = getPolicyLatestByStatus(pType, 'draft');
+        if (sub === 'draft') {
+          if (existingDraft) {
+            existingDraft.title = String(body.title ?? '').trim();
+            existingDraft.bodyMarkdown = String(body.bodyMarkdown ?? '');
+            existingDraft.changeSummary = body.changeSummary ? String(body.changeSummary).trim() : null;
+            existingDraft.updatedAt = now;
+            existingDraft.version += 1;
+          } else {
+            page.versions.push({
+              id: policyNextVersionId++,
+              type: pType,
+              locale: 'vi',
+              title: String(body.title ?? '').trim(),
+              bodyMarkdown: String(body.bodyMarkdown ?? ''),
+              changeSummary: body.changeSummary ? String(body.changeSummary).trim() : null,
+              status: 'draft',
+              versionNumber: null,
+              effectiveFrom: null,
+              createdBy: 'e2e-admin',
+              publishedBy: null,
+              publishedAt: null,
+              createdAt: now,
+              updatedAt: now,
+              version: 0,
+            });
+          }
+          return sendJson(res, 200, buildAdminPolicyDetail(pType));
+        }
+
+        const prevPub = getPolicyLatestByStatus(pType, 'published');
+        const nextNum =
+          page.versions.reduce((max, v) => (v.versionNumber && v.versionNumber > max ? v.versionNumber : max), 0) + 1;
+        if (prevPub) {
+          prevPub.status = 'superseded';
+          prevPub.updatedAt = now;
+          prevPub.version += 1;
+        }
+        if (existingDraft) {
+          existingDraft.title = String(body.title ?? '').trim();
+          existingDraft.bodyMarkdown = String(body.bodyMarkdown ?? '');
+          existingDraft.changeSummary = body.changeSummary ? String(body.changeSummary).trim() : null;
+          existingDraft.status = 'published';
+          existingDraft.versionNumber = nextNum;
+          existingDraft.effectiveFrom = now;
+          existingDraft.publishedBy = 'e2e-admin';
+          existingDraft.publishedAt = now;
+          existingDraft.updatedAt = now;
+          existingDraft.version += 1;
+        } else {
+          page.versions.push({
+            id: policyNextVersionId++,
+            type: pType,
+            locale: 'vi',
+            title: String(body.title ?? '').trim(),
+            bodyMarkdown: String(body.bodyMarkdown ?? ''),
+            changeSummary: body.changeSummary ? String(body.changeSummary).trim() : null,
+            status: 'published',
+            versionNumber: nextNum,
+            effectiveFrom: now,
+            createdBy: 'e2e-admin',
+            publishedBy: 'e2e-admin',
+            publishedAt: now,
+            createdAt: now,
+            updatedAt: now,
+            version: 0,
+          });
+        }
+        return sendJson(res, 200, buildAdminPolicyDetail(pType));
+      }
+    }
+  }
+
+  if (method === 'GET' && url.pathname === '/api/public/policies') {
+    if (faultMode === 'policy-503') {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'UNAVAILABLE', detail: 'Mock policy unavailable' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const items = ['terms', 'privacy']
+      .map((t) => getPolicyLatestByStatus(t, 'published'))
+      .filter(Boolean)
+      .map((pub) => ({
+        type: pub.type,
+        title: pub.title,
+        versionNumber: pub.versionNumber,
+        effectiveFrom: pub.effectiveFrom,
+      }));
+    return sendJson(res, 200, { items });
+  }
+
+  if (method === 'GET' && url.pathname.startsWith('/api/public/policies/')) {
+    const pType = decodeURIComponent(url.pathname.slice('/api/public/policies/'.length));
+    if (consumeOneShot('policy-503')) {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'UNAVAILABLE', detail: 'Mock policy unavailable' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    if (pType !== 'terms' && pType !== 'privacy') {
+      return sendJson(res, 404, { status: 404, code: 'NOT_FOUND', detail: 'Policy not found' });
+    }
+    const pub = getPolicyLatestByStatus(pType, 'published');
+    if (!pub) {
+      return sendJson(res, 404, { status: 404, code: 'NOT_FOUND', detail: 'Policy not published' });
+    }
+    return sendJson(res, 200, {
+      type: pub.type,
+      locale: pub.locale,
+      title: pub.title,
+      bodyMarkdown: pub.bodyMarkdown,
+      versionNumber: pub.versionNumber,
+      effectiveFrom: pub.effectiveFrom,
+    });
   }
 
   if (method === 'GET' && url.pathname === '/api/public/catalog') {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '@/messages/en.json';
 import vi from '@/messages/vi.json';
-import { formatMessage, getAdminMessages, getMessages, isLocale } from './i18n';
+import { formatMessage, getAdminMessages, getMessages, getPolicyAdminMessages, isLocale } from './i18n';
 
 function collectLeafPaths(value: unknown, prefix = ''): string[] {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -25,12 +25,14 @@ function collectEmptyLeaves(value: unknown, prefix = ''): string[] {
 }
 
 describe('i18n message dictionaries', () => {
-  it('keeps public vi and en keys strictly aligned while admin stays VI-only (AQ07)', () => {
+  it('keeps public vi and en keys strictly aligned and limits en.admin strictly to policy (T19/AQ07)', () => {
     const { admin: viAdmin, ...viPublic } = vi;
+    const { admin: enAdmin, ...enPublic } = en;
     expect(viAdmin).toBeDefined();
-    expect('admin' in en).toBe(false);
+    expect(Object.keys(enAdmin)).toEqual(['policy']);
 
-    expect(collectLeafPaths(viPublic)).toEqual(collectLeafPaths(en));
+    expect(collectLeafPaths(viPublic)).toEqual(collectLeafPaths(enPublic));
+    expect(collectLeafPaths(viAdmin.policy)).toEqual(collectLeafPaths(enAdmin.policy));
   });
 
   it('has no empty string leaves in vi or en dictionaries', () => {
@@ -46,6 +48,8 @@ describe('i18n message dictionaries', () => {
     expect(getMessages('vi').nav.skipToContent).toBeTruthy();
     expect(getMessages('en').nav.skipToContent).toBeTruthy();
     expect(getAdminMessages().common.brandBadge).toBe('ADMIN');
+    expect(getPolicyAdminMessages('vi').list.title).toBe('Chính sách');
+    expect(getPolicyAdminMessages('en').list.title).toBe('Policies');
 
     expect(formatMessage('{count} món ({sec}s)', { count: 3, sec: 12 })).toBe('3 món (12s)');
     expect(formatMessage('Giữ {missing}', {})).toBe('Giữ {missing}');

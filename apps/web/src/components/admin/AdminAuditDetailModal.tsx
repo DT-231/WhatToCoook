@@ -11,6 +11,7 @@ import {
 } from '@/lib/admin/audit';
 import { formatAdminDateTime } from '@/lib/admin/recipes';
 import { formatMessage, getAdminMessages } from '@/lib/i18n';
+import { isPolicyType } from '@/lib/policy/types';
 import { isRecipeIdCandidate } from '@/lib/recipe/detail';
 
 const CATALOG_TARGET_TYPES = new Set(['ingredient', 'unit', 'cuisine']);
@@ -36,9 +37,15 @@ export function AdminAuditDetailModal({
       ? `/admin/recipes/${encodeURIComponent(entry.targetId)}`
       : CATALOG_TARGET_TYPES.has(entry.targetType)
         ? '/admin/catalog'
-        : null;
+        : entry.targetType === 'policy_page' && isPolicyType(entry.targetId)
+          ? `/admin/policies/${entry.targetId}`
+          : null;
   const relatedLabel =
-    entry.targetType === 'recipe' ? adm.history.modal.openRecipe : adm.history.modal.openCatalog;
+    entry.targetType === 'recipe'
+      ? adm.history.modal.openRecipe
+      : entry.targetType === 'policy_page'
+        ? adm.history.modal.openPolicy
+        : adm.history.modal.openCatalog;
 
   return (
     <AdminModal

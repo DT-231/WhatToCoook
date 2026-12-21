@@ -3,6 +3,7 @@ import { Be_Vietnam_Pro, JetBrains_Mono } from 'next/font/google';
 import { Footer } from '@/components/layout/Footer';
 import { Header } from '@/components/layout/Header';
 import { getMessages, isLocale, locales } from '@/lib/i18n';
+import { loadPublishedPoliciesSafe } from '@/lib/policy/serverApi';
 import '@/styles/globals.css';
 
 const body = Be_Vietnam_Pro({
@@ -34,6 +35,7 @@ export default async function LocaleLayout({
   const { locale: raw } = await params;
   const locale = isLocale(raw) ? raw : 'vi';
   const m = getMessages(locale);
+  const publishedPolicies = await loadPublishedPoliciesSafe();
   return (
     <html lang={locale} className={`${body.variable} ${mono.variable}`}>
       <body>
@@ -51,7 +53,7 @@ export default async function LocaleLayout({
         >
           {children}
         </main>
-        <Footer locale={locale} m={m} />
+        <Footer locale={locale} m={m} publishedPolicies={publishedPolicies} />
       </body>
     </html>
   );

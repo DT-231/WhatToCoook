@@ -25,7 +25,10 @@ describe.skipIf(!runProdHttpRegression)(
       | 'forbidden_role'
       | 'upstream_503';
 
+    type PolicyFaultMode = 'none' | 'detail_503' | 'version_503';
+
     let backendMode: BackendMode = 'unauthenticated';
+    let policyFaultMode: PolicyFaultMode = 'none';
     let backendServer: Server;
     let backendPort = 0;
     let backendListening = false;
@@ -102,6 +105,70 @@ describe.skipIf(!runProdHttpRegression)(
         if (url.pathname === '/api/public/catalog') {
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ingredients: [], units: [], cuisines: [] }));
+          return;
+        }
+
+        if (url.pathname === '/api/admin/policies/terms') {
+          if (policyFaultMode === 'detail_503') {
+            res.writeHead(503, { 'Content-Type': 'application/problem+json' });
+            res.end(JSON.stringify({ status: 503, code: 'UNAVAILABLE' }));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              type: 'terms',
+              locale: 'vi',
+              pageVersion: 2,
+              published: null,
+              draft: {
+                id: 1,
+                type: 'terms',
+                locale: 'vi',
+                title: 'Điều khoản',
+                bodyMarkdown: '# Mục 1\n\nNội dung.',
+                changeSummary: null,
+                status: 'draft',
+                versionNumber: null,
+                effectiveFrom: null,
+                createdBy: 'po-owner',
+                publishedBy: null,
+                publishedAt: null,
+                createdAt: '2026-12-21T05:00:00Z',
+                updatedAt: '2026-12-21T05:00:00Z',
+                version: 0,
+              },
+            }),
+          );
+          return;
+        }
+
+        if (url.pathname === '/api/admin/policies/terms/versions/1') {
+          if (policyFaultMode === 'version_503') {
+            res.writeHead(503, { 'Content-Type': 'application/problem+json' });
+            res.end(JSON.stringify({ status: 503, code: 'UNAVAILABLE' }));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              id: 1,
+              type: 'terms',
+              locale: 'vi',
+              title: 'Điều khoản',
+              bodyMarkdown: '# Mục 1\n\nNội dung.',
+              changeSummary: null,
+              status: 'draft',
+              versionNumber: null,
+              effectiveFrom: null,
+              createdBy: 'po-owner',
+              publishedBy: null,
+              publishedAt: null,
+              createdAt: '2026-12-21T05:00:00Z',
+              updatedAt: '2026-12-21T05:00:00Z',
+              version: 0,
+            }),
+          );
           return;
         }
 
@@ -251,6 +318,39 @@ describe.skipIf(!runProdHttpRegression)(
       const authHtml = await authRes.text();
       expect(authHtml).toContain('po-owner');
       expect(authHtml).toContain('Đăng xuất');
+
+      // 6b. Authenticated admin policy SSR routes return 200 on normal data and real HTTP 500 on upstream failure (T19-QA03)
+      for (const p of [
+        '/admin/policies/terms',
+        '/admin/policies/terms/preview',
+        '/admin/policies/terms/preview?versionId=1',
+      ]) {
+        const okRes = await fetch(`${baseUrl}${p}`, {
+          redirect: 'manual',
+          headers: { ...CHROME_HEADERS, Cookie: cookieHeader },
+        });
+        expect(okRes.status, `ok policy path=${p}`).toBe(200);
+        expect(okRes.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      }
+
+      policyFaultMode = 'detail_503';
+      for (const p of ['/admin/policies/terms', '/admin/policies/terms/preview']) {
+        const errRes = await fetch(`${baseUrl}${p}`, {
+          redirect: 'manual',
+          headers: { ...CHROME_HEADERS, Cookie: cookieHeader },
+        });
+        expect(errRes.status, `detail 503 policy path=${p}`).toBe(500);
+        expect(errRes.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      }
+
+      policyFaultMode = 'version_503';
+      const versionErrRes = await fetch(`${baseUrl}/admin/policies/terms/preview?versionId=1`, {
+        redirect: 'manual',
+        headers: { ...CHROME_HEADERS, Cookie: cookieHeader },
+      });
+      expect(versionErrRes.status).toBe(500);
+      expect(versionErrRes.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      policyFaultMode = 'none';
 
       const loginWhenAuthRes = await fetch(`${baseUrl}/admin/login?next=%2Fadmin`, {
         redirect: 'manual',
