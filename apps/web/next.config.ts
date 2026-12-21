@@ -3,6 +3,49 @@ import type { NextConfig } from 'next';
 const NOINDEX_HEADERS = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
 const NO_STORE_HEADERS = [{ key: 'Cache-Control', value: 'no-store' }];
 
+function buildContentSecurityPolicy(isDev: boolean): string {
+  // Next.js App Router phát inline <script> cho RSC/hydration và Next/Tailwind/chart dùng inline style; giữ Report-Only mặc định đến khi đạt đủ T23 §4.
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self'",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+function buildSecurityHeaders(): Array<{ key: string; value: string }> {
+  const isProd = process.env.NODE_ENV === 'production';
+  const isDev = process.env.NODE_ENV === 'development';
+  const cspEnforce = process.env.CSP_ENFORCE?.trim().toLowerCase() === 'true';
+
+  const headers: Array<{ key: string; value: string }> = [
+    { key: 'X-Content-Type-Options', value: 'nosniff' },
+    { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+    { key: 'X-Frame-Options', value: 'DENY' },
+    { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+    {
+      key: cspEnforce ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only',
+      value: buildContentSecurityPolicy(isDev),
+    },
+  ];
+
+  if (isProd) {
+    headers.push({
+      key: 'Strict-Transport-Security',
+      value: 'max-age=31536000; includeSubDomains',
+    });
+  }
+
+  return headers;
+}
+
 const config: NextConfig = {
   experimental: {
     authInterrupts: true,
@@ -13,6 +56,7 @@ const config: NextConfig = {
   },
   async headers() {
     return [
+      { source: '/:path*', headers: buildSecurityHeaders() },
       { source: '/sitemap.xml', headers: NO_STORE_HEADERS },
       { source: '/:locale/results', headers: [{ key: 'X-Robots-Tag', value: 'noindex, follow' }] },
       { source: '/admin', headers: NOINDEX_HEADERS },
