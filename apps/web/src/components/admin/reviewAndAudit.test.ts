@@ -163,10 +163,14 @@ describe('T17 audit query & formatting helpers', () => {
   it('formats audit labels and before/after snapshot lines cleanly', () => {
     expect(formatAuditTargetType('recipe')).toBe('Công thức');
     expect(formatAuditTargetType('ingredient')).toBe('Nguyên liệu');
+    expect(formatAuditTargetType('policy_page')).toBe('Chính sách');
     expect(formatAuditAction('RECIPE_APPROVE')).toBe('Chấp nhận');
     expect(formatAuditAction('RECIPE_REJECT')).toBe('Từ chối');
     expect(formatAuditAction('IMPORT_CREATE')).toBe('Import JSON');
     expect(formatAuditAction('PASSWORD_RESET')).toBe('Đặt lại mật khẩu');
+    expect(formatAuditAction('POLICY_DRAFT_CREATE')).toBe('Tạo nháp chính sách');
+    expect(formatAuditAction('POLICY_DRAFT_UPDATE')).toBe('Cập nhật nháp chính sách');
+    expect(formatAuditAction('POLICY_PUBLISH')).toBe('Công bố chính sách');
 
     expect(
       formatAuditSnapshotLines({
@@ -204,6 +208,9 @@ describe('T17 audit query & formatting helpers', () => {
       'CUISINE_DELETE',
       'IMPORT_CREATE',
       'PASSWORD_RESET',
+      'POLICY_DRAFT_CREATE',
+      'POLICY_DRAFT_UPDATE',
+      'POLICY_PUBLISH',
     ];
     const optionValues = AUDIT_ACTION_FILTER_OPTIONS.map((opt) => opt.value).filter(Boolean);
     expect(optionValues).toEqual(expectedProducerActions);
@@ -299,20 +306,43 @@ describe('T17 UI components SSR rendering & UI01 scope compliance', () => {
     expect(html).not.toContain('Xóa');
   });
 
-  it('renders AdminHistoryClient without unbuilt policy/report filter pills or delete actions', () => {
+  it('renders AdminHistoryClient with T19 policy filter pills and without unbuilt report filter or delete actions', () => {
     const html = renderToStaticMarkup(createElement(AdminHistoryClient));
     expect(html).toContain('Lịch sử thao tác');
     expect(html).toContain('Công thức');
     expect(html).toContain('Nguyên liệu');
     expect(html).toContain('Đơn vị');
     expect(html).toContain('Nhóm ẩm thực');
-    expect(html).not.toContain('Chính sách');
+    expect(html).toContain('Chính sách');
+    expect(html).toContain('value="POLICY_PUBLISH"');
     expect(html).not.toContain('Báo cáo');
     expect(html).not.toContain('Xóa lịch sử');
     expect(html).toContain('value="IMPORT_CREATE"');
     expect(html).toContain('value="PASSWORD_RESET"');
     expect(html).not.toContain('JSON_IMPORT');
     expect(html).not.toContain('ADMIN_PASSWORD_RESET');
+
+    const policyAuditHtml = renderToStaticMarkup(
+      createElement(AdminAuditDetailModal, {
+        entry: {
+          id: 2026,
+          actor: 'admin',
+          action: 'POLICY_PUBLISH',
+          targetType: 'policy_page',
+          targetId: 'terms',
+          reason: null,
+          before: null,
+          after: { versionNumber: 1, title: 'Điều khoản test' },
+          changedFields: [],
+          summary: null,
+          createdAt: '2026-12-21T05:00:00Z',
+        },
+        onClose: () => {},
+      }),
+    );
+    expect(policyAuditHtml).toContain('Công bố chính sách');
+    expect(policyAuditHtml).toContain('href="/admin/policies/terms"');
+    expect(policyAuditHtml).toContain('Mở trang quản lý chính sách');
   });
 
   it('renders AdminReviewQueueClient and AdminRecipeListClient with 5 statuses', () => {

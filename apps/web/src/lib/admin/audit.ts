@@ -37,6 +37,7 @@ const TARGET_TYPE_LABELS: Record<string, string> = {
   ingredient: adm.history.targetTypes.ingredient,
   unit: adm.history.targetTypes.unit,
   cuisine: adm.history.targetTypes.cuisine,
+  policy_page: adm.history.targetTypes.policy_page,
   admin_user: adm.history.targetTypes.admin_user,
 };
 
@@ -57,6 +58,9 @@ const ACTION_LABELS: Record<string, string> = {
   CUISINE_DELETE: adm.history.actions.CUISINE_DELETE,
   IMPORT_CREATE: adm.history.actions.IMPORT_CREATE,
   PASSWORD_RESET: adm.history.actions.PASSWORD_RESET,
+  POLICY_DRAFT_CREATE: adm.history.actions.POLICY_DRAFT_CREATE,
+  POLICY_DRAFT_UPDATE: adm.history.actions.POLICY_DRAFT_UPDATE,
+  POLICY_PUBLISH: adm.history.actions.POLICY_PUBLISH,
 };
 
 export const AUDIT_TARGET_FILTER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
@@ -65,6 +69,7 @@ export const AUDIT_TARGET_FILTER_OPTIONS: ReadonlyArray<{ value: string; label: 
   { value: 'ingredient', label: adm.history.targetTypes.ingredient },
   { value: 'unit', label: adm.history.targetTypes.unit },
   { value: 'cuisine', label: adm.history.targetTypes.cuisine },
+  { value: 'policy_page', label: adm.history.targetTypes.policy_page },
   { value: 'admin_user', label: adm.history.targetTypes.admin_user },
 ];
 
@@ -86,6 +91,9 @@ export const AUDIT_ACTION_FILTER_OPTIONS: ReadonlyArray<{ value: string; label: 
   { value: 'CUISINE_DELETE', label: adm.history.actions.CUISINE_DELETE },
   { value: 'IMPORT_CREATE', label: adm.history.actions.IMPORT_CREATE },
   { value: 'PASSWORD_RESET', label: adm.history.actions.PASSWORD_RESET },
+  { value: 'POLICY_DRAFT_CREATE', label: adm.history.actions.POLICY_DRAFT_CREATE },
+  { value: 'POLICY_DRAFT_UPDATE', label: adm.history.actions.POLICY_DRAFT_UPDATE },
+  { value: 'POLICY_PUBLISH', label: adm.history.actions.POLICY_PUBLISH },
 ];
 
 export function formatAuditTargetType(targetType: string): string {

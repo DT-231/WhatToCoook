@@ -40,4 +40,55 @@ describe('Header and Footer UI01 omission of unimplemented entry points (VI/EN)'
       );
     },
   );
+
+  it.each(['vi', 'en'] as const)(
+    'renders only published policy links in Footer for %s without dead links or third policy',
+    (locale) => {
+      const m = getMessages(locale);
+
+      const onlyTermsHtml = renderToStaticMarkup(
+        createElement(Footer, {
+          locale,
+          m,
+          publishedPolicies: [
+            {
+              type: 'terms',
+              title: 'Điều khoản test',
+              versionNumber: 1,
+              effectiveFrom: '2026-12-21T00:00:00Z',
+            },
+          ],
+        }),
+      );
+      expect(onlyTermsHtml).toContain(m.app.footerInfoHeading);
+      expect(onlyTermsHtml).toContain(`href="/${locale}/policies/terms"`);
+      expect(onlyTermsHtml).toContain(m.app.footerTerms);
+      expect(onlyTermsHtml).not.toContain(`policies/privacy`);
+      expect(onlyTermsHtml).not.toMatch(/Chính sách nội dung|Content policy/i);
+
+      const bothHtml = renderToStaticMarkup(
+        createElement(Footer, {
+          locale,
+          m,
+          publishedPolicies: [
+            {
+              type: 'terms',
+              title: 'Điều khoản test',
+              versionNumber: 1,
+              effectiveFrom: '2026-12-21T00:00:00Z',
+            },
+            {
+              type: 'privacy',
+              title: 'Quyền riêng tư test',
+              versionNumber: 1,
+              effectiveFrom: '2026-12-21T00:00:00Z',
+            },
+          ],
+        }),
+      );
+      expect(bothHtml).toContain(`href="/${locale}/policies/terms"`);
+      expect(bothHtml).toContain(`href="/${locale}/policies/privacy"`);
+      expect(bothHtml).not.toMatch(/Chính sách nội dung|Content policy/i);
+    },
+  );
 });

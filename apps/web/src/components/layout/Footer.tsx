@@ -1,8 +1,24 @@
 import Link from 'next/link';
 import type { Locale, Messages } from '@/lib/i18n';
+import type { PublicPolicySummary } from '@/lib/policy/types';
 import { LocaleSwitch } from './LocaleSwitch';
 
-export function Footer({ locale, m }: { locale: Locale; m: Messages }) {
+export function Footer({
+  locale,
+  m,
+  publishedPolicies = [],
+}: {
+  locale: Locale;
+  m: Messages;
+  publishedPolicies?: readonly PublicPolicySummary[];
+}) {
+  const policyLinks = publishedPolicies
+    .filter((item) => item.type === 'terms' || item.type === 'privacy')
+    .map((item) => ({
+      type: item.type,
+      label: item.type === 'terms' ? m.app.footerTerms : m.app.footerPrivacy,
+    }));
+
   return (
     <footer className="border-t-3 border-black bg-paper">
       <div className="mx-auto flex max-w-[1280px] flex-col gap-7 px-4 py-7 lg:flex-row lg:justify-between lg:gap-16 lg:px-8 lg:py-10">
@@ -22,16 +38,35 @@ export function Footer({ locale, m }: { locale: Locale; m: Messages }) {
           />
         </div>
 
-        <div className="flex flex-col items-start gap-1">
-          <p className="m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted uppercase">
-            {m.app.footerRecipesHeading}
-          </p>
-          <Link
-            href={`/${locale}`}
-            className="inline-flex min-h-11 items-center py-2.5 font-body text-[15px] leading-[22px] text-black no-underline hover:underline"
-          >
-            {m.app.footerFindRecipes}
-          </Link>
+        <div className="flex flex-wrap gap-8 sm:gap-16">
+          <div className="flex flex-col items-start gap-1">
+            <p className="m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted uppercase">
+              {m.app.footerRecipesHeading}
+            </p>
+            <Link
+              href={`/${locale}`}
+              className="inline-flex min-h-11 items-center py-2.5 font-body text-[15px] leading-[22px] text-black no-underline hover:underline"
+            >
+              {m.app.footerFindRecipes}
+            </Link>
+          </div>
+
+          {policyLinks.length > 0 && (
+            <div className="flex flex-col items-start gap-1">
+              <p className="m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted uppercase">
+                {m.app.footerInfoHeading}
+              </p>
+              {policyLinks.map((item) => (
+                <Link
+                  key={item.type}
+                  href={`/${locale}/policies/${item.type}`}
+                  className="inline-flex min-h-11 items-center py-2.5 font-body text-[15px] leading-[22px] text-black no-underline hover:underline"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

@@ -269,7 +269,7 @@ public class RecipeValidator {
     }
 
     // PO chốt Spring WHATWG + HTTPS không fetch; từ chối emoji host (Unicode/%-UTF-8; dùng punycode) và IDN nhãn rỗng
-    private static boolean isValidHttpsUrl(String url) {
+    public static boolean isValidHttpsUrl(String url) {
         if (url == null) {
             return false;
         }

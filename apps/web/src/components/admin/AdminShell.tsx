@@ -85,6 +85,7 @@ const ADMIN_NAV_ITEMS: readonly NavItem[] = [
   { key: 'review', label: SHELL_ADM.shell.navReview, href: '/admin/review', matchPrefix: true },
   { key: 'recipes', label: SHELL_ADM.shell.navRecipes, href: '/admin/recipes', matchPrefix: true },
   { key: 'catalog', label: SHELL_ADM.shell.navCatalog, href: '/admin/catalog', matchPrefix: true },
+  { key: 'policies', label: SHELL_ADM.shell.navPolicies, href: '/admin/policies', matchPrefix: true },
   { key: 'history', label: SHELL_ADM.shell.navHistory, href: '/admin/history', matchPrefix: true },
 ];
 
