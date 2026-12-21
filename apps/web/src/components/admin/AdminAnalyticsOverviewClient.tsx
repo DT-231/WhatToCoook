@@ -26,6 +26,7 @@ import {
   formatDashboardGeneratedAt,
 } from '@/lib/admin/dashboard';
 import { ADMIN_STATUS_META } from '@/lib/admin/recipes';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 import { pickLocalizedName } from '@/lib/recipe/detail';
 
 export function AdminAnalyticsOverviewClient({
@@ -77,6 +78,8 @@ export function AdminAnalyticsOverviewClient({
       });
   }, [hasInitial, reloadNonce, range]);
 
+  const adm = getAdminMessages();
+  const a = adm.analytics;
   const effectiveFrom = data?.from ?? range.from ?? shiftIsoDate(defaultToday, -6);
   const effectiveTo = data?.to ?? range.to ?? defaultToday;
 
@@ -85,10 +88,10 @@ export function AdminAnalyticsOverviewClient({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1.5">
           <h1 className="!m-0 font-display text-[28px] leading-[34px] font-extrabold text-black lg:text-[36px] lg:leading-[44px]">
-            Thống kê lượt xem
+            {a.overviewTitle}
           </h1>
           <p className="!m-0 font-mono text-[13px] leading-5 font-medium text-ink-muted">
-            Lượt xem chi tiết công thức công khai
+            {a.overviewSubtitle}
           </p>
         </div>
 
@@ -100,7 +103,7 @@ export function AdminAnalyticsOverviewClient({
           onClick={() => triggerFetch(range.from, range.to)}
           className="w-full shrink-0 px-4 py-2 text-xs sm:w-auto"
         >
-          {loading ? 'Đang làm mới…' : 'Làm mới'}
+          {loading ? adm.common.refreshing : adm.common.refresh}
         </Button>
       </div>
 
@@ -110,11 +113,11 @@ export function AdminAnalyticsOverviewClient({
           href="/admin"
           className="inline-flex min-h-11 items-center rounded-nb border-2 border-black bg-white px-3.5 py-1.5 font-mono text-[13px] font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
         >
-          Tổng quan
+          {a.tabOverview}
         </Link>
         <span className="inline-flex min-h-11 items-center gap-1.5 rounded-nb border-2 border-black bg-yellow px-3.5 py-1.5 font-mono text-[13px] font-bold text-black shadow-nb-sm">
           <span aria-hidden="true">✓</span>
-          <span>Thống kê lượt xem</span>
+          <span>{a.tabAnalytics}</span>
         </span>
       </div>
 
@@ -135,20 +138,23 @@ export function AdminAnalyticsOverviewClient({
 
       <p className="!m-0 font-mono text-xs leading-[18px] font-medium break-words text-ink-muted">
         {loading && !data ? (
-          `Múi giờ báo cáo: ${ADMIN_DASHBOARD_TIMEZONE} · Đang tải số liệu…`
+          formatMessage(a.timezoneLoading, { timezone: ADMIN_DASHBOARD_TIMEZONE })
         ) : data ? (
           <>
-            Múi giờ báo cáo: {data.timezone} · Kỳ: {formatFullVnDate(data.from)} –{' '}
-            {formatFullVnDate(data.to)} · Cập nhật{' '}
+            {formatMessage(a.periodLabelPrefix, {
+              timezone: data.timezone,
+              from: formatFullVnDate(data.from),
+              to: formatFullVnDate(data.to),
+            })}
             <time dateTime={data.generatedAt}>{formatDashboardGeneratedAt(data.generatedAt)}</time>
           </>
         ) : (
-          `Múi giờ báo cáo: ${ADMIN_DASHBOARD_TIMEZONE}`
+          formatMessage(a.timezonePrefix, { timezone: ADMIN_DASHBOARD_TIMEZONE })
         )}
       </p>
 
       {loading && !data && !loadError ? (
-        <div className="flex flex-col gap-5" aria-busy="true" aria-label="Đang tải thống kê">
+        <div className="flex flex-col gap-5" aria-busy="true" aria-label={a.loadingOverviewAria}>
           <div className="h-28 w-full max-w-[300px] rounded-nb border-3 border-black/30 bg-white motion-safe:animate-pulse" />
           <div className="h-60 w-full rounded-nb border-3 border-black/30 bg-white motion-safe:animate-pulse" />
         </div>
@@ -156,7 +162,7 @@ export function AdminAnalyticsOverviewClient({
         <Card>
           <ErrorState
             message={loadError}
-            retryLabel="Thử lại"
+            retryLabel={adm.common.retry}
             onRetry={() => triggerFetch(range.from, range.to)}
           />
         </Card>
@@ -165,7 +171,7 @@ export function AdminAnalyticsOverviewClient({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div className="flex min-w-0 flex-col gap-1.5 rounded-nb border-3 border-black bg-white p-4 shadow-nb">
               <span className="font-mono text-[11px] leading-[17px] font-bold text-ink-muted">
-                LƯỢT XEM CÔNG THỨC
+                {a.kpiTotalViews}
               </span>
               {data.measurementStatus === 'unmeasured' || data.totalViews === null ? (
                 <>
@@ -174,10 +180,10 @@ export function AdminAnalyticsOverviewClient({
                     className="inline-flex w-fit items-center gap-1.5 rounded-nb border-2 border-black bg-paper px-2.5 py-1 font-body text-base font-bold text-black"
                   >
                     <span aria-hidden="true">!</span>
-                    <span>Chưa đo (không phải 0)</span>
+                    <span>{a.unmeasuredBadge}</span>
                   </span>
                   <span className="font-mono text-[11px] leading-[17px] text-ink-muted">
-                    Chưa phát sinh lượt xem được ghi nhận
+                    {a.unmeasuredHint}
                   </span>
                 </>
               ) : (
@@ -190,8 +196,8 @@ export function AdminAnalyticsOverviewClient({
                   </span>
                   <span className="font-mono text-[11px] leading-[17px] text-ink-muted">
                     {data.totalViews === 0
-                      ? '0 lượt xem thật trong kỳ đã chọn'
-                      : 'Chỉ tính mở chi tiết công khai hợp lệ'}
+                      ? a.zeroViewsHint
+                      : a.validViewsHint}
                   </span>
                 </>
               )}
@@ -199,13 +205,16 @@ export function AdminAnalyticsOverviewClient({
 
             <div className="flex min-w-0 flex-col gap-1.5 rounded-nb border-3 border-black bg-white p-4 shadow-nb">
               <span className="font-mono text-[11px] leading-[17px] font-bold text-ink-muted">
-                KỲ BÁO CÁO ({data.timezone})
+                {formatMessage(a.periodCardHeading, { timezone: data.timezone })}
               </span>
               <span className="font-display text-xl leading-7 font-extrabold text-black">
                 {formatFullVnDate(data.from)} – {formatFullVnDate(data.to)}
               </span>
               <span className="font-mono text-[11px] leading-[17px] break-all text-ink-muted">
-                UTC: {data.rangeStartUtc} → {data.rangeEndUtcExclusive}
+                {formatMessage(a.utcRangeLine, {
+                  start: data.rangeStartUtc,
+                  end: data.rangeEndUtcExclusive,
+                })}
               </span>
             </div>
           </div>
@@ -225,13 +234,13 @@ export function AdminAnalyticsOverviewClient({
                 id="analytics-top-recipes-heading"
                 className="!m-0 font-display text-lg leading-[26px] font-bold text-ink md:text-xl"
               >
-                Top công thức
+                {a.topRecipesHeading}
               </h2>
             </div>
 
             {data.topRecipes.length === 0 ? (
               <div className="p-5">
-                <EmptyState message="Chưa có công thức nào trong hệ thống." />
+                <EmptyState message={a.emptyRecipes} />
               </div>
             ) : (
               <div className="divide-y-2 divide-black">
@@ -275,11 +284,13 @@ export function AdminAnalyticsOverviewClient({
 
                         {item.measurementStatus === 'unmeasured' || item.views === null ? (
                           <span className="inline-flex items-center border-2 border-black bg-paper px-2.5 py-1 font-mono text-[11px] font-bold text-black">
-                            Chưa đo (không phải 0)
+                            {a.unmeasuredBadge}
                           </span>
                         ) : (
                           <span className="inline-flex items-center border-2 border-black bg-yellow px-2.5 py-1 font-mono text-[11px] font-bold text-black">
-                            {formatDashboardCount(item.views)} lượt xem
+                            {formatMessage(a.viewsBadge, {
+                              count: formatDashboardCount(item.views),
+                            })}
                           </span>
                         )}
 
@@ -287,7 +298,7 @@ export function AdminAnalyticsOverviewClient({
                           href={detailHref}
                           className="inline-flex min-h-11 items-center justify-center border-2 border-black bg-white px-3 py-1 font-mono text-xs font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
                         >
-                          Xem thống kê
+                          {a.viewRecipeAnalytics}
                         </Link>
                       </div>
                     </div>
@@ -298,9 +309,7 @@ export function AdminAnalyticsOverviewClient({
           </section>
 
           <p className="!m-0 font-body text-[13px] leading-[19px] text-ink-muted">
-            Giới hạn đo: trình chặn theo dõi, mất mạng hoặc tắt JavaScript có thể làm thiếu số liệu;
-            bot chạy JavaScript không loại hết. Admin, preview, prefetch và các món chưa công khai
-            không được tính; tối đa 1 lượt xem/món/phiên/30 phút và không lưu IP hay nguyên liệu bếp.
+            {a.measurementDisclaimer}
           </p>
         </>
       ) : null}

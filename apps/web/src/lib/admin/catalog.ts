@@ -1,3 +1,4 @@
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 import type { LocalizedName } from '@/lib/kitchen/catalog';
 import { adminFetch } from './clientAuth';
 import { slugifyRecipeTitle } from './recipes';
@@ -167,8 +168,12 @@ export function formatCatalogInUseMessage(
   recipeCount?: number,
   fallbackDetail?: string,
 ): string {
+  const adm = getAdminMessages();
   if (typeof recipeCount === 'number' && Number.isFinite(recipeCount) && recipeCount > 0) {
-    return `Không thể xóa "${itemLabel}" vì đang được ${recipeCount} công thức tham chiếu. Hãy gỡ khỏi các công thức đó trước khi xóa.`;
+    return formatMessage(adm.catalog.inUseWithCount, {
+      name: itemLabel,
+      count: recipeCount,
+    });
   }
-  return fallbackDetail || `Không thể xóa "${itemLabel}" vì đang được công thức tham chiếu.`;
+  return fallbackDetail || formatMessage(adm.catalog.inUseGeneric, { name: itemLabel });
 }

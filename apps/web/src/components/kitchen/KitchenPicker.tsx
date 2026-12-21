@@ -200,7 +200,7 @@ export function KitchenPicker({
             <span>{m.kitchen.heroLead}</span>
             <span className="flex items-start pt-1 pr-2 pb-2 pl-1">
               <span className="flex min-h-[53.869px] items-center justify-center md:min-h-[67.502px] lg:min-h-[74.475px]">
-                <span className="inline-flex -rotate-2 items-center rounded-nb border-3 border-black bg-orange px-4 py-1 whitespace-nowrap text-black shadow-nb">
+                <span className="inline-flex max-w-full -rotate-2 items-center rounded-nb border-3 border-black bg-orange px-4 py-1 text-black shadow-nb">
                   {m.kitchen.heroSticker}
                 </span>
               </span>

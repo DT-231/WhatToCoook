@@ -3,11 +3,12 @@
     "home": "Home",
     "findRecipes": "Find recipes",
     "menu": "Menu · Find recipes",
-    "openMenu": "Open navigation menu",
-    "closeMenu": "Close menu",
+    "openMenu": "Menu · Find recipes — Open navigation menu",
+    "closeMenu": "Menu · Find recipes — Close menu",
+    "skipToContent": "Skip to main content",
     "language": "Language",
     "localeSwitchLabel": "VI / ✓ EN",
-    "localeSwitchAria": "Current language: English. Click to switch to Vietnamese."
+    "localeSwitchAria": "VI / ✓ EN — Current language: English. Click to switch to Vietnamese."
   },
   "app": {
     "name": "WhatToCook",

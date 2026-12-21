@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { AdminApiError, loginAdmin } from '@/lib/admin/clientAuth';
 import { hasAnyAdminDraft, subscribeAdminDrafts } from '@/lib/admin/draftStore';
 import { sanitizeAdminNextPath } from '@/lib/admin/navigation';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 
 type Props = {
   nextPath: string;
@@ -21,13 +22,14 @@ export function AdminLoginForm({
   initialUpstreamError = false,
 }: Props) {
   const router = useRouter();
+  const adm = getAdminMessages();
   const safeNext = sanitizeAdminNextPath(nextPath);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [usernameError, setUsernameError] = useState<string | undefined>();
   const [passwordError, setPasswordError] = useState<string | undefined>();
   const [submitError, setSubmitError] = useState<string | null>(
-    initialUpstreamError ? 'Không kết nối được máy chủ quản trị. Vui lòng thử lại.' : null,
+    initialUpstreamError ? adm.common.connectionFailed : null,
   );
   const [submitting, setSubmitting] = useState(false);
   const hasStoredDraft = useSyncExternalStore(
@@ -43,14 +45,14 @@ export function AdminLoginForm({
     const trimmedUser = username.trim();
     let hasValidationError = false;
     if (!trimmedUser) {
-      setUsernameError('Vui lòng nhập tài khoản quản trị.');
+      setUsernameError(adm.login.usernameRequired);
       hasValidationError = true;
     } else {
       setUsernameError(undefined);
     }
 
     if (!password) {
-      setPasswordError('Vui lòng nhập mật khẩu.');
+      setPasswordError(adm.login.passwordRequired);
       hasValidationError = true;
     } else {
       setPasswordError(undefined);
@@ -66,12 +68,17 @@ export function AdminLoginForm({
     } catch (err) {
       if (err instanceof AdminApiError) {
         if (err.status === 429 && err.retryAfterSeconds) {
-          setSubmitError(`${err.detail} (Thử lại sau ${err.retryAfterSeconds} giây.)`);
+          setSubmitError(
+            formatMessage(adm.common.rateLimitRetry, {
+              detail: err.detail,
+              seconds: err.retryAfterSeconds,
+            }),
+          );
         } else {
           setSubmitError(err.detail);
         }
       } else {
-        setSubmitError('Không kết nối được máy chủ quản trị. Vui lòng thử lại.');
+        setSubmitError(adm.common.connectionFailed);
       }
       setSubmitting(false);
     }
@@ -81,20 +88,20 @@ export function AdminLoginForm({
     <section className="mx-auto flex w-full max-w-[560px] flex-col gap-6 md:max-w-[720px] lg:max-w-[560px]">
       <div className="flex flex-col gap-1.5">
         <h1 className="!m-0 font-display text-xl leading-tight font-extrabold text-ink md:text-2xl">
-          Đăng nhập quản trị
+          {adm.login.heading}
         </h1>
         <p className="!m-0 font-mono text-xs text-ink-muted">
-          Chỉ dành cho PO / người được phân quyền
+          {adm.login.subtitle}
         </p>
       </div>
 
       <Card className="flex flex-col gap-4 shadow-nb-lg">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center rounded-nb border-2 border-ink bg-yellow px-2.5 py-0.5 font-mono text-xs font-bold text-ink shadow-nb-sm">
-            ADMIN
+            {adm.common.brandBadge}
           </span>
           <span className="font-mono text-xs text-ink-muted">
-            Khu vực này ghi lại mọi thao tác
+            {adm.login.auditNotice}
           </span>
         </div>
 
@@ -111,8 +118,8 @@ export function AdminLoginForm({
             </span>
             <p className="!m-0 min-w-0 flex-1 break-words">
               {hasStoredDraft
-                ? 'Phiên đã hết hạn. Nội dung đang soạn vẫn được giữ lại — đăng nhập lại để tiếp tục.'
-                : 'Phiên quản trị đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.'}
+                ? adm.login.draftPreservedNotice
+                : adm.login.expiredNotice}
             </p>
           </div>
         )}
@@ -138,8 +145,8 @@ export function AdminLoginForm({
             name="username"
             type="text"
             autoComplete="username"
-            label="Tài khoản quản trị"
-            placeholder="po@whattocook.vn"
+            label={adm.login.usernameLabel}
+            placeholder={adm.login.usernamePlaceholder}
             value={username}
             onChange={(e) => {
               setUsername(e.target.value);
@@ -154,8 +161,8 @@ export function AdminLoginForm({
             name="password"
             type="password"
             autoComplete="current-password"
-            label="Mật khẩu"
-            placeholder="••••••••"
+            label={adm.login.passwordLabel}
+            placeholder={adm.shell.passwordPlaceholder}
             value={password}
             onChange={(e) => {
               setPassword(e.target.value);
@@ -171,7 +178,7 @@ export function AdminLoginForm({
             aria-busy={submitting || undefined}
             className="w-full enabled:!bg-orange"
           >
-            {submitting ? 'Đang đăng nhập…' : 'Đăng nhập quản trị'}
+            {submitting ? adm.login.submitting : adm.login.submit}
           </Button>
         </form>
       </Card>

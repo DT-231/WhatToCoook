@@ -19,19 +19,23 @@ import {
   type AdminRecipeListItem,
   type AdminRecipeStatus,
 } from '@/lib/admin/recipes';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 import type { PublicCatalog } from '@/lib/kitchen/catalog';
 import { pickLocalizedName } from '@/lib/recipe/detail';
 
 const PAGE_SIZE = 20;
 
-const STATUS_FILTER_OPTIONS: ReadonlyArray<{ value: AdminRecipeStatus | ''; label: string }> = [
-  { value: '', label: 'Tất cả' },
-  { value: 'draft', label: 'Bản nháp' },
-  { value: 'pending_review', label: 'Chờ duyệt' },
-  { value: 'approved', label: 'Đã đăng' },
-  { value: 'rejected', label: 'Bị từ chối' },
-  { value: 'withdrawn', label: 'Đã rút' },
-];
+const STATUS_FILTER_OPTIONS: ReadonlyArray<{ value: AdminRecipeStatus | ''; label: string }> = (() => {
+  const adm = getAdminMessages();
+  return [
+    { value: '', label: adm.recipes.filterAll },
+    { value: 'draft', label: adm.status.draft },
+    { value: 'pending_review', label: adm.status.pending_review },
+    { value: 'approved', label: adm.status.approved },
+    { value: 'rejected', label: adm.status.rejected },
+    { value: 'withdrawn', label: adm.status.withdrawn },
+  ];
+})();
 
 const actionLinkClass =
   'inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-white px-3.5 py-2 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:bg-paper hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-1px,-1px)] motion-safe:active:[transform:translate(2px,2px)]';
@@ -65,6 +69,8 @@ function AdminRecipeListClientInner({
   catalog: PublicCatalog | null;
   initialStatus: AdminRecipeStatus | '';
 }) {
+  const adm = getAdminMessages();
+  const r = adm.recipes;
   const [statusFilter, setStatusFilter] = useState<AdminRecipeStatus | ''>(initialStatus);
   const [cuisineId, setCuisineId] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -106,14 +112,15 @@ function AdminRecipeListClientInner({
       })
       .catch((err) => {
         if (reqId !== requestCounterRef.current) return;
+        const recipeAdm = getAdminMessages();
         if (err instanceof AdminApiError && err.status === 401) {
-          setLoadError('Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi bấm Thử lại để tải danh sách.');
+          setLoadError(recipeAdm.common.sessionExpiredReload);
           return;
         }
         setLoadError(
           err instanceof AdminApiError && err.status === 400
             ? err.detail
-            : 'Chưa tải được dữ liệu. Thử lại.',
+            : recipeAdm.recipes.loadError,
         );
       })
       .finally(() => {
@@ -163,20 +170,20 @@ function AdminRecipeListClientInner({
       setWithdrawTarget(null);
       setToast({
         tone: 'success',
-        message: `Đã ghi nhận quyết định. Đã rút công khai "${title}".`,
+        message: formatMessage(r.withdrawSuccess, { title }),
       });
       triggerReload();
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
-        setWithdrawError('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại rồi thử lại.');
+        setWithdrawError(adm.common.sessionExpiredAction);
       } else if (err instanceof AdminApiError && err.status === 409) {
-        setWithdrawError('Nội dung đã thay đổi. Hãy tải lại danh sách trước khi tiếp tục.');
+        setWithdrawError(r.withdrawConflict);
         triggerReload();
       } else {
         setWithdrawError(
           err instanceof AdminApiError
             ? err.detail
-            : 'Chưa rút công khai được. Vui lòng thử lại.',
+            : r.withdrawError,
         );
       }
     } finally {
@@ -195,7 +202,7 @@ function AdminRecipeListClientInner({
       });
       setToast({
         tone: 'success',
-        message: `Đã chuyển "${item.title}" về Bản nháp. Công thức vẫn chưa công khai cho tới khi được gửi duyệt và duyệt lại.`,
+        message: formatMessage(r.restoreSuccess, { title: item.title }),
       });
       triggerReload();
     } catch (err) {
@@ -203,7 +210,7 @@ function AdminRecipeListClientInner({
       if (err instanceof AdminApiError && err.status === 409) {
         setToast({
           tone: 'error',
-          message: 'Nội dung đã thay đổi. Đã tải lại danh sách mới nhất.',
+          message: r.restoreConflict,
         });
         triggerReload();
       } else {
@@ -212,7 +219,7 @@ function AdminRecipeListClientInner({
           message:
             err instanceof AdminApiError
               ? err.detail
-              : 'Chưa khôi phục được về nháp. Vui lòng thử lại.',
+              : r.restoreError,
         });
       }
     } finally {
@@ -228,10 +235,10 @@ function AdminRecipeListClientInner({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="!m-0 font-display text-xl leading-tight font-extrabold text-ink md:text-2xl">
-            Công thức
+            {r.title}
           </h1>
           <p className="!m-0 font-mono text-xs text-ink-muted">
-            {loading ? 'Đang tải danh sách…' : `${total} công thức`}
+            {loading ? r.loadingList : formatMessage(r.countText, { count: total })}
           </p>
         </div>
 
@@ -239,7 +246,7 @@ function AdminRecipeListClientInner({
           href="/admin/recipes/new"
           className="inline-flex min-h-11 w-full items-center justify-center rounded-nb border-3 border-ink bg-orange px-5 py-2.5 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb-hover active:shadow-nb-none motion-safe:hover:[transform:translate(-2px,-2px)] motion-safe:active:[transform:translate(4px,4px)] sm:w-auto"
         >
-          + Tạo công thức
+          {r.createButton}
         </Link>
       </div>
 
@@ -249,14 +256,14 @@ function AdminRecipeListClientInner({
         <div className="flex flex-col gap-3 lg:flex-row">
           <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:gap-0">
             <label htmlFor="admin-recipe-search" className="sr-only">
-              Tìm theo tên món
+              {r.searchLabel}
             </label>
             <input
               id="admin-recipe-search"
               type="search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm theo tên món…"
+              placeholder={r.searchPlaceholder}
               className="min-h-11 min-w-0 flex-1 rounded-nb border-3 border-ink bg-white px-3.5 py-2.5 text-base text-ink shadow-nb-sm focus-visible:shadow-nb sm:rounded-r-none"
             />
             <Button
@@ -264,13 +271,13 @@ function AdminRecipeListClientInner({
               variant="primary"
               className="sm:rounded-l-none sm:border-l-0"
             >
-              Tìm
+              {adm.common.search}
             </Button>
           </div>
 
           <div className="flex flex-col gap-1 lg:w-[240px]">
             <label htmlFor="admin-recipe-cuisine-filter" className="sr-only">
-              Lọc nhóm ẩm thực
+              {r.cuisineFilterLabel}
             </label>
             <select
               id="admin-recipe-cuisine-filter"
@@ -283,7 +290,7 @@ function AdminRecipeListClientInner({
               }}
               className="min-h-11 w-full rounded-nb border-3 border-ink bg-white px-3 py-2.5 font-body text-sm font-bold text-ink shadow-nb-sm focus-visible:shadow-nb"
             >
-              <option value="">Nhóm ẩm thực: Tất cả</option>
+              <option value="">{r.cuisineAllOption}</option>
               {(catalog?.cuisines ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
                   {pickLocalizedName(c, 'vi') ?? c.id}
@@ -293,7 +300,7 @@ function AdminRecipeListClientInner({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Lọc theo trạng thái">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={r.statusFilterGroupLabel}>
           {STATUS_FILTER_OPTIONS.map((opt) => {
             const active = statusFilter === opt.value;
             return (
@@ -325,14 +332,14 @@ function AdminRecipeListClientInner({
               onClick={handleClearFilters}
               className="inline-flex min-h-11 cursor-pointer items-center rounded-nb border-2 border-ink bg-paper px-3.5 py-2 font-mono text-xs font-bold text-ink hover:bg-white"
             >
-              Xóa bộ lọc
+              {adm.common.clearFilter}
             </button>
           )}
         </div>
       </form>
 
       {loading ? (
-        <Card className="flex flex-col gap-3 p-4" aria-busy="true" aria-label="Đang tải danh sách công thức">
+        <Card className="flex flex-col gap-3 p-4" aria-busy="true" aria-label={r.loadingListAria}>
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
@@ -344,7 +351,7 @@ function AdminRecipeListClientInner({
         <Card>
           <ErrorState
             message={loadError}
-            retryLabel="Thử lại"
+            retryLabel={adm.common.retry}
             onRetry={() => triggerReload()}
           />
         </Card>
@@ -353,20 +360,20 @@ function AdminRecipeListClientInner({
           <EmptyState
             message={
               hasActiveFilters
-                ? 'Không tìm thấy công thức phù hợp với bộ lọc hiện tại.'
-                : 'Chưa có công thức nào trong hệ thống.'
+                ? r.emptyFiltered
+                : r.emptyAll
             }
           />
           {hasActiveFilters ? (
             <Button type="button" variant="secondary" onClick={handleClearFilters}>
-              Xóa bộ lọc
+              {adm.common.clearFilter}
             </Button>
           ) : (
             <Link
               href="/admin/recipes/new"
               className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-orange px-5 py-2.5 font-display text-sm font-bold text-ink no-underline shadow-nb"
             >
-              + Tạo công thức đầu tiên
+              {r.createFirst}
             </Link>
           )}
         </Card>
@@ -378,22 +385,22 @@ function AdminRecipeListClientInner({
               <thead>
                 <tr className="border-b-3 border-black bg-yellow font-mono text-xs font-bold tracking-wider text-black uppercase">
                   <th scope="col" className="px-4 py-3">
-                    Tên món
+                    {r.colName}
                   </th>
                   <th scope="col" className="px-4 py-3">
-                    Nhóm
+                    {r.colGroup}
                   </th>
                   <th scope="col" className="px-4 py-3">
-                    Trạng thái
+                    {r.colStatus}
                   </th>
                   <th scope="col" className="px-4 py-3 text-right whitespace-nowrap">
-                    Lượt xem (7N)
+                    {r.colViews7d}
                   </th>
                   <th scope="col" className="px-4 py-3">
-                    Cập nhật
+                    {r.colUpdated}
                   </th>
                   <th scope="col" className="px-4 py-3 text-right">
-                    Thao tác
+                    {r.colActions}
                   </th>
                 </tr>
               </thead>
@@ -421,7 +428,7 @@ function AdminRecipeListClientInner({
                         </div>
                       </td>
                       <td className="px-4 py-3 text-sm font-bold text-ink">
-                        {pickLocalizedName(item.cuisine, 'vi') ?? 'Chưa phân loại'}
+                        {pickLocalizedName(item.cuisine, 'vi') ?? adm.common.unclassified}
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -432,15 +439,22 @@ function AdminRecipeListClientInner({
                       </td>
                       <td
                         className="px-4 py-3 text-right font-mono text-sm font-bold text-ink"
-                        title={viewsMeasured ? `${views7dText} lượt xem 7 ngày` : 'Chưa đo (không phải 0)'}
+                        title={
+                          viewsMeasured
+                            ? formatMessage(r.views7dTooltip, { count: views7dText })
+                            : r.views7dUnmeasuredTooltip
+                        }
                       >
                         <Link
                           href={analyticsHref}
                           className="inline-flex min-h-11 items-center justify-end px-1 text-ink no-underline underline-offset-2 hover:underline"
                           aria-label={
                             viewsMeasured
-                              ? `Thống kê ${item.title}: ${views7dText} lượt xem 7 ngày`
-                              : `Thống kê ${item.title}: chưa đo (không phải 0)`
+                              ? formatMessage(r.views7dAria, {
+                                  title: item.title,
+                                  count: views7dText,
+                                })
+                              : formatMessage(r.views7dUnmeasuredAria, { title: item.title })
                           }
                         >
                           {views7dText}
@@ -452,20 +466,20 @@ function AdminRecipeListClientInner({
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap justify-end gap-2">
                           <Link href={editHref} className={actionLinkClass}>
-                            Sửa
+                            {r.actionEdit}
                           </Link>
                           <Link href={previewHref} className={actionLinkClass}>
-                            Xem trước
+                            {r.actionPreview}
                           </Link>
                           <Link href={analyticsHref} className={actionLinkClass}>
-                            Thống kê
+                            {r.actionAnalytics}
                           </Link>
                           {item.status === 'pending_review' && (
                             <Link
                               href={`/admin/review/${encodeURIComponent(item.id)}`}
                               className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-yellow px-3.5 py-2 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb-sm hover:bg-orange"
                             >
-                              Duyệt
+                              {r.actionReview}
                             </Link>
                           )}
                           {item.status === 'approved' && (
@@ -479,7 +493,7 @@ function AdminRecipeListClientInner({
                               }}
                               className="px-3.5 py-2 text-sm shadow-nb-sm"
                             >
-                              Rút công khai
+                              {r.actionWithdraw}
                             </Button>
                           )}
                           {(item.status === 'withdrawn' || item.status === 'rejected') && (
@@ -492,10 +506,10 @@ function AdminRecipeListClientInner({
                               className="px-3.5 py-2 text-sm shadow-nb-sm"
                             >
                               {busy
-                                ? 'Đang chuyển…'
+                                ? r.actionRestoring
                                 : item.status === 'withdrawn'
-                                  ? 'Khôi phục về nháp'
-                                  : 'Chuyển về nháp'}
+                                  ? r.actionRestoreWithdrawn
+                                  : r.actionMoveToDraft}
                             </Button>
                           )}
                         </div>
@@ -540,27 +554,29 @@ function AdminRecipeListClientInner({
                   </div>
 
                   <p className="!m-0 font-mono text-xs text-ink-muted">
-                    {pickLocalizedName(item.cuisine, 'vi') ?? 'Chưa phân loại'} ·{' '}
-                    {viewsMeasured ? `${views7dText} lượt xem (7N)` : 'Lượt xem (7N): Chưa đo'} ·{' '}
-                    {formatAdminDateTime(item.updatedAt)}
+                    {pickLocalizedName(item.cuisine, 'vi') ?? adm.common.unclassified} ·{' '}
+                    {viewsMeasured
+                      ? formatMessage(r.mobileViewsMeasured, { count: views7dText })
+                      : r.mobileViewsUnmeasured}{' '}
+                    · {formatAdminDateTime(item.updatedAt)}
                   </p>
 
                   <div className="flex flex-wrap gap-2">
                     <Link href={editHref} className={actionLinkClass}>
-                      Sửa
+                      {r.actionEdit}
                     </Link>
                     <Link href={previewHref} className={actionLinkClass}>
-                      Xem trước
+                      {r.actionPreview}
                     </Link>
                     <Link href={analyticsHref} className={actionLinkClass}>
-                      Thống kê
+                      {r.actionAnalytics}
                     </Link>
                     {item.status === 'pending_review' && (
                       <Link
                         href={`/admin/review/${encodeURIComponent(item.id)}`}
                         className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-yellow px-3.5 py-2 font-display text-sm leading-[normal] font-bold text-ink no-underline shadow-nb-sm hover:bg-orange"
                       >
-                        Duyệt
+                        {r.actionReview}
                       </Link>
                     )}
                     {item.status === 'approved' && (
@@ -574,7 +590,7 @@ function AdminRecipeListClientInner({
                         }}
                         className="px-3.5 py-2 text-sm shadow-nb-sm"
                       >
-                        Rút công khai
+                        {r.actionWithdraw}
                       </Button>
                     )}
                     {(item.status === 'withdrawn' || item.status === 'rejected') && (
@@ -587,10 +603,10 @@ function AdminRecipeListClientInner({
                         className="px-3.5 py-2 text-sm shadow-nb-sm"
                       >
                         {busy
-                          ? 'Đang chuyển…'
+                          ? r.actionRestoring
                           : item.status === 'withdrawn'
-                            ? 'Khôi phục về nháp'
-                            : 'Chuyển về nháp'}
+                            ? r.actionRestoreWithdrawn
+                            : r.actionMoveToDraft}
                       </Button>
                     )}
                   </div>
@@ -601,11 +617,16 @@ function AdminRecipeListClientInner({
 
           {totalPages > 1 && (
             <nav
-              aria-label="Phân trang công thức"
+              aria-label={r.paginationLabel}
               className="flex flex-wrap items-center justify-between gap-3 pt-1"
             >
               <p className="!m-0 font-mono text-xs text-ink-muted">
-                Trang {page + 1} / {totalPages} · {total} công thức
+                {formatMessage(adm.common.pageSummary, {
+                  page: page + 1,
+                  totalPages,
+                  total,
+                  unit: r.unitLabel,
+                })}
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -619,7 +640,7 @@ function AdminRecipeListClientInner({
                   }}
                   className="px-4 py-2 text-sm"
                 >
-                  ← Trang trước
+                  {adm.common.prevPage}
                 </Button>
                 <Button
                   type="button"
@@ -632,7 +653,7 @@ function AdminRecipeListClientInner({
                   }}
                   className="px-4 py-2 text-sm"
                 >
-                  Trang sau →
+                  {adm.common.nextPage}
                 </Button>
               </div>
             </nav>

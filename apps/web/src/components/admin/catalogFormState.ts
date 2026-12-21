@@ -5,6 +5,7 @@ import type {
   CatalogTab,
 } from '@/lib/admin/catalog';
 import { slugifyCatalogId } from '@/lib/admin/catalog';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 
 export type CatalogFormValues = {
   id: string;
@@ -145,16 +146,17 @@ export function addAliasTag(
   aliases: readonly string[],
   rawInput: string,
 ): { nextAliases: string[]; error?: string } {
+  const cf = getAdminMessages().catalog.form;
   const cleaned = normalizeAliasTag(rawInput);
   if (!cleaned) {
-    return { nextAliases: [...aliases], error: 'Nhập từ đồng nghĩa trước khi thêm.' };
+    return { nextAliases: [...aliases], error: cf.aliasRequired };
   }
   if ([...cleaned].length > 150) {
-    return { nextAliases: [...aliases], error: 'Từ đồng nghĩa không được vượt quá 150 ký tự.' };
+    return { nextAliases: [...aliases], error: cf.aliasTooLong };
   }
   const needle = cleaned.toLowerCase();
   if (aliases.some((a) => normalizeAliasTag(a).toLowerCase() === needle)) {
-    return { nextAliases: [...aliases], error: `Từ đồng nghĩa "${cleaned}" đã có trong danh sách.` };
+    return { nextAliases: [...aliases], error: formatMessage(cf.aliasDuplicate, { alias: cleaned }) };
   }
   return { nextAliases: [...aliases, cleaned] };
 }
@@ -174,25 +176,26 @@ export function commitPendingAliasDraft(values: CatalogFormValues): {
 }
 
 export function validateCatalogFormClient(state: CatalogFormState): CatalogFormFieldErrors {
+  const cf = getAdminMessages().catalog.form;
   const errors: CatalogFormFieldErrors = {};
   const maxNameLen = state.tab === 'ingredients' ? 150 : 100;
   const trimmedId = state.values.id.trim();
   if (state.mode === 'create') {
     if (!trimmedId) {
-      errors.id = 'Vui lòng nhập ID danh mục.';
+      errors.id = cf.idRequired;
     } else if (!SLUG_REGEX.test(trimmedId)) {
-      errors.id = 'ID chỉ gồm 1–64 ký tự chữ thường a-z, số 0-9 hoặc dấu gạch ngang (-).';
+      errors.id = cf.idInvalid;
     }
   }
   if (!state.values.nameVi.trim()) {
-    errors.nameVi = 'Vui lòng nhập tên tiếng Việt.';
+    errors.nameVi = cf.nameViRequired;
   } else if ([...state.values.nameVi].length > maxNameLen) {
-    errors.nameVi = `Tên tiếng Việt vượt quá ${maxNameLen} ký tự.`;
+    errors.nameVi = formatMessage(cf.nameViTooLong, { max: maxNameLen });
   }
   if (!state.values.nameEn.trim()) {
-    errors.nameEn = 'Vui lòng nhập tên tiếng Anh.';
+    errors.nameEn = cf.nameEnRequired;
   } else if ([...state.values.nameEn].length > maxNameLen) {
-    errors.nameEn = `Tên tiếng Anh vượt quá ${maxNameLen} ký tự.`;
+    errors.nameEn = formatMessage(cf.nameEnTooLong, { max: maxNameLen });
   }
   if (state.tab === 'ingredients' && state.values.aliasDraft.trim()) {
     const check = addAliasTag(state.values.aliases, state.values.aliasDraft);
@@ -302,7 +305,10 @@ export function restoreCatalogFormWithDraft(
     restoredFromDraft: true,
     staleVersionConflict,
     conflictMessage: staleVersionConflict
-      ? `Nội dung trên máy chủ đã thay đổi (bản nháp dựa trên v${persisted.baseVersion}, máy chủ hiện tại v${baseState.baseVersion}). Hãy tải lại bản mới nhất hoặc kiểm tra lại trước khi lưu.`
+      ? formatMessage(getAdminMessages().catalog.form.draftVersionConflict, {
+          draftVersion: String(persisted.baseVersion),
+          serverVersion: String(baseState.baseVersion),
+        })
       : null,
   };
 }

@@ -1,14 +1,16 @@
 import { ErrorPageTemplate } from '@/components/ui/ErrorPageTemplate';
+import { getAdminMessages } from '@/lib/i18n';
 
 export default function AdminReviewNotFound() {
+  const adm = getAdminMessages();
   return (
     <ErrorPageTemplate
       symbol="?"
       errorKind="404"
-      title="Không tìm thấy công thức trong hàng chờ"
-      description="Công thức này không tồn tại hoặc mã định danh không hợp lệ."
-      primaryLink={{ href: '/admin/review', label: '← Quay lại hàng chờ' }}
-      secondaryLink={{ href: '/admin', label: 'Về tổng quan' }}
+      title={adm.errors.reviewNotFoundTitle}
+      description={adm.errors.reviewNotFoundDesc}
+      primaryLink={{ href: '/admin/review', label: adm.errors.reviewNotFoundPrimary }}
+      secondaryLink={{ href: '/admin', label: adm.common.backToOverview }}
     />
   );
 }

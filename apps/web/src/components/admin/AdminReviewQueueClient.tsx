@@ -13,12 +13,16 @@ import {
   listReviewQueue,
   type AdminRecipeListItem,
 } from '@/lib/admin/recipes';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 import type { PublicCatalog } from '@/lib/kitchen/catalog';
 import { pickLocalizedName } from '@/lib/recipe/detail';
 
 const PAGE_SIZE = 20;
 
 export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | null }) {
+  const adm = getAdminMessages();
+  const r = adm.recipes;
+  const rv = adm.review;
   const [cuisineId, setCuisineId] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [committedQuery, setCommittedQuery] = useState('');
@@ -53,14 +57,15 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
       })
       .catch((err) => {
         if (reqId !== requestCounterRef.current) return;
+        const reviewAdm = getAdminMessages();
         if (err instanceof AdminApiError && err.status === 401) {
-          setLoadError('Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi bấm Thử lại để tải hàng chờ.');
+          setLoadError(reviewAdm.common.sessionExpiredReload);
           return;
         }
         setLoadError(
           err instanceof AdminApiError && err.status === 400
             ? err.detail
-            : 'Chưa tải được hàng chờ duyệt. Thử lại.',
+            : reviewAdm.review.queueLoadError,
         );
       })
       .finally(() => {
@@ -98,12 +103,12 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="!m-0 font-display text-xl leading-tight font-extrabold text-ink md:text-2xl">
-            Hàng chờ duyệt
+            {rv.queueTitle}
           </h1>
           <p className="!m-0 font-mono text-xs text-ink-muted">
             {loading
-              ? 'Đang tải danh sách chờ duyệt…'
-              : `${total} công thức đang chờ PO quyết định`}
+              ? rv.queueLoading
+              : formatMessage(rv.queueCount, { count: total })}
           </p>
         </div>
 
@@ -111,31 +116,31 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
           href="/admin/recipes"
           className="inline-flex min-h-11 w-full items-center justify-center rounded-nb border-3 border-ink bg-white px-4 py-2 font-mono text-xs font-bold text-ink no-underline shadow-nb-sm hover:bg-paper sm:w-auto"
         >
-          Tất cả công thức →
+          {rv.allRecipesLink}
         </Link>
       </div>
 
       <form onSubmit={handleSearchSubmit} className="flex flex-col gap-3 lg:flex-row">
         <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:gap-0">
           <label htmlFor="admin-review-search" className="sr-only">
-            Tìm theo tên món chờ duyệt
+            {rv.searchLabel}
           </label>
           <input
             id="admin-review-search"
             type="search"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Tìm công thức chờ duyệt theo tên…"
+            placeholder={rv.searchPlaceholder}
             className="min-h-11 min-w-0 flex-1 rounded-nb border-3 border-ink bg-white px-3.5 py-2.5 text-base text-ink shadow-nb-sm focus-visible:shadow-nb sm:rounded-r-none"
           />
           <Button type="submit" variant="primary" className="sm:rounded-l-none sm:border-l-0">
-            Tìm
+            {adm.common.search}
           </Button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 lg:w-auto">
           <label htmlFor="admin-review-cuisine-filter" className="sr-only">
-            Lọc nhóm ẩm thực
+            {rv.cuisineFilterLabel}
           </label>
           <select
             id="admin-review-cuisine-filter"
@@ -148,7 +153,7 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
             }}
             className="min-h-11 w-full rounded-nb border-3 border-ink bg-white px-3 py-2.5 font-body text-sm font-bold text-ink shadow-nb-sm focus-visible:shadow-nb sm:w-[240px]"
           >
-            <option value="">Nhóm ẩm thực: Tất cả</option>
+            <option value="">{rv.cuisineAllOption}</option>
             {(catalog?.cuisines ?? []).map((c) => (
               <option key={c.id} value={c.id}>
                 {pickLocalizedName(c, 'vi') ?? c.id}
@@ -162,14 +167,14 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
               onClick={handleClearFilters}
               className="inline-flex min-h-11 cursor-pointer items-center rounded-nb border-2 border-ink bg-paper px-3.5 py-2 font-mono text-xs font-bold text-ink hover:bg-white"
             >
-              Xóa bộ lọc
+              {adm.common.clearFilter}
             </button>
           )}
         </div>
       </form>
 
       {loading ? (
-        <Card className="flex flex-col gap-3 p-4" aria-busy="true" aria-label="Đang tải hàng chờ">
+        <Card className="flex flex-col gap-3 p-4" aria-busy="true" aria-label={rv.queueLoadingAria}>
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
@@ -179,20 +184,20 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
         </Card>
       ) : loadError ? (
         <Card>
-          <ErrorState message={loadError} retryLabel="Thử lại" onRetry={triggerReload} />
+          <ErrorState message={loadError} retryLabel={adm.common.retry} onRetry={triggerReload} />
         </Card>
       ) : items.length === 0 ? (
         <Card className="flex flex-col items-center gap-4 text-center">
           <EmptyState
             message={
               hasActiveFilters
-                ? 'Không có công thức chờ duyệt phù hợp với bộ lọc hiện tại.'
-                : 'Hiện không có công thức nào đang chờ duyệt.'
+                ? rv.queueEmptyFiltered
+                : rv.queueEmptyAll
             }
           />
           {hasActiveFilters && (
             <Button type="button" variant="secondary" onClick={handleClearFilters}>
-              Xóa bộ lọc
+              {adm.common.clearFilter}
             </Button>
           )}
         </Card>
@@ -203,19 +208,19 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
               <thead>
                 <tr className="border-b-3 border-black bg-yellow font-mono text-xs font-bold tracking-wider text-ink uppercase">
                   <th scope="col" className="px-4 py-3">
-                    Công thức
+                    {adm.dashboard.colRecipe}
                   </th>
                   <th scope="col" className="px-4 py-3">
-                    Nhóm
+                    {r.colGroup}
                   </th>
                   <th scope="col" className="px-4 py-3">
-                    Trạng thái
+                    {r.colStatus}
                   </th>
                   <th scope="col" className="px-4 py-3">
-                    Cập nhật
+                    {r.colUpdated}
                   </th>
                   <th scope="col" className="px-4 py-3 text-right">
-                    Thao tác
+                    {r.colActions}
                   </th>
                 </tr>
               </thead>
@@ -231,7 +236,7 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
                       </div>
                     </td>
                     <td className="px-4 py-3 text-sm font-bold text-ink">
-                      {pickLocalizedName(item.cuisine, 'vi') ?? 'Chưa phân loại'}
+                      {pickLocalizedName(item.cuisine, 'vi') ?? adm.common.unclassified}
                     </td>
                     <td className="px-4 py-3">
                       <span
@@ -248,7 +253,7 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
                         href={`/admin/review/${encodeURIComponent(item.id)}`}
                         className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-orange px-4 py-2 font-mono text-xs font-bold text-ink no-underline shadow-nb-sm hover:shadow-nb"
                       >
-                        Xem &amp; duyệt →
+                        {rv.reviewAction}
                       </Link>
                     </td>
                   </tr>
@@ -277,7 +282,7 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
                 </div>
 
                 <p className="!m-0 font-mono text-xs text-ink-muted">
-                  {pickLocalizedName(item.cuisine, 'vi') ?? 'Chưa phân loại'} ·{' '}
+                  {pickLocalizedName(item.cuisine, 'vi') ?? adm.common.unclassified} ·{' '}
                   {formatAdminDateTime(item.updatedAt)}
                 </p>
 
@@ -286,7 +291,7 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
                     href={`/admin/review/${encodeURIComponent(item.id)}`}
                     className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-ink bg-orange px-4 py-2 font-mono text-xs font-bold text-ink no-underline shadow-nb-sm"
                   >
-                    Xem &amp; duyệt →
+                    {rv.reviewAction}
                   </Link>
                 </div>
               </article>
@@ -295,11 +300,16 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
 
           {totalPages > 1 && (
             <nav
-              aria-label="Phân trang hàng chờ duyệt"
+              aria-label={rv.paginationLabel}
               className="flex flex-wrap items-center justify-between gap-3 pt-1"
             >
               <p className="!m-0 font-mono text-xs text-ink-muted">
-                Trang {page + 1} / {totalPages} · {total} công thức
+                {formatMessage(adm.common.pageSummary, {
+                  page: page + 1,
+                  totalPages,
+                  total,
+                  unit: r.unitLabel,
+                })}
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -313,7 +323,7 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
                   }}
                   className="px-4 py-2 text-sm"
                 >
-                  ← Trang trước
+                  {adm.common.prevPage}
                 </Button>
                 <Button
                   type="button"
@@ -326,7 +336,7 @@ export function AdminReviewQueueClient({ catalog }: { catalog: PublicCatalog | n
                   }}
                   className="px-4 py-2 text-sm"
                 >
-                  Trang sau →
+                  {adm.common.nextPage}
                 </Button>
               </div>
             </nav>

@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { AdminModal } from '@/components/admin/AdminModal';
 import { Button } from '@/components/ui/Button';
+import { getAdminMessages } from '@/lib/i18n';
 
 type UnsavedRegistration = {
   dirty: boolean;
@@ -326,18 +327,19 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     [reg.dirty, setRegistration, requestLeave],
   );
 
+  const admUnsaved = getAdminMessages().unsaved;
   return (
     <UnsavedChangesContext.Provider value={value}>
       {children}
       <AdminModal
         open={Boolean(pendingLeave)}
         titleId="admin-unsaved-leave-title"
-        title="Rời khỏi trang khi chưa lưu?"
+        title={admUnsaved.title}
         onClose={handleStay}
         initialFocusId="admin-unsaved-stay-btn"
       >
         <p className="!m-0 text-sm leading-normal text-ink">
-          Bạn có thay đổi chưa lưu trên biểu mẫu. Nếu rời trang ngay bây giờ, các chỉnh sửa chưa lưu sẽ không được lưu lên máy chủ.
+          {admUnsaved.body}
         </p>
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
           <Button
@@ -346,7 +348,7 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
             variant="primary"
             onClick={handleStay}
           >
-            Ở lại soạn
+            {admUnsaved.stay}
           </Button>
           <Button
             id="admin-unsaved-confirm-btn"
@@ -354,7 +356,7 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
             variant="danger"
             onClick={handleConfirmLeave}
           >
-            Rời trang
+            {admUnsaved.leave}
           </Button>
         </div>
       </AdminModal>

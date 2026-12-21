@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { getVnTodayDateString, shiftIsoDate } from '@/lib/admin/analytics';
+import { getAdminMessages } from '@/lib/i18n';
 
 export type AnalyticsPeriodPreset = 'today' | '7d' | '30d' | 'custom';
 
@@ -21,6 +22,7 @@ export function AnalyticsPeriodControls({
   onSelectPreset: (preset: 'today' | '7d' | '30d', from: string, to: string) => void;
   onApplyCustomRange: (from: string, to: string) => void;
 }) {
+  const adm = getAdminMessages();
   const [customOpen, setCustomOpen] = useState(activePreset === 'custom');
   const [draftFrom, setDraftFrom] = useState(customFrom);
   const [draftTo, setDraftTo] = useState(customTo);
@@ -44,11 +46,11 @@ export function AnalyticsPeriodControls({
   function handleCustomSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!draftFrom || !draftTo) {
-      setRangeError('Vui lòng chọn đủ ngày bắt đầu và ngày kết thúc.');
+      setRangeError(adm.analytics.rangeRequired);
       return;
     }
     if (draftFrom > draftTo) {
-      setRangeError('Ngày bắt đầu không được sau ngày kết thúc.');
+      setRangeError(adm.analytics.rangeInvalid);
       return;
     }
     setRangeError(null);
@@ -56,15 +58,15 @@ export function AnalyticsPeriodControls({
   }
 
   const presets: ReadonlyArray<{ key: 'today' | '7d' | '30d'; label: string }> = [
-    { key: 'today', label: 'Hôm nay' },
-    { key: '7d', label: '7 ngày' },
-    { key: '30d', label: '30 ngày' },
+    { key: 'today', label: adm.analytics.presetToday },
+    { key: '7d', label: adm.analytics.preset7d },
+    { key: '30d', label: adm.analytics.preset30d },
   ];
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Kỳ xem thống kê">
-        <span className="mr-1 font-mono text-xs font-bold text-ink-muted">KỲ XEM</span>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={adm.analytics.periodGroupLabel}>
+        <span className="mr-1 font-mono text-xs font-bold text-ink-muted">{adm.analytics.periodGroupHeading}</span>
         {presets.map((p) => {
           const active = !customOpen && activePreset === p.key;
           return (
@@ -100,7 +102,7 @@ export function AnalyticsPeriodControls({
           ].join(' ')}
         >
           {(customOpen || activePreset === 'custom') && <span aria-hidden="true">✓</span>}
-          <span>Tùy chọn</span>
+          <span>{adm.analytics.presetCustom}</span>
         </button>
       </div>
 
@@ -111,7 +113,7 @@ export function AnalyticsPeriodControls({
         >
           <div className="flex flex-col gap-1">
             <label htmlFor="analytics-from-date" className="font-mono text-xs font-bold text-ink">
-              Từ ngày
+              {adm.analytics.fromDateLabel}
             </label>
             <input
               id="analytics-from-date"
@@ -123,7 +125,7 @@ export function AnalyticsPeriodControls({
           </div>
           <div className="flex flex-col gap-1">
             <label htmlFor="analytics-to-date" className="font-mono text-xs font-bold text-ink">
-              Đến ngày
+              {adm.analytics.toDateLabel}
             </label>
             <input
               id="analytics-to-date"
@@ -134,7 +136,7 @@ export function AnalyticsPeriodControls({
             />
           </div>
           <Button type="submit" variant="primary" disabled={disabled} className="px-4 py-2 text-xs">
-            Áp dụng
+            {adm.analytics.applyRange}
           </Button>
           {rangeError && (
             <p

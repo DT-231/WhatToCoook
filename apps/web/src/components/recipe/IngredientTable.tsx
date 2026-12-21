@@ -59,7 +59,7 @@ export function IngredientTable({
           className={[
             'hidden border-b-2 border-black bg-paper px-4 py-2.5 font-mono text-xs leading-4 font-bold tracking-[0.02em] text-ink-muted uppercase sm:grid sm:items-center sm:gap-3',
             hasMatching
-              ? 'sm:grid-cols-[minmax(0,1fr)_9.5rem_6.5rem_7.25rem]'
+              ? 'sm:grid-cols-[minmax(0,1fr)_9.5rem_6.5rem_7.25rem] lg:grid-cols-[minmax(0,1fr)_6.5rem_5.25rem_6rem] xl:grid-cols-[minmax(0,1fr)_9.5rem_6.5rem_7.25rem]'
               : 'sm:grid-cols-[minmax(0,1fr)_10.5rem_auto]',
           ].join(' ')}
         >
@@ -90,7 +90,7 @@ export function IngredientTable({
                 className={[
                   'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3',
                   hasMatching
-                    ? 'sm:grid-cols-[minmax(0,1fr)_9.5rem_6.5rem_7.25rem]'
+                    ? 'sm:grid-cols-[minmax(0,1fr)_9.5rem_6.5rem_7.25rem] lg:grid-cols-[minmax(0,1fr)_6.5rem_5.25rem_6rem] xl:grid-cols-[minmax(0,1fr)_9.5rem_6.5rem_7.25rem]'
                     : 'sm:grid-cols-[minmax(0,1fr)_10.5rem_auto]',
                 ].join(' ')}
               >

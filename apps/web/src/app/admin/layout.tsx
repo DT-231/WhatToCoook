@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Be_Vietnam_Pro, JetBrains_Mono } from 'next/font/google';
+import { getAdminMessages } from '@/lib/i18n';
 import '@/styles/globals.css';
 
 const body = Be_Vietnam_Pro({
@@ -16,7 +17,7 @@ const mono = JetBrains_Mono({
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'WhatToCook Admin',
+  title: getAdminMessages().metaTitle,
   robots: {
     index: false,
     follow: false,

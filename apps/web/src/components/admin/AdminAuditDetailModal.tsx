@@ -10,6 +10,7 @@ import {
   type AuditLogEntry,
 } from '@/lib/admin/audit';
 import { formatAdminDateTime } from '@/lib/admin/recipes';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 import { isRecipeIdCandidate } from '@/lib/recipe/detail';
 
 const CATALOG_TARGET_TYPES = new Set(['ingredient', 'unit', 'cuisine']);
@@ -23,6 +24,7 @@ export function AdminAuditDetailModal({
 }) {
   if (!entry) return null;
 
+  const adm = getAdminMessages();
   const targetTypeLabel = formatAuditTargetType(entry.targetType);
   const actionLabel = formatAuditAction(entry.action);
   const beforeLines = formatAuditSnapshotLines(entry.before);
@@ -36,28 +38,37 @@ export function AdminAuditDetailModal({
         ? '/admin/catalog'
         : null;
   const relatedLabel =
-    entry.targetType === 'recipe' ? 'Mở công thức liên quan' : 'Mở danh mục';
+    entry.targetType === 'recipe' ? adm.history.modal.openRecipe : adm.history.modal.openCatalog;
 
   return (
     <AdminModal
       open={Boolean(entry)}
       titleId="admin-audit-detail-title"
-      title={`Chi tiết bản ghi lịch sử #LOG-${entry.id}`}
+      title={formatMessage(adm.history.modal.title, { id: entry.id })}
       onClose={onClose}
       maxWidthClassName="max-w-[660px]"
     >
       <div className="flex flex-col gap-0.5 text-sm font-bold break-words text-ink">
         <p className="!m-0">
-          Thời điểm: {formatAdminDateTime(entry.createdAt)} · Người thực hiện: {entry.actor}
+          {formatMessage(adm.history.modal.timeAndActor, {
+            time: formatAdminDateTime(entry.createdAt),
+            actor: entry.actor,
+          })}
         </p>
         <p className="!m-0">
-          Đối tượng: {targetTypeLabel} &ldquo;{entry.targetId}&rdquo; · Hành động: {actionLabel}
+          {formatMessage(adm.history.modal.targetAndAction, {
+            targetType: targetTypeLabel,
+            targetId: entry.targetId,
+            action: actionLabel,
+          })}
         </p>
       </div>
 
       {entry.changedFields.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-xs font-bold text-ink-muted">Trường thay đổi:</span>
+          <span className="font-mono text-xs font-bold text-ink-muted">
+            {adm.history.modal.changedFieldsLabel}
+          </span>
           {entry.changedFields.map((field) => (
             <span
               key={field}
@@ -73,7 +84,7 @@ export function AdminAuditDetailModal({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-1.5 rounded-nb border-3 border-ink bg-paper p-3.5">
             <span className="inline-flex w-fit items-center rounded-nb border-2 border-ink bg-white px-2.5 py-1 font-body text-xs font-bold text-ink">
-              TRƯỚC THAY ĐỔI
+              {adm.history.modal.beforeBadge}
             </span>
             {beforeLines.length > 0 ? (
               <div className="flex flex-col gap-1 font-mono text-xs break-words whitespace-pre-wrap text-ink">
@@ -84,13 +95,15 @@ export function AdminAuditDetailModal({
                 ))}
               </div>
             ) : (
-              <p className="!m-0 font-mono text-xs text-ink-muted">— (không có dữ liệu trước)</p>
+              <p className="!m-0 font-mono text-xs text-ink-muted">
+                {adm.history.modal.beforeEmpty}
+              </p>
             )}
           </div>
 
           <div className="flex min-w-0 flex-col gap-1.5 rounded-nb border-3 border-ink bg-white p-3.5 shadow-nb-sm">
             <span className="inline-flex w-fit items-center rounded-nb border-2 border-ink bg-green px-2.5 py-1 font-body text-xs font-bold text-ink">
-              SAU THAY ĐỔI
+              {adm.history.modal.afterBadge}
             </span>
             {afterLines.length > 0 ? (
               <div className="flex flex-col gap-1 font-mono text-xs font-bold break-words whitespace-pre-wrap text-ink">
@@ -101,14 +114,16 @@ export function AdminAuditDetailModal({
                 ))}
               </div>
             ) : (
-              <p className="!m-0 font-mono text-xs text-ink-muted">— (không có dữ liệu sau)</p>
+              <p className="!m-0 font-mono text-xs text-ink-muted">
+                {adm.history.modal.afterEmpty}
+              </p>
             )}
           </div>
         </div>
       ) : entry.summary ? (
         <div className="flex flex-col gap-1.5 rounded-nb border-3 border-ink bg-paper p-3.5">
           <span className="inline-flex w-fit items-center rounded-nb border-2 border-ink bg-white px-2.5 py-1 font-body text-xs font-bold text-ink">
-            CHI TIẾT GHI NHẬN
+            {adm.history.modal.summaryBadge}
           </span>
           <p className="!m-0 font-mono text-xs break-words whitespace-pre-wrap text-ink">
             {entry.summary}
@@ -118,7 +133,7 @@ export function AdminAuditDetailModal({
 
       {entry.reason && (
         <p className="!m-0 text-sm break-words text-ink-muted">
-          Lý do ghi nhận: {entry.reason}
+          {formatMessage(adm.history.modal.reasonLine, { reason: entry.reason })}
         </p>
       )}
 
@@ -132,7 +147,7 @@ export function AdminAuditDetailModal({
           </Link>
         )}
         <Button type="button" onClick={onClose} className="enabled:!bg-orange">
-          Đóng
+          {adm.common.close}
         </Button>
       </div>
     </AdminModal>

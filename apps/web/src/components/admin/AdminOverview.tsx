@@ -16,6 +16,7 @@ import {
   type RecipeStatusCounts,
 } from '@/lib/admin/dashboard';
 import { ADMIN_STATUS_META, formatAdminDateTime } from '@/lib/admin/recipes';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 import { pickLocalizedName } from '@/lib/recipe/detail';
 
 type StatusCardConfig = {
@@ -29,39 +30,42 @@ type StatusCardConfig = {
   highlight?: boolean;
 };
 
-const RECIPE_STATUS_CARDS: readonly StatusCardConfig[] = [
-  {
-    key: 'approved',
-    label: 'ĐÃ ĐĂNG',
-    caption: 'Đang hiển thị công khai',
-    href: '/admin/recipes?status=approved',
-  },
-  {
-    key: 'pendingReview',
-    label: 'CHỜ DUYỆT',
-    caption: 'Cần xử lý trong hàng chờ',
-    href: '/admin/review',
-    highlight: true,
-  },
-  {
-    key: 'draft',
-    label: 'BẢN NHÁP',
-    caption: 'Chưa gửi duyệt',
-    href: '/admin/recipes?status=draft',
-  },
-  {
-    key: 'rejected',
-    label: 'BỊ TỪ CHỐI',
-    caption: 'Cần chỉnh sửa lại',
-    href: '/admin/recipes?status=rejected',
-  },
-  {
-    key: 'withdrawn',
-    label: 'ĐÃ RÚT',
-    caption: 'Đã gỡ khỏi công khai',
-    href: '/admin/recipes?status=withdrawn',
-  },
-];
+const RECIPE_STATUS_CARDS: readonly StatusCardConfig[] = (() => {
+  const cards = getAdminMessages().dashboard.statusCards;
+  return [
+    {
+      key: 'approved',
+      label: cards.approvedLabel,
+      caption: cards.approvedCaption,
+      href: '/admin/recipes?status=approved',
+    },
+    {
+      key: 'pendingReview',
+      label: cards.pendingLabel,
+      caption: cards.pendingCaption,
+      href: '/admin/review',
+      highlight: true,
+    },
+    {
+      key: 'draft',
+      label: cards.draftLabel,
+      caption: cards.draftCaption,
+      href: '/admin/recipes?status=draft',
+    },
+    {
+      key: 'rejected',
+      label: cards.rejectedLabel,
+      caption: cards.rejectedCaption,
+      href: '/admin/recipes?status=rejected',
+    },
+    {
+      key: 'withdrawn',
+      label: cards.withdrawnLabel,
+      caption: cards.withdrawnCaption,
+      href: '/admin/recipes?status=withdrawn',
+    },
+  ];
+})();
 
 function DashboardBlockError({
   onRetry,
@@ -70,6 +74,7 @@ function DashboardBlockError({
   onRetry: () => void;
   retrying: boolean;
 }) {
+  const adm = getAdminMessages();
   return (
     <div
       role="alert"
@@ -93,7 +98,7 @@ function DashboardBlockError({
         disabled={retrying}
         className="px-4 py-2 text-xs"
       >
-        Thử lại
+        {adm.common.retry}
       </Button>
     </div>
   );
@@ -101,7 +106,7 @@ function DashboardBlockError({
 
 function SkeletonCards({ count, gridClassName }: { count: number; gridClassName: string }) {
   return (
-    <div className={gridClassName} aria-busy="true" aria-label="Đang tải số liệu">
+    <div className={gridClassName} aria-busy="true" aria-label={getAdminMessages().dashboard.loadingAria}>
       {Array.from({ length: count }, (_, idx) => (
         <div
           key={idx}
@@ -157,6 +162,8 @@ export function AdminOverview({
       });
   }, [hasInitialSnapshot, reloadNonce]);
 
+  const adm = getAdminMessages();
+  const d = adm.dashboard;
   const recipesBlock = dashboard?.recipes;
   const catalogBlock = dashboard?.catalog;
   const recentBlock = dashboard?.recentEdits;
@@ -167,21 +174,24 @@ export function AdminOverview({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1.5">
           <h1 className="!m-0 font-display text-[28px] leading-[34px] font-extrabold text-black lg:text-[36px] lg:leading-[44px]">
-            Tổng quan
+            {d.title}
           </h1>
           <p className="!m-0 font-mono text-[13px] leading-5 font-medium break-words text-ink-muted">
             {loading && !dashboard ? (
-              'Đang tải số liệu mới nhất…'
+              d.loadingSubtitle
             ) : dashboard?.generatedAt ? (
               <>
-                Cập nhật{' '}
+                {d.updatedPrefix}{' '}
                 <time dateTime={dashboard.generatedAt}>
                   {formatDashboardGeneratedAt(dashboard.generatedAt)}
                 </time>{' '}
                 · {dashboard.timezone || ADMIN_DASHBOARD_TIMEZONE}
               </>
             ) : (
-              `Tài khoản: ${username} · ${ADMIN_DASHBOARD_TIMEZONE}`
+              formatMessage(d.accountSubtitle, {
+                username,
+                timezone: ADMIN_DASHBOARD_TIMEZONE,
+              })
             )}
           </p>
         </div>
@@ -194,7 +204,7 @@ export function AdminOverview({
           aria-busy={loading || undefined}
           className="w-full shrink-0 px-4 py-2 text-xs sm:w-auto"
         >
-          {loading ? 'Đang làm mới…' : 'Làm mới'}
+          {loading ? adm.common.refreshing : adm.common.refresh}
         </Button>
       </div>
 
@@ -205,11 +215,13 @@ export function AdminOverview({
               id="dashboard-recipes-heading"
               className="!m-0 font-display text-lg leading-tight font-extrabold text-black"
             >
-              Công thức theo trạng thái
+              {d.recipesHeading}
             </h2>
             {recipesBlock?.status === 'ok' && (
               <span className="inline-flex items-center rounded-nb border-2 border-black bg-paper px-2.5 py-0.5 font-mono text-xs font-bold text-black">
-                Tổng {formatDashboardCount(recipesBlock.data.total)} món
+                {formatMessage(d.totalRecipes, {
+                  count: formatDashboardCount(recipesBlock.data.total),
+                })}
               </span>
             )}
           </div>
@@ -217,7 +229,7 @@ export function AdminOverview({
             href="/admin/recipes"
             className="inline-flex min-h-11 items-center font-mono text-xs font-bold text-black underline"
           >
-            Tất cả công thức →
+            {d.allRecipesLink}
           </Link>
         </div>
 
@@ -263,13 +275,13 @@ export function AdminOverview({
             id="dashboard-catalog-heading"
             className="!m-0 font-display text-lg leading-tight font-extrabold text-black"
           >
-            Danh mục hiện có
+            {d.catalogHeading}
           </h2>
           <Link
             href="/admin/catalog"
             className="inline-flex min-h-11 items-center font-mono text-xs font-bold text-black underline"
           >
-            Quản lý danh mục →
+            {d.manageCatalogLink}
           </Link>
         </div>
 
@@ -281,37 +293,37 @@ export function AdminOverview({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="flex min-w-0 flex-col gap-1.5 rounded-nb border-3 border-black bg-white p-4 shadow-nb">
               <span className="font-mono text-xs leading-[18px] font-bold text-ink-muted">
-                NGUYÊN LIỆU
+                {d.ingredientsLabel}
               </span>
               <span className="font-display text-[36px] leading-[44px] font-extrabold text-black">
                 {formatDashboardCount(catalogBlock.data.ingredients)}
               </span>
               <span className="font-body text-[13px] leading-[19px] text-ink-muted">
-                Trong danh mục tìm kiếm
+                {d.ingredientsCaption}
               </span>
             </div>
 
             <div className="flex min-w-0 flex-col gap-1.5 rounded-nb border-3 border-black bg-white p-4 shadow-nb">
               <span className="font-mono text-xs leading-[18px] font-bold text-ink-muted">
-                ĐƠN VỊ
+                {d.unitsLabel}
               </span>
               <span className="font-display text-[36px] leading-[44px] font-extrabold text-black">
                 {formatDashboardCount(catalogBlock.data.units)}
               </span>
               <span className="font-body text-[13px] leading-[19px] text-ink-muted">
-                Đơn vị định lượng
+                {d.unitsCaption}
               </span>
             </div>
 
             <div className="flex min-w-0 flex-col gap-1.5 rounded-nb border-3 border-black bg-white p-4 shadow-nb">
               <span className="font-mono text-xs leading-[18px] font-bold text-ink-muted">
-                NHÓM ẨM THỰC
+                {d.cuisinesLabel}
               </span>
               <span className="font-display text-[36px] leading-[44px] font-extrabold text-black">
                 {formatDashboardCount(catalogBlock.data.cuisines)}
               </span>
               <span className="font-body text-[13px] leading-[19px] text-ink-muted">
-                Nhóm phân loại món
+                {d.cuisinesCaption}
               </span>
             </div>
           </div>
@@ -333,21 +345,23 @@ export function AdminOverview({
                   id="dashboard-views-heading"
                   className="!m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted"
                 >
-                  LƯỢT XEM CÔNG THỨC ({viewsBlock.windowDays} NGÀY ·{' '}
-                  {viewsBlock.timezone || ADMIN_DASHBOARD_TIMEZONE})
+                  {formatMessage(d.viewsHeading, {
+                    days: viewsBlock.windowDays,
+                    timezone: viewsBlock.timezone || ADMIN_DASHBOARD_TIMEZONE,
+                  })}
                 </h2>
                 <p className="!m-0 font-display text-[36px] leading-[44px] font-extrabold text-black">
                   {formatDashboardCount(viewsBlock.totalViews ?? 0)}
                 </p>
                 <p className="!m-0 font-body text-[13px] leading-[19px] text-ink-muted">
-                  Lượt xem hợp lệ theo ngày Việt Nam (đã lọc trùng 30 phút · không tính admin).
+                  {d.viewsHint}
                 </p>
               </div>
               <Link
                 href="/admin/analytics"
                 className="inline-flex min-h-11 items-center rounded-nb border-3 border-black bg-lime px-4 py-2 font-display text-sm font-bold text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:bg-yellow hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)]"
               >
-                Xem thống kê lượt xem →
+                {d.openAnalyticsCta}
               </Link>
             </div>
 
@@ -375,7 +389,9 @@ export function AdminOverview({
                           </span>
                         </div>
                         <span className="shrink-0 font-mono text-sm font-bold text-black">
-                          {formatDashboardCount(recipe.views)} lượt
+                          {formatMessage(d.viewsCountSuffix, {
+                            count: formatDashboardCount(recipe.views),
+                          })}
                         </span>
                       </Link>
                     </li>
@@ -384,7 +400,7 @@ export function AdminOverview({
               </ul>
             ) : (
               <p className="!m-0 font-body text-sm text-ink-muted">
-                Chưa có công thức nào phát sinh lượt xem trong {viewsBlock.windowDays} ngày qua.
+                {formatMessage(d.noViewsInWindow, { days: viewsBlock.windowDays })}
               </p>
             )}
           </div>
@@ -395,14 +411,16 @@ export function AdminOverview({
                 id="dashboard-views-heading"
                 className="!m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted"
               >
-                LƯỢT XEM CÔNG THỨC ({viewsBlock?.windowDays ?? 7} NGÀY ·{' '}
-                {viewsBlock?.timezone ?? ADMIN_DASHBOARD_TIMEZONE})
+                {formatMessage(d.viewsHeading, {
+                  days: viewsBlock?.windowDays ?? 7,
+                  timezone: viewsBlock?.timezone ?? ADMIN_DASHBOARD_TIMEZONE,
+                })}
               </h2>
               <Link
                 href="/admin/analytics"
                 className="inline-flex min-h-11 items-center rounded-nb border-2 border-black bg-paper px-3 py-1.5 font-display text-xs font-bold text-black no-underline hover:bg-yellow"
               >
-                Mở thống kê →
+                {d.openAnalyticsShort}
               </Link>
             </div>
             <div className="inline-flex w-fit items-center gap-2 rounded-nb border-2 border-black bg-paper px-3 py-1.5 text-black">
@@ -414,7 +432,7 @@ export function AdminOverview({
               </span>
             </div>
             <p className="!m-0 font-body text-[13px] leading-[19px] text-ink-muted">
-              Thống kê lượt xem công thức chưa được kích hoạt hoặc chưa có dữ liệu đo, không phải 0.
+              {d.viewsUnavailableHint}
             </p>
           </div>
         )}
@@ -430,11 +448,11 @@ export function AdminOverview({
               id="dashboard-recent-heading"
               className="!m-0 font-display text-lg leading-7 font-bold text-ink md:text-[22px]"
             >
-              Công thức sửa gần nhất
+              {d.recentHeading}
             </h2>
             {recentBlock?.status === 'ok' && (
               <span className="inline-flex items-center rounded-nb border-2 border-black bg-orange px-2.5 py-0.5 font-mono text-xs font-bold text-ink">
-                {recentBlock.data.length} món
+                {formatMessage(d.recentCount, { count: recentBlock.data.length })}
               </span>
             )}
           </div>
@@ -442,12 +460,12 @@ export function AdminOverview({
             href="/admin/recipes"
             className="inline-flex min-h-11 items-center font-mono text-xs font-bold text-black underline"
           >
-            Xem danh sách công thức →
+            {d.viewRecipeListLink}
           </Link>
         </div>
 
         {loading && !dashboard && !loadError ? (
-          <div className="flex flex-col gap-3 p-5" aria-busy="true" aria-label="Đang tải công thức gần đây">
+          <div className="flex flex-col gap-3 p-5" aria-busy="true" aria-label={d.loadingRecentAria}>
             {[0, 1, 2].map((idx) => (
               <div
                 key={idx}
@@ -461,12 +479,12 @@ export function AdminOverview({
           </div>
         ) : recentBlock.data.length === 0 ? (
           <div className="flex flex-col items-center gap-4 p-5 text-center">
-            <EmptyState message="Chưa có công thức nào trong hệ thống." />
+            <EmptyState message={d.emptyRecipes} />
             <Link
               href="/admin/recipes/new"
               className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-orange px-5 py-2.5 font-mono text-xs font-bold text-black no-underline shadow-nb-sm"
             >
-              + Tạo công thức mới
+              {d.createNewRecipe}
             </Link>
           </div>
         ) : (
@@ -476,19 +494,19 @@ export function AdminOverview({
                 <thead>
                   <tr className="border-b-2 border-black font-mono text-xs font-bold text-ink-muted uppercase">
                     <th scope="col" className="px-5 py-2.5">
-                      Công thức
+                      {d.colRecipe}
                     </th>
                     <th scope="col" className="px-5 py-2.5">
-                      Nhóm
+                      {d.colGroup}
                     </th>
                     <th scope="col" className="px-5 py-2.5">
-                      Trạng thái
+                      {d.colStatus}
                     </th>
                     <th scope="col" className="px-5 py-2.5">
-                      Cập nhật
+                      {d.colUpdated}
                     </th>
                     <th scope="col" className="px-5 py-2.5 text-right">
-                      Thao tác
+                      {d.colActions}
                     </th>
                   </tr>
                 </thead>
@@ -506,7 +524,7 @@ export function AdminOverview({
                           </div>
                         </td>
                         <td className="px-5 py-3 font-mono text-[13px] font-medium text-black">
-                          {pickLocalizedName(item.cuisine, 'vi') ?? 'Chưa phân loại'}
+                          {pickLocalizedName(item.cuisine, 'vi') ?? adm.common.unclassified}
                         </td>
                         <td className="px-5 py-3">
                           <span
@@ -523,7 +541,7 @@ export function AdminOverview({
                             href={`/admin/recipes/${encodeURIComponent(item.id)}`}
                             className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-2 font-mono text-[13px] font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
                           >
-                            Xem
+                            {d.viewAction}
                           </Link>
                         </td>
                       </tr>
@@ -554,14 +572,14 @@ export function AdminOverview({
                       </span>
                     </div>
                     <p className="!m-0 font-mono text-xs text-ink-muted">
-                      {pickLocalizedName(item.cuisine, 'vi') ?? 'Chưa phân loại'} ·{' '}
+                      {pickLocalizedName(item.cuisine, 'vi') ?? adm.common.unclassified} ·{' '}
                       {formatAdminDateTime(item.updatedAt)}
                     </p>
                     <Link
                       href={`/admin/recipes/${encodeURIComponent(item.id)}`}
                       className="inline-flex min-h-11 w-full items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-2 font-mono text-[13px] font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
                     >
-                      Xem
+                      {d.viewAction}
                     </Link>
                   </article>
                 );
@@ -573,9 +591,9 @@ export function AdminOverview({
 
       <Card className="flex flex-wrap items-center justify-between gap-3 shadow-nb">
         <div className="flex flex-col gap-0.5">
-          <h2 className="!m-0 font-display text-lg font-bold text-black">Lối tắt quản trị</h2>
+          <h2 className="!m-0 font-display text-lg font-bold text-black">{d.shortcutsHeading}</h2>
           <p className="!m-0 text-sm text-ink-muted">
-            Truy cập nhanh các khu vực vận hành đang hoạt động.
+            {d.shortcutsSubtitle}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -583,19 +601,19 @@ export function AdminOverview({
             href="/admin/review"
             className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-2 font-mono text-[13px] font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
           >
-            Hàng chờ duyệt
+            {d.shortcutReview}
           </Link>
           <Link
             href="/admin/history"
             className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-2 font-mono text-[13px] font-bold text-black no-underline shadow-nb-sm hover:bg-paper"
           >
-            Xem toàn bộ lịch sử
+            {d.shortcutHistory}
           </Link>
           <Link
             href="/admin/recipes/new"
             className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-orange px-4 py-2 font-mono text-[13px] font-bold text-black no-underline shadow-nb-sm"
           >
-            + Tạo công thức
+            {d.shortcutCreate}
           </Link>
         </div>
       </Card>

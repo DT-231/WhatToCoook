@@ -32,7 +32,7 @@ import {
   type AdminRecipeDetail,
 } from '@/lib/admin/recipes';
 import { useRegisterUnsavedChanges } from '@/lib/admin/unsavedChanges';
-import { getMessages } from '@/lib/i18n';
+import { formatMessage, getAdminMessages, getMessages } from '@/lib/i18n';
 import type { PublicCatalog } from '@/lib/kitchen/catalog';
 import { pickLocalizedName } from '@/lib/recipe/detail';
 
@@ -53,6 +53,8 @@ export function AdminRecipeFormClient({
 }: Props) {
   const router = useRouter();
   const viMessages = useMemo(() => getMessages('vi'), []);
+  const adm = useMemo(() => getAdminMessages(), []);
+  const rf = adm.recipeForm;
   const defaultCuisineId = catalog.cuisines[0]?.id ?? '';
 
   const [state, dispatch] = useReducer(
@@ -68,11 +70,11 @@ export function AdminRecipeFormClient({
   const [previewPromptOpen, setPreviewPromptOpen] = useState(false);
   const [initialBannerToast, setInitialBannerToast] = useState<string | null>(
     initialNotice === 'submitted'
-      ? 'Đã gửi công thức vào hàng chờ duyệt.'
+      ? rf.noticeSubmitted
       : initialNotice === 'published'
-        ? 'Đã ghi nhận quyết định. Công thức đã được công bố.'
+        ? rf.noticePublished
         : initialNotice === 'saved'
-          ? 'Đã lưu thay đổi.'
+          ? rf.noticeSaved
           : null,
   );
 
@@ -132,8 +134,7 @@ export function AdminRecipeFormClient({
         if (err.status === 401) {
           dispatch({
             type: 'SUBMIT_GENERIC_ERROR',
-            message:
-              'Phiên quản trị đã hết hạn. Đăng nhập lại để tiếp tục; nội dung đang soạn vẫn được giữ nguyên.',
+            message: rf.sessionExpiredEdit,
           });
           return;
         }
@@ -142,12 +143,12 @@ export function AdminRecipeFormClient({
             dispatch({
               type: 'SUBMIT_VALIDATION_ERROR',
               errors: err.errors,
-              message: 'Vui lòng bổ sung thông tin được đánh dấu.',
+              message: rf.validationFallback,
             });
           } else {
             dispatch({
               type: 'SUBMIT_GENERIC_ERROR',
-              message: err.detail || 'Chưa lưu được. Nội dung đang nhập được giữ lại để bạn thử lại.',
+              message: err.detail || rf.saveGenericError,
             });
           }
           return;
@@ -160,10 +161,10 @@ export function AdminRecipeFormClient({
                 {
                   field: 'id',
                   code: 'DUPLICATE_ID',
-                  message: 'Mã công thức này đã tồn tại. Vui lòng chọn mã khác.',
+                  message: rf.duplicateIdField,
                 },
               ],
-              message: 'Mã công thức đã tồn tại.',
+              message: rf.duplicateIdBanner,
             });
             return;
           }
@@ -180,16 +181,16 @@ export function AdminRecipeFormClient({
         }
         dispatch({
           type: 'SUBMIT_GENERIC_ERROR',
-          message: err.detail || 'Chưa lưu được. Nội dung đang nhập được giữ lại để bạn thử lại.',
+          message: err.detail || rf.saveGenericError,
         });
         return;
       }
       dispatch({
         type: 'SUBMIT_GENERIC_ERROR',
-        message: 'Không lưu được do mất kết nối. Nội dung của bạn vẫn được giữ trên màn. Thử lại.',
+        message: rf.saveNetworkError,
       });
     },
-    [],
+    [rf],
   );
 
   async function saveRecipe(options: { submitForReview?: boolean; navigateToPreview?: boolean } = {}) {
@@ -213,7 +214,7 @@ export function AdminRecipeFormClient({
           dispatch({
             type: 'SAVE_SUCCESS',
             recipe: created,
-            toastMessage: 'Đã lưu thay đổi.',
+            toastMessage: rf.noticeSaved,
           });
           router.replace(`/admin/recipes/${encodeURIComponent(created.id)}?saved=1`);
           return;
@@ -223,7 +224,7 @@ export function AdminRecipeFormClient({
         dispatch({
           type: 'SAVE_SUCCESS',
           recipe: created,
-          toastMessage: 'Đã tạo bản nháp.',
+          toastMessage: rf.noticeCreatedDraft,
         });
         if (typeof window !== 'undefined') {
           window.history?.replaceState?.(
@@ -240,7 +241,7 @@ export function AdminRecipeFormClient({
         dispatch({
           type: 'SAVE_SUCCESS',
           recipe: submitted,
-          toastMessage: 'Đã gửi công thức vào hàng chờ duyệt.',
+          toastMessage: rf.noticeSubmitted,
         });
         router.replace(`/admin/recipes/${encodeURIComponent(submitted.id)}?submitted=1`);
         return;
@@ -260,8 +261,8 @@ export function AdminRecipeFormClient({
             recipe: saved,
             toastMessage:
               saved.status === 'approved'
-                ? 'Đã lưu thay đổi công thức đang công khai.'
-                : 'Đã lưu thay đổi.',
+                ? rf.noticeSavedApproved
+                : rf.noticeSaved,
           });
           if (options.navigateToPreview) {
             router.push(`/admin/recipes/${encodeURIComponent(saved.id)}/preview`);
@@ -272,7 +273,7 @@ export function AdminRecipeFormClient({
         dispatch({
           type: 'SAVE_SUCCESS',
           recipe: saved,
-          toastMessage: 'Đã lưu thay đổi.',
+          toastMessage: rf.noticeSaved,
         });
       } else {
         if (state.baseVersion === null) {
@@ -293,7 +294,7 @@ export function AdminRecipeFormClient({
       dispatch({
         type: 'SAVE_SUCCESS',
         recipe: submitted,
-        toastMessage: 'Đã gửi công thức vào hàng chờ duyệt.',
+        toastMessage: rf.noticeSubmitted,
       });
     } catch (err) {
       await handleApiError(err, currentRecipeId);
@@ -332,13 +333,13 @@ export function AdminRecipeFormClient({
         reason: reason || undefined,
       });
       setWithdrawOpen(false);
-      applyStatusTransitionSuccess(updated, 'Đã ghi nhận quyết định. Đã rút công khai công thức.');
+      applyStatusTransitionSuccess(updated, adm.preview.withdrawSuccess);
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
-        setWithdrawError('Phiên quản trị đã hết hạn. Đăng nhập lại rồi thử lại.');
+        setWithdrawError(adm.common.sessionExpiredModalRetry);
         dispatch({
           type: 'SUBMIT_GENERIC_ERROR',
-          message: 'Phiên quản trị đã hết hạn. Đăng nhập lại để tiếp tục.',
+          message: rf.sessionExpiredShort,
         });
       } else if (err instanceof AdminApiError && err.status === 409) {
         setWithdrawOpen(false);
@@ -347,7 +348,7 @@ export function AdminRecipeFormClient({
         const msg =
           err instanceof AdminApiError
             ? err.detail
-            : 'Chưa rút công khai được. Vui lòng thử lại.';
+            : adm.preview.withdrawError;
         setWithdrawError(msg);
         dispatch({ type: 'SUBMIT_GENERIC_ERROR', message: msg });
       }
@@ -367,7 +368,7 @@ export function AdminRecipeFormClient({
       });
       applyStatusTransitionSuccess(
         updated,
-        'Đã chuyển về Bản nháp. Công thức vẫn chưa công khai cho tới khi được gửi duyệt và duyệt lại.',
+        rf.restoreDraftSuccess,
       );
     } catch (err) {
       await handleApiError(err, state.recipeId);
@@ -400,7 +401,7 @@ export function AdminRecipeFormClient({
       dispatch({
         type: 'LOAD_SERVER_RECIPE',
         recipe: latest,
-        toastMessage: `Đã tải bản mới nhất (phiên bản ${latest.version}).`,
+        toastMessage: formatMessage(rf.loadedLatestToast, { version: latest.version }),
       });
     } catch (err) {
       await handleApiError(err, state.recipeId);
@@ -442,7 +443,7 @@ export function AdminRecipeFormClient({
           className="inline-flex min-h-11 items-center gap-1.5 rounded-nb border-3 border-ink bg-white px-4 py-2 font-mono text-sm font-bold text-ink no-underline shadow-nb-sm hover:bg-paper"
         >
           <span aria-hidden="true">←</span>
-          <span>Công thức</span>
+          <span>{rf.backToRecipes}</span>
         </Link>
 
         <span
@@ -453,15 +454,20 @@ export function AdminRecipeFormClient({
 
         {state.mode === 'edit' && state.recipeId && (
           <span className="font-mono text-xs break-all text-ink-muted">
-            Mã: {state.recipeId} · Phiên bản {state.baseVersion ?? 0} ·{' '}
-            {state.dirty
-              ? 'Có thay đổi chưa lưu'
-              : `Lưu lúc ${formatAdminDateTime(state.baseUpdatedAt)}`}
+            {formatMessage(rf.metaLine, {
+              id: state.recipeId,
+              version: state.baseVersion ?? 0,
+              statusText: state.dirty
+                ? rf.dirtyStatus
+                : formatMessage(rf.savedAtStatus, {
+                    time: formatAdminDateTime(state.baseUpdatedAt),
+                  }),
+            })}
           </span>
         )}
         {state.mode === 'create' && (
           <span className="font-mono text-xs text-ink-muted">
-            {state.dirty ? 'Đang soạn (chưa lưu)' : 'Chưa lưu'}
+            {state.dirty ? rf.createDirty : rf.createClean}
           </span>
         )}
       </div>
@@ -470,7 +476,7 @@ export function AdminRecipeFormClient({
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex min-h-11 items-center gap-1.5 rounded-nb border-3 border-ink bg-yellow px-4 py-2 font-mono text-sm font-bold text-ink shadow-nb-sm">
           <span aria-hidden="true">✓</span>
-          <span>Soạn thảo</span>
+          <span>{rf.tabEditor}</span>
         </span>
         {previewHref ? (
           <button
@@ -478,20 +484,22 @@ export function AdminRecipeFormClient({
             onClick={handleOpenPreview}
             className="inline-flex min-h-11 cursor-pointer items-center rounded-nb border-3 border-ink bg-white px-4 py-2 font-mono text-sm font-bold text-ink shadow-nb-sm hover:bg-paper"
           >
-            Xem trước
+            {rf.tabPreview}
           </button>
         ) : (
           <span
             aria-disabled="true"
             className="inline-flex min-h-11 items-center rounded-nb border-2 border-ink/40 bg-disabled-bg px-4 py-2 font-mono text-sm font-bold text-ink-muted"
           >
-            Xem trước (lưu nháp trước)
+            {rf.tabPreviewDisabled}
           </span>
         )}
       </div>
 
       <h1 className="!m-0 font-display text-xl leading-tight font-extrabold break-words text-ink md:text-2xl">
-        {state.mode === 'create' ? 'Tạo công thức mới' : `Sửa: ${state.form.title || state.recipeId}`}
+        {state.mode === 'create'
+          ? rf.headingCreate
+          : formatMessage(rf.headingEdit, { title: state.form.title || state.recipeId || '' })}
       </h1>
 
       {activeToast && <Toast tone={activeToast.tone} message={activeToast.message} />}
@@ -508,7 +516,7 @@ export function AdminRecipeFormClient({
             i
           </span>
           <p className="!m-0 min-w-0 flex-1 break-words">
-            Đã khôi phục nội dung đang soạn trước đó trên trình duyệt. Bấm Lưu để ghi lên máy chủ.
+            {rf.draftRestoredBanner}
           </p>
         </div>
       )}
@@ -530,12 +538,18 @@ export function AdminRecipeFormClient({
               </span>
               <div className="min-w-0 flex-1">
                 <p className="!m-0 font-bold text-ink">
-                  Nội dung đã thay đổi. Hãy xem lại trước khi tiếp tục.
+                  {rf.conflictTitle}
                 </p>
                 <p className="!m-0 mt-1 font-mono text-xs text-ink-muted">
                   {state.conflictServerRecipe
-                    ? `Bạn đang sửa từ phiên bản ${state.baseVersion ?? '?'}, máy chủ hiện ở phiên bản ${state.conflictServerRecipe.version} (cập nhật ${formatAdminDateTime(state.conflictServerRecipe.updatedAt)}).`
-                    : `Bạn đang sửa từ phiên bản ${state.baseVersion ?? '?'}. Không tải được chi tiết bản mới nhất từ máy chủ; bạn có thể thử tải lại để xem khác biệt hoặc tải bản mới.`}
+                    ? formatMessage(rf.conflictWithServer, {
+                        baseVersion: state.baseVersion ?? '?',
+                        serverVersion: state.conflictServerRecipe.version,
+                        updatedAt: formatAdminDateTime(state.conflictServerRecipe.updatedAt),
+                      })
+                    : formatMessage(rf.conflictWithoutServer, {
+                        baseVersion: state.baseVersion ?? '?',
+                      })}
                 </p>
               </div>
             </div>
@@ -549,7 +563,7 @@ export function AdminRecipeFormClient({
                   onClick={() => dispatch({ type: 'SET_LOAD_NEW_CONFIRM', open: true })}
                   className="px-4 py-2 text-sm"
                 >
-                  Tải bản mới
+                  {rf.loadNewButton}
                 </Button>
               )}
               {state.conflictServerRecipe ? (
@@ -560,7 +574,7 @@ export function AdminRecipeFormClient({
                   onClick={() => dispatch({ type: 'TOGGLE_DIFF' })}
                   className="px-4 py-2 text-sm"
                 >
-                  {state.diffOpen ? 'Ẩn khác biệt' : 'Xem khác biệt'}
+                  {state.diffOpen ? rf.hideDiffButton : rf.showDiffButton}
                 </Button>
               ) : (
                 state.recipeId && (
@@ -571,7 +585,7 @@ export function AdminRecipeFormClient({
                     onClick={() => void handleRetryFetchConflictLatest()}
                     className="px-4 py-2 text-sm"
                   >
-                    Thử tải lại bản mới
+                    {rf.retryLoadLatest}
                   </Button>
                 )
               )}
@@ -582,7 +596,7 @@ export function AdminRecipeFormClient({
                 onClick={() => dispatch({ type: 'KEEP_LOCAL_ON_CONFLICT' })}
                 className="px-4 py-2 text-sm"
               >
-                Giữ bản của tôi
+                {rf.keepLocalButton}
               </Button>
             </div>
           </div>
@@ -590,11 +604,13 @@ export function AdminRecipeFormClient({
           {state.loadNewConfirmOpen && (
             <div className="flex flex-col gap-2.5 rounded-nb border-3 border-red bg-error-bg p-3">
               <p className="!m-0 text-sm font-bold text-ink">
-                Cảnh báo: Tải bản mới từ máy chủ
-                {state.conflictServerRecipe
-                  ? ` (phiên bản ${state.conflictServerRecipe.version})`
-                  : ''}{' '}
-                sẽ bỏ toàn bộ thay đổi chưa lưu bạn đang nhập trên màn. Tiếp tục?
+                {formatMessage(rf.confirmLoadNewWarning, {
+                  versionSuffix: state.conflictServerRecipe
+                    ? formatMessage(rf.confirmLoadNewVersionSuffix, {
+                        version: state.conflictServerRecipe.version,
+                      })
+                    : '',
+                })}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -604,7 +620,7 @@ export function AdminRecipeFormClient({
                   onClick={() => void handleConfirmLoadLatest()}
                   className="px-4 py-2 text-sm"
                 >
-                  Xác nhận tải bản mới
+                  {rf.confirmLoadNewButton}
                 </Button>
                 <Button
                   type="button"
@@ -613,7 +629,7 @@ export function AdminRecipeFormClient({
                   onClick={() => dispatch({ type: 'SET_LOAD_NEW_CONFIRM', open: false })}
                   className="px-4 py-2 text-sm"
                 >
-                  Hủy
+                  {adm.common.cancel}
                 </Button>
               </div>
             </div>
@@ -622,14 +638,16 @@ export function AdminRecipeFormClient({
           {state.diffOpen && state.conflictServerRecipe && (
             <div className="flex flex-col gap-2 rounded-nb border-3 border-ink bg-white p-3.5">
               <p className="!m-0 font-display text-sm font-extrabold text-ink">
-                So sánh khác biệt (Bản bạn đang sửa vs Máy chủ v{state.conflictServerRecipe.version})
+                {formatMessage(rf.diffHeading, {
+                  version: state.conflictServerRecipe.version,
+                })}
               </p>
               <div className="divide-y-2 divide-ink/20">
                 {diffEntries.map((entry) => (
                   <div key={entry.label} className="grid grid-cols-1 gap-2 py-2.5 md:grid-cols-2">
                     <div>
                       <div className="font-mono text-xs font-bold text-ink-muted">
-                        {entry.label} (Bản của bạn)
+                        {formatMessage(rf.diffYoursLabel, { label: entry.label })}
                       </div>
                       <pre className="!m-0 mt-1 whitespace-pre-wrap font-body text-sm break-words text-ink">
                         {entry.yours}
@@ -637,7 +655,7 @@ export function AdminRecipeFormClient({
                     </div>
                     <div>
                       <div className="font-mono text-xs font-bold text-ink-muted">
-                        {entry.label} (Máy chủ mới nhất)
+                        {formatMessage(rf.diffServerLabel, { label: entry.label })}
                       </div>
                       <pre className="!m-0 mt-1 whitespace-pre-wrap font-body text-sm break-words text-ink">
                         {entry.server}
@@ -668,7 +686,7 @@ export function AdminRecipeFormClient({
             <div className="min-w-0 flex-1">
               <p className="!m-0 font-bold break-words text-ink">{state.submitError}</p>
               <p className="!m-0 mt-0.5 text-xs text-ink-muted">
-                Chưa lưu được. Nội dung đang nhập được giữ lại để bạn thử lại.
+                {rf.saveErrorHint}
               </p>
             </div>
           </div>
@@ -680,7 +698,7 @@ export function AdminRecipeFormClient({
             onClick={() => void saveRecipe()}
             className="shrink-0 px-4 py-2 text-sm shadow-nb-sm"
           >
-            Thử lại
+            {adm.common.retry}
           </Button>
         </div>
       )}
@@ -697,7 +715,7 @@ export function AdminRecipeFormClient({
         <div className="flex min-w-0 flex-col gap-5 lg:col-span-8">
           <Card className="flex flex-col gap-4">
             <h2 className="!m-0 font-display text-lg font-extrabold text-ink">
-              Thông tin chung
+              {rf.sectionGeneral}
             </h2>
 
             {state.mode === 'create' && (
@@ -707,8 +725,8 @@ export function AdminRecipeFormClient({
                     <Input
                       id="recipe-id"
                       name="id"
-                      label="Mã công thức (slug) *"
-                      placeholder="vi-du: canh-ca-chua-trung"
+                      label={rf.idLabel}
+                      placeholder={rf.idPlaceholder}
                       value={state.form.id}
                       onChange={(e) =>
                         dispatch({ type: 'SET_FIELD', field: 'id', value: e.target.value })
@@ -729,11 +747,11 @@ export function AdminRecipeFormClient({
                     }}
                     className="px-3.5 py-2.5 text-sm shadow-nb-sm"
                   >
-                    Tạo mã từ tên
+                    {rf.generateSlugButton}
                   </Button>
                 </div>
                 <p className="!m-0 text-xs text-ink-muted">
-                  3–64 ký tự thường a-z, 0-9 hoặc dấu gạch ngang (-). Không đổi được sau khi tạo.
+                  {rf.idHint}
                 </p>
               </div>
             )}
@@ -741,8 +759,8 @@ export function AdminRecipeFormClient({
             <Input
               id="recipe-title"
               name="title"
-              label="Tên món *"
-              placeholder="Ví dụ: Canh cà chua trứng"
+              label={rf.titleLabel}
+              placeholder={rf.titlePlaceholder}
               value={state.form.title}
               onChange={(e) =>
                 dispatch({ type: 'SET_FIELD', field: 'title', value: e.target.value })
@@ -757,7 +775,7 @@ export function AdminRecipeFormClient({
                   htmlFor="recipe-language"
                   className="font-display text-sm leading-[normal] font-bold text-ink"
                 >
-                  Ngôn ngữ nội dung *
+                  {rf.languageLabel}
                 </label>
                 <select
                   id="recipe-language"
@@ -778,8 +796,8 @@ export function AdminRecipeFormClient({
                     state.fieldErrors.language ? 'border-red' : 'border-ink',
                   ].join(' ')}
                 >
-                  <option value="vi">Tiếng Việt (vi)</option>
-                  <option value="en">Tiếng Anh (en)</option>
+                  <option value="vi">{rf.languageVi}</option>
+                  <option value="en">{rf.languageEn}</option>
                 </select>
                 {state.fieldErrors.language && (
                   <p
@@ -796,7 +814,7 @@ export function AdminRecipeFormClient({
                   htmlFor="recipe-cuisine"
                   className="font-display text-sm leading-[normal] font-bold text-ink"
                 >
-                  Nhóm ẩm thực *
+                  {rf.cuisineLabel}
                 </label>
                 <select
                   id="recipe-cuisine"
@@ -813,7 +831,7 @@ export function AdminRecipeFormClient({
                     state.fieldErrors.cuisineId ? 'border-red' : 'border-ink',
                   ].join(' ')}
                 >
-                  <option value="">— Chọn nhóm ẩm thực —</option>
+                  <option value="">{rf.cuisineEmptyOption}</option>
                   {catalog.cuisines.map((c) => (
                     <option key={c.id} value={c.id}>
                       {pickLocalizedName(c, 'vi') ?? c.id}
@@ -835,8 +853,8 @@ export function AdminRecipeFormClient({
                 name="servings"
                 type="text"
                 inputMode="numeric"
-                label="Khẩu phần *"
-                placeholder="Ví dụ: 4"
+                label={rf.servingsLabel}
+                placeholder={rf.servingsPlaceholder}
                 value={state.form.servings}
                 onChange={(e) =>
                   dispatch({ type: 'SET_FIELD', field: 'servings', value: e.target.value })
@@ -849,7 +867,7 @@ export function AdminRecipeFormClient({
 
           <Card className="flex flex-col gap-4">
             <h2 className="!m-0 font-display text-lg font-extrabold text-ink">
-              Nguồn &amp; ghi chú nội bộ
+              {rf.sectionSource}
             </h2>
 
             {state.fieldErrors.source && (
@@ -861,8 +879,8 @@ export function AdminRecipeFormClient({
             <Input
               id="recipe-source-title"
               name="source.title"
-              label="Tên nguồn *"
-              placeholder="Ví dụ: Vicky Pham — Tomato Egg Drop Soup"
+              label={rf.sourceTitleLabel}
+              placeholder={rf.sourceTitlePlaceholder}
               value={state.form.sourceTitle}
               onChange={(e) =>
                 dispatch({ type: 'SET_FIELD', field: 'sourceTitle', value: e.target.value })
@@ -875,8 +893,8 @@ export function AdminRecipeFormClient({
               id="recipe-source-url"
               name="source.url"
               type="url"
-              label="Liên kết nguồn (HTTPS) *"
-              placeholder="https://example.com/cong-thuc"
+              label={rf.sourceUrlLabel}
+              placeholder={rf.sourceUrlPlaceholder}
               value={state.form.sourceUrl}
               onChange={(e) =>
                 dispatch({ type: 'SET_FIELD', field: 'sourceUrl', value: e.target.value })
@@ -889,7 +907,7 @@ export function AdminRecipeFormClient({
               id="recipe-source-accessed"
               name="source.accessedOn"
               type="date"
-              label="Ngày truy cập nguồn"
+              label={rf.sourceAccessedLabel}
               value={state.form.sourceAccessedOn}
               onChange={(e) =>
                 dispatch({
@@ -907,7 +925,7 @@ export function AdminRecipeFormClient({
                 htmlFor="recipe-review-notes"
                 className="font-display text-sm leading-[normal] font-bold text-ink"
               >
-                Ghi chú duyệt / nội bộ (không công khai)
+                {rf.reviewNotesLabel}
               </label>
               <textarea
                 id="recipe-review-notes"
@@ -921,7 +939,7 @@ export function AdminRecipeFormClient({
                     value: e.target.value,
                   })
                 }
-                placeholder="Mỗi dòng một ghi chú. Phải xóa trống trước khi PO duyệt công khai."
+                placeholder={rf.reviewNotesPlaceholder}
                 disabled={state.submitting}
                 aria-invalid={state.fieldErrors.reviewNotes ? true : undefined}
                 aria-describedby={
@@ -947,10 +965,12 @@ export function AdminRecipeFormClient({
           <Card className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="!m-0 font-display text-lg font-extrabold text-ink">
-                Nguyên liệu *
+                {rf.sectionIngredients}
               </h2>
               <span className="font-mono text-xs text-ink-muted">
-                {state.form.ingredients.length} dòng
+                {formatMessage(rf.ingredientRowCount, {
+                  count: state.form.ingredients.length,
+                })}
               </span>
             </div>
 
@@ -984,14 +1004,14 @@ export function AdminRecipeFormClient({
                           {idx + 1}
                         </span>
                         <span className="font-display text-base font-bold break-words text-ink">
-                          {row.ingredientName || 'Chưa chọn nguyên liệu'}
+                          {row.ingredientName || rf.ingredientUnselected}
                         </span>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          aria-label={`Đưa nguyên liệu ${idx + 1} lên`}
+                          aria-label={formatMessage(rf.moveIngredientUp, { index: idx + 1 })}
                           disabled={state.submitting || idx === 0}
                           onClick={() =>
                             dispatch({ type: 'MOVE_INGREDIENT', index: idx, direction: 'up' })
@@ -1002,7 +1022,7 @@ export function AdminRecipeFormClient({
                         </button>
                         <button
                           type="button"
-                          aria-label={`Đưa nguyên liệu ${idx + 1} xuống`}
+                          aria-label={formatMessage(rf.moveIngredientDown, { index: idx + 1 })}
                           disabled={
                             state.submitting || idx === state.form.ingredients.length - 1
                           }
@@ -1015,12 +1035,12 @@ export function AdminRecipeFormClient({
                         </button>
                         <button
                           type="button"
-                          aria-label={`Xóa nguyên liệu ${idx + 1}`}
+                          aria-label={formatMessage(rf.removeIngredient, { index: idx + 1 })}
                           disabled={state.submitting}
                           onClick={() => dispatch({ type: 'REMOVE_INGREDIENT', index: idx })}
                           className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-2 border-ink bg-white px-3 font-mono text-xs font-bold text-ink hover:bg-error-bg disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-ink-muted"
                         >
-                          × Xóa
+                          {rf.removeRow}
                         </button>
                       </div>
                     </div>
@@ -1036,8 +1056,8 @@ export function AdminRecipeFormClient({
                       m={viMessages}
                       mode="catalog"
                       inputId={`ing-${idx}-combobox`}
-                      label={`Chọn nguyên liệu #${idx + 1} *`}
-                      placeholder="Gõ tên tiếng Việt, tiếng Anh hoặc tên khác…"
+                      label={formatMessage(rf.selectIngredientLabel, { index: idx + 1 })}
+                      placeholder={rf.selectIngredientPlaceholder}
                       hint={null}
                       ingredients={catalog.ingredients}
                       selectedIds={EMPTY_SET}
@@ -1061,8 +1081,8 @@ export function AdminRecipeFormClient({
                         <Input
                           id={`ing-${idx}-amount`}
                           name={`ingredients[${idx}].amountText`}
-                          label="Lượng *"
-                          placeholder="Ví dụ: 3, 1–2, 1/2, vừa đủ"
+                          label={rf.amountLabel}
+                          placeholder={rf.amountPlaceholder}
                           value={row.amountText}
                           onChange={(e) =>
                             dispatch({
@@ -1081,7 +1101,7 @@ export function AdminRecipeFormClient({
                           htmlFor={`ing-${idx}-unit`}
                           className="font-display text-sm leading-[normal] font-bold text-ink"
                         >
-                          Đơn vị
+                          {rf.unitLabel}
                         </label>
                         <select
                           id={`ing-${idx}-unit`}
@@ -1102,7 +1122,7 @@ export function AdminRecipeFormClient({
                             unitError ? 'border-red' : 'border-ink',
                           ].join(' ')}
                         >
-                          <option value="">Không có đơn vị</option>
+                          <option value="">{rf.noUnitOption}</option>
                           {catalog.units.map((u) => (
                             <option key={u.id} value={u.id}>
                               {pickLocalizedName(u, 'vi') ?? u.id}
@@ -1124,7 +1144,7 @@ export function AdminRecipeFormClient({
                           htmlFor={`ing-${idx}-role`}
                           className="font-display text-sm leading-[normal] font-bold text-ink"
                         >
-                          Vai trò *
+                          {rf.roleLabel}
                         </label>
                         <select
                           id={`ing-${idx}-role`}
@@ -1147,8 +1167,8 @@ export function AdminRecipeFormClient({
                             roleError ? 'border-red' : 'border-ink',
                           ].join(' ')}
                         >
-                          <option value="main">Chính</option>
-                          <option value="secondary">Phụ</option>
+                          <option value="main">{rf.roleMain}</option>
+                          <option value="secondary">{rf.roleSecondary}</option>
                         </select>
                         {roleError && (
                           <p
@@ -1181,7 +1201,7 @@ export function AdminRecipeFormClient({
                           disabled={state.submitting}
                           className="size-6 cursor-pointer rounded-nb border-2 border-ink accent-yellow"
                         />
-                        <span>Tùy chọn (không bắt buộc có trong bếp khi đối chiếu)</span>
+                        <span>{rf.optionalLabel}</span>
                       </label>
                       {optionalError && (
                         <p className="!m-0 rounded-nb bg-error-bg px-2 py-0.5 text-sm text-ink">
@@ -1203,7 +1223,7 @@ export function AdminRecipeFormClient({
                   dispatch({ type: 'ADD_INGREDIENT', rowKey: nextFormRowKey('ing') })
                 }
               >
-                + Thêm nguyên liệu
+                {rf.addIngredientButton}
               </Button>
             </div>
           </Card>
@@ -1212,10 +1232,10 @@ export function AdminRecipeFormClient({
           <Card className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="!m-0 font-display text-lg font-extrabold text-ink">
-                Các bước nấu *
+                {rf.sectionSteps}
               </h2>
               <span className="font-mono text-xs text-ink-muted">
-                {state.form.steps.length} bước
+                {formatMessage(rf.stepRowCount, { count: state.form.steps.length })}
               </span>
             </div>
 
@@ -1245,13 +1265,13 @@ export function AdminRecipeFormClient({
                         <span className="grid size-8 place-items-center rounded-nb border-2 border-ink bg-yellow font-display text-sm font-extrabold text-ink">
                           {idx + 1}
                         </span>
-                        <span>Bước {idx + 1} *</span>
+                        <span>{formatMessage(rf.stepLabel, { index: idx + 1 })}</span>
                       </label>
 
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          aria-label={`Đưa bước ${idx + 1} lên`}
+                          aria-label={formatMessage(rf.moveStepUp, { index: idx + 1 })}
                           disabled={state.submitting || idx === 0}
                           onClick={() =>
                             dispatch({ type: 'MOVE_STEP', index: idx, direction: 'up' })
@@ -1262,7 +1282,7 @@ export function AdminRecipeFormClient({
                         </button>
                         <button
                           type="button"
-                          aria-label={`Đưa bước ${idx + 1} xuống`}
+                          aria-label={formatMessage(rf.moveStepDown, { index: idx + 1 })}
                           disabled={state.submitting || idx === state.form.steps.length - 1}
                           onClick={() =>
                             dispatch({ type: 'MOVE_STEP', index: idx, direction: 'down' })
@@ -1273,12 +1293,12 @@ export function AdminRecipeFormClient({
                         </button>
                         <button
                           type="button"
-                          aria-label={`Xóa bước ${idx + 1}`}
+                          aria-label={formatMessage(rf.removeStep, { index: idx + 1 })}
                           disabled={state.submitting}
                           onClick={() => dispatch({ type: 'REMOVE_STEP', index: idx })}
                           className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-2 border-ink bg-white px-3 font-mono text-xs font-bold text-ink hover:bg-error-bg disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-ink-muted"
                         >
-                          × Xóa
+                          {rf.removeRow}
                         </button>
                       </div>
                     </div>
@@ -1295,7 +1315,7 @@ export function AdminRecipeFormClient({
                           content: e.target.value,
                         })
                       }
-                      placeholder={`Nhập hướng dẫn bước ${idx + 1}…`}
+                      placeholder={formatMessage(rf.stepPlaceholder, { index: idx + 1 })}
                       disabled={state.submitting}
                       aria-invalid={stepError ? true : undefined}
                       aria-describedby={stepError ? `step-${idx}-error` : undefined}
@@ -1325,7 +1345,7 @@ export function AdminRecipeFormClient({
                 disabled={state.submitting}
                 onClick={() => dispatch({ type: 'ADD_STEP', rowKey: nextFormRowKey('step') })}
               >
-                + Thêm bước
+                {rf.addStepButton}
               </Button>
             </div>
           </Card>
@@ -1334,10 +1354,10 @@ export function AdminRecipeFormClient({
         {/* Cột Xuất bản & Thao tác trạng thái */}
         <div className="lg:sticky lg:top-24 lg:col-span-4">
           <Card className="flex flex-col gap-4">
-            <h2 className="!m-0 font-display text-lg font-extrabold text-ink">Xuất bản</h2>
+            <h2 className="!m-0 font-display text-lg font-extrabold text-ink">{rf.publishHeading}</h2>
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-nb border-2 border-ink bg-paper px-3 py-2.5">
-              <span className="font-display text-sm font-bold text-ink">Trạng thái hiện tại</span>
+              <span className="font-display text-sm font-bold text-ink">{rf.currentStatusLabel}</span>
               <span
                 className={`inline-flex items-center rounded-nb border-2 border-black px-2.5 py-0.5 font-mono text-xs font-bold text-black ${statusMeta.badgeClass}`}
               >
@@ -1354,7 +1374,7 @@ export function AdminRecipeFormClient({
                   onClick={() => void saveRecipe({ submitForReview: true })}
                   className="w-full enabled:!bg-orange"
                 >
-                  {state.submitting ? 'Đang xử lý…' : 'Gửi duyệt'}
+                  {state.submitting ? rf.submitting : rf.submitForReview}
                 </Button>
                 <Button
                   type="submit"
@@ -1363,7 +1383,7 @@ export function AdminRecipeFormClient({
                   aria-busy={state.submitting || undefined}
                   className="w-full"
                 >
-                  {state.submitting ? 'Đang lưu…' : 'Lưu nháp'}
+                  {state.submitting ? rf.saving : rf.saveDraft}
                 </Button>
               </>
             )}
@@ -1375,7 +1395,7 @@ export function AdminRecipeFormClient({
                     href={`/admin/review/${encodeURIComponent(state.recipeId)}`}
                     className="inline-flex min-h-11 w-full items-center justify-center rounded-nb border-3 border-black bg-orange px-6 py-3 font-mono text-[15px] leading-[normal] font-bold tracking-[0.02em] text-black no-underline shadow-nb hover:shadow-nb-hover"
                   >
-                    Mở màn duyệt →
+                    {rf.openReview}
                   </Link>
                 )}
                 <Button
@@ -1385,7 +1405,7 @@ export function AdminRecipeFormClient({
                   aria-busy={state.submitting || undefined}
                   className="w-full"
                 >
-                  {state.submitting ? 'Đang lưu…' : 'Lưu thay đổi'}
+                  {state.submitting ? rf.saving : rf.saveChanges}
                 </Button>
               </>
             )}
@@ -1399,7 +1419,7 @@ export function AdminRecipeFormClient({
                   onClick={() => void handleRestoreToDraft()}
                   className="w-full enabled:!bg-orange"
                 >
-                  {state.submitting ? 'Đang chuyển…' : 'Chuyển về bản nháp'}
+                  {state.submitting ? rf.moving : rf.moveToDraft}
                 </Button>
                 <Button
                   type="submit"
@@ -1408,7 +1428,7 @@ export function AdminRecipeFormClient({
                   aria-busy={state.submitting || undefined}
                   className="w-full"
                 >
-                  {state.submitting ? 'Đang lưu…' : 'Lưu thay đổi'}
+                  {state.submitting ? rf.saving : rf.saveChanges}
                 </Button>
               </>
             )}
@@ -1422,7 +1442,7 @@ export function AdminRecipeFormClient({
                   aria-busy={state.submitting || undefined}
                   className="w-full"
                 >
-                  {state.submitting ? 'Đang lưu…' : 'Lưu thay đổi'}
+                  {state.submitting ? rf.saving : rf.saveChanges}
                 </Button>
                 <Button
                   type="button"
@@ -1434,7 +1454,7 @@ export function AdminRecipeFormClient({
                   }}
                   className="w-full"
                 >
-                  Rút công khai
+                  {rf.withdraw}
                 </Button>
               </>
             )}
@@ -1448,7 +1468,7 @@ export function AdminRecipeFormClient({
                   onClick={() => void handleRestoreToDraft()}
                   className="w-full enabled:!bg-orange"
                 >
-                  {state.submitting ? 'Đang khôi phục…' : 'Khôi phục về nháp'}
+                  {state.submitting ? rf.restoring : rf.restoreToDraft}
                 </Button>
                 <Button
                   type="submit"
@@ -1457,7 +1477,7 @@ export function AdminRecipeFormClient({
                   aria-busy={state.submitting || undefined}
                   className="w-full"
                 >
-                  {state.submitting ? 'Đang lưu…' : 'Lưu thay đổi'}
+                  {state.submitting ? rf.saving : rf.saveChanges}
                 </Button>
               </>
             )}
@@ -1470,20 +1490,20 @@ export function AdminRecipeFormClient({
                 onClick={handleOpenPreview}
                 className="w-full"
               >
-                Xem trước
+                {rf.tabPreview}
               </Button>
             )}
 
             <p className="!m-0 text-xs leading-normal text-ink-muted">
               {state.status === 'approved'
-                ? 'Chỉnh sửa trên công thức đã công bố sẽ cập nhật trực tiếp bản công khai sau khi lưu. Rút công khai sẽ ẩn ngay khỏi trang tìm kiếm và chi tiết công khai.'
+                ? rf.statusHelpApproved
                 : state.status === 'pending_review'
-                  ? 'Công thức đang chờ PO duyệt. Mở màn duyệt để Chấp nhận và xuất bản hoặc Từ chối kèm lý do.'
+                  ? rf.statusHelpPending
                   : state.status === 'rejected'
-                    ? 'Công thức đã bị từ chối. Chuyển về Bản nháp để chỉnh sửa rồi gửi duyệt lại.'
+                    ? rf.statusHelpRejected
                     : state.status === 'withdrawn'
-                      ? 'Công thức đã rút chỉ khôi phục được về Bản nháp, sau đó phải gửi duyệt và duyệt lại mới công khai.'
-                      : 'Công thức ở Bản nháp chưa hiển thị công khai. Bấm Gửi duyệt để đưa vào hàng chờ duyệt.'}
+                      ? rf.statusHelpWithdrawn
+                      : rf.statusHelpDraft}
             </p>
           </Card>
         </div>
@@ -1505,12 +1525,12 @@ export function AdminRecipeFormClient({
       <AdminModal
         open={previewPromptOpen}
         titleId="admin-preview-unsaved-title"
-        title="Xem trước bản đã lưu?"
+        title={rf.previewModalTitle}
         onClose={() => setPreviewPromptOpen(false)}
         initialFocusId="admin-preview-save-btn"
       >
         <p className="!m-0 text-sm leading-normal text-ink">
-          Bạn đang có thay đổi chưa lưu trên biểu mẫu. Trang xem trước chỉ hiển thị dữ liệu đã lưu trên máy chủ.
+          {rf.previewModalBody}
         </p>
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
           <Button
@@ -1523,7 +1543,7 @@ export function AdminRecipeFormClient({
               void saveRecipe({ navigateToPreview: true });
             }}
           >
-            Lưu thay đổi &amp; xem trước
+            {rf.previewSaveAndOpen}
           </Button>
           {previewHref && (
             <Button
@@ -1535,7 +1555,7 @@ export function AdminRecipeFormClient({
                 router.push(previewHref);
               }}
             >
-              Xem bản đã lưu
+              {rf.previewOpenSaved}
             </Button>
           )}
           <Button
@@ -1543,7 +1563,7 @@ export function AdminRecipeFormClient({
             variant="secondary"
             onClick={() => setPreviewPromptOpen(false)}
           >
-            Ở lại soạn
+            {rf.previewStay}
           </Button>
         </div>
       </AdminModal>

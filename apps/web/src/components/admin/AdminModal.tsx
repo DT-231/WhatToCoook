@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { getAdminMessages } from '@/lib/i18n';
 
 type Props = {
   open: boolean;
@@ -19,7 +20,7 @@ export function AdminModal({
   titleId,
   title,
   onClose,
-  closeLabel = 'Đóng hộp thoại',
+  closeLabel = getAdminMessages().common.closeDialog,
   initialFocusId,
   maxWidthClassName = 'max-w-[580px]',
   children,

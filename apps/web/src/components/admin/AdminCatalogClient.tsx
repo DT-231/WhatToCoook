@@ -48,6 +48,7 @@ import {
 import { AdminApiError } from '@/lib/admin/clientAuth';
 import { clearAdminDraft, readAdminDraft, writeAdminDraft } from '@/lib/admin/draftStore';
 import { useRegisterUnsavedChanges, useUnsavedNavigation } from '@/lib/admin/unsavedChanges';
+import { formatMessage, getAdminMessages } from '@/lib/i18n';
 
 const PAGE_SIZE = 20;
 
@@ -64,47 +65,52 @@ const TAB_META: Record<
     emptyText: string;
     emptyFilterText: string;
   }
-> = {
-  ingredients: {
-    label: 'Nguyên liệu',
-    heading: 'Danh mục',
-    countSuffix: 'nguyên liệu',
-    addLabel: '+ Thêm nguyên liệu',
-    searchPlaceholder: 'Tìm nguyên liệu (VI/EN, alias)…',
-    refHeader: 'THAM CHIẾU',
-    refUnit: 'công thức',
-    emptyText: 'Chưa có nguyên liệu nào trong danh mục.',
-    emptyFilterText: 'Không tìm thấy nguyên liệu phù hợp với từ khóa hiện tại.',
-  },
-  units: {
-    label: 'Đơn vị',
-    heading: 'Đơn vị',
-    countSuffix: 'đơn vị VI/EN',
-    addLabel: '+ Thêm đơn vị',
-    searchPlaceholder: 'Tìm đơn vị (VI/EN)…',
-    refHeader: 'THAM CHIẾU',
-    refUnit: 'công thức',
-    emptyText: 'Chưa có đơn vị nào trong danh mục.',
-    emptyFilterText: 'Không tìm thấy đơn vị phù hợp với từ khóa hiện tại.',
-  },
-  cuisines: {
-    label: 'Nhóm ẩm thực',
-    heading: 'Nhóm ẩm thực',
-    countSuffix: 'nhóm ẩm thực',
-    addLabel: '+ Thêm nhóm',
-    searchPlaceholder: 'Tìm nhóm ẩm thực (VI/EN)…',
-    refHeader: 'SỐ MÓN',
-    refUnit: 'món',
-    emptyText: 'Chưa có nhóm ẩm thực nào trong danh mục.',
-    emptyFilterText: 'Không tìm thấy nhóm ẩm thực phù hợp với từ khóa hiện tại.',
-  },
-};
+> = (() => {
+  const c = getAdminMessages().catalog;
+  return {
+    ingredients: {
+      label: c.tabIngredients,
+      heading: c.headingIngredients,
+      countSuffix: c.countIngredients,
+      addLabel: c.addIngredients,
+      searchPlaceholder: c.searchIngredients,
+      refHeader: c.refHeader,
+      refUnit: c.refUnit,
+      emptyText: c.emptyIngredients,
+      emptyFilterText: c.emptyFilterIngredients,
+    },
+    units: {
+      label: c.tabUnits,
+      heading: c.headingUnits,
+      countSuffix: c.countUnits,
+      addLabel: c.addUnits,
+      searchPlaceholder: c.searchUnits,
+      refHeader: c.refHeader,
+      refUnit: c.refUnit,
+      emptyText: c.emptyUnits,
+      emptyFilterText: c.emptyFilterUnits,
+    },
+    cuisines: {
+      label: c.tabCuisines,
+      heading: c.headingCuisines,
+      countSuffix: c.countCuisines,
+      addLabel: c.addCuisines,
+      searchPlaceholder: c.searchCuisines,
+      refHeader: c.cuisineRefHeader,
+      refUnit: c.cuisineRefUnit,
+      emptyText: c.emptyCuisines,
+      emptyFilterText: c.emptyFilterCuisines,
+    },
+  };
+})();
 
 const TABS: readonly CatalogTab[] = ['ingredients', 'units', 'cuisines'];
 
 type CatalogRow = AdminCatalogIngredient | AdminCatalogRef;
 
 export function AdminCatalogClient() {
+  const adm = getAdminMessages();
+  const c = adm.catalog;
   const { requestLeave } = useUnsavedNavigation();
 
   const [tab, setTab] = useState<CatalogTab>('ingredients');
@@ -203,14 +209,15 @@ export function AdminCatalogClient() {
       })
       .catch((err) => {
         if (reqId !== requestCounterRef.current) return;
+        const catalogAdm = getAdminMessages();
         if (err instanceof AdminApiError && err.status === 401) {
-          setLoadError('Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi bấm Thử lại để tải danh mục.');
+          setLoadError(catalogAdm.common.sessionExpiredReload);
           return;
         }
         setLoadError(
           err instanceof AdminApiError && err.status === 400
             ? err.detail
-            : 'Chưa tải được danh mục. Vui lòng thử lại.',
+            : catalogAdm.catalog.loadError,
         );
       })
       .finally(() => {
@@ -325,7 +332,7 @@ export function AdminCatalogClient() {
     const clientErrors = validateCatalogFormClient(formState);
     if (Object.keys(clientErrors).length > 0) {
       setFieldErrors(clientErrors);
-      setFormError('Vui lòng kiểm tra lại các trường đánh dấu lỗi.');
+      setFormError(c.validationError);
       return;
     }
 
@@ -391,15 +398,15 @@ export function AdminCatalogClient() {
       setDefaultAvailableWarning(warnings.length > 0 ? warnings.join(' ') : null);
       setToast({
         tone: 'success',
-        message: wasCreate ? `Đã thêm "${savedLabel}".` : `Đã lưu thay đổi "${savedLabel}".`,
+        message: wasCreate
+          ? formatMessage(c.createSuccess, { name: savedLabel })
+          : formatMessage(c.updateSuccess, { name: savedLabel }),
       });
       triggerReload();
     } catch (err) {
       if (err instanceof AdminApiError) {
         if (err.status === 401) {
-          setFormError(
-            'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại trên hộp thoại — nội dung đang nhập vẫn được giữ.',
-          );
+          setFormError(c.saveConflictSession);
           return;
         }
         if (err.code === 'STALE_VERSION') {
@@ -416,7 +423,7 @@ export function AdminCatalogClient() {
         setFieldErrors(mapped);
         setFormError(err.detail);
       } else {
-        setFormError('Chưa lưu được. Nội dung đang nhập được giữ lại để bạn thử lại.');
+        setFormError(c.saveErrorFallback);
       }
     } finally {
       setSaving(false);
@@ -428,7 +435,7 @@ export function AdminCatalogClient() {
     resetFormErrors();
     setFormState(createEditItemFormState(tab, freshItem));
     setItems((prev) => prev.map((it) => (it.id === freshItem.id ? freshItem : it)));
-    setToast({ tone: 'success', message: 'Đã tải bản mới nhất từ máy chủ.' });
+    setToast({ tone: 'success', message: c.loadedLatestToast });
   }
 
   async function handleReloadLatestForEdit() {
@@ -451,18 +458,16 @@ export function AdminCatalogClient() {
     } catch (err) {
       if (err instanceof AdminApiError) {
         if (err.status === 401) {
-          setFormError(
-            'Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi thử tải lại bản mới nhất; nội dung đang sửa vẫn được giữ.',
-          );
+          setFormError(c.reloadSessionError);
           return;
         }
         if (err.status === 404) {
-          setFormError('Mục này không còn tồn tại trên máy chủ. Nội dung đang sửa vẫn được giữ trên màn.');
+          setFormError(c.reloadNotFoundError);
           return;
         }
         setFormError(err.detail);
       } else {
-        setFormError('Chưa tải được bản mới nhất từ máy chủ. Nội dung đang sửa vẫn được giữ.');
+        setFormError(c.reloadErrorFallback);
       }
     } finally {
       setReloadingLatest(false);
@@ -508,13 +513,13 @@ export function AdminCatalogClient() {
       }
       setToast({
         tone: 'success',
-        message: `Đã xóa hẳn "${target.name.vi}".`,
+        message: formatMessage(c.deleteSuccess, { name: target.name.vi }),
       });
       triggerReload();
     } catch (err) {
       if (err instanceof AdminApiError) {
         if (err.status === 401) {
-          setDeleteError('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại rồi thử lại.');
+          setDeleteError(adm.common.sessionExpiredAction);
           return;
         }
         if (err.code === 'IN_USE') {
@@ -525,13 +530,13 @@ export function AdminCatalogClient() {
           return;
         }
         if (err.status === 404) {
-          setDeleteError('Mục này không còn tồn tại trong hệ thống.');
+          setDeleteError(c.deleteNotFound);
           triggerReload();
           return;
         }
         setDeleteError(err.detail);
       } else {
-        setDeleteError('Chưa xóa được mục này. Vui lòng thử lại.');
+        setDeleteError(c.deleteErrorFallback);
       }
     } finally {
       setDeleting(false);
@@ -549,7 +554,7 @@ export function AdminCatalogClient() {
             {meta.heading}
           </h1>
           <p className="!m-0 font-mono text-xs text-ink-muted">
-            {loading ? 'Đang tải danh sách…' : `${total} ${meta.countSuffix}`}
+            {loading ? adm.recipes.loadingList : `${total} ${meta.countSuffix}`}
           </p>
         </div>
 
@@ -562,7 +567,7 @@ export function AdminCatalogClient() {
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Loại danh mục">
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label={c.tabsLabel}>
         {TABS.map((t) => {
           const active = tab === t;
           return (
@@ -604,9 +609,9 @@ export function AdminCatalogClient() {
           </div>
           <button
             type="button"
-            aria-label="Đóng cảnh báo"
+            aria-label={c.dismissWarning}
             onClick={() => setDefaultAvailableWarning(null)}
-            className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-nb border-2 border-ink bg-white font-mono text-sm font-bold text-ink"
+            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-nb border-2 border-ink bg-white font-mono text-sm font-bold text-ink"
           >
             ×
           </button>
@@ -619,7 +624,7 @@ export function AdminCatalogClient() {
             <h2 className="!m-0 font-display text-lg leading-tight font-extrabold text-ink">
               {formState.mode === 'create'
                 ? meta.addLabel.replace(/^\+\s*/, '')
-                : `Sửa "${formState.baseline.nameVi}"`}
+                : formatMessage(c.editTitle, { name: formState.baseline.nameVi })}
             </h2>
             {formState.mode === 'edit' && formState.targetId && (
               <span className="inline-flex items-center rounded-nb border-2 border-ink bg-paper px-2.5 py-1 font-mono text-xs font-bold text-ink">
@@ -652,7 +657,7 @@ export function AdminCatalogClient() {
                     onClick={() => void handleReloadLatestForEdit()}
                     className="px-3.5 py-2 text-xs"
                   >
-                    {reloadingLatest ? 'Đang tải bản mới nhất…' : 'Tải lại bản mới nhất'}
+                    {reloadingLatest ? c.reloadingLatest : adm.common.reloadLatest}
                   </Button>
                 </div>
               )}
@@ -664,8 +669,14 @@ export function AdminCatalogClient() {
               {formState.mode === 'create' && (
                 <Input
                   id="catalog-form-id"
-                  label="ID (slug)"
-                  placeholder={tab === 'units' ? 'vd: tbsp' : tab === 'cuisines' ? 'vd: korean' : 'vd: pork'}
+                  label={c.idLabel}
+                  placeholder={
+                    tab === 'units'
+                      ? c.idPlaceholderUnit
+                      : tab === 'cuisines'
+                        ? c.idPlaceholderCuisine
+                        : c.idPlaceholderIngredient
+                  }
                   value={formState.values.id}
                   onChange={(e) => {
                     const nextId = e.target.value;
@@ -683,8 +694,14 @@ export function AdminCatalogClient() {
 
               <Input
                 id="catalog-form-name-vi"
-                label="Tên (VI)"
-                placeholder={tab === 'units' ? 'vd: Thìa canh' : tab === 'cuisines' ? 'vd: Hàn' : 'vd: Thịt heo'}
+                label={c.nameViLabel}
+                placeholder={
+                  tab === 'units'
+                    ? c.nameViPlaceholderUnit
+                    : tab === 'cuisines'
+                      ? c.nameViPlaceholderCuisine
+                      : c.nameViPlaceholderIngredient
+                }
                 value={formState.values.nameVi}
                 onChange={(e) => {
                   setFieldErrors((prev) => ({ ...prev, nameVi: undefined }));
@@ -696,8 +713,14 @@ export function AdminCatalogClient() {
 
               <Input
                 id="catalog-form-name-en"
-                label="Tên (EN)"
-                placeholder={tab === 'units' ? 'vd: Tablespoon' : tab === 'cuisines' ? 'vd: Korean' : 'vd: Pork'}
+                label={c.nameEnLabel}
+                placeholder={
+                  tab === 'units'
+                    ? c.nameEnPlaceholderUnit
+                    : tab === 'cuisines'
+                      ? c.nameEnPlaceholderCuisine
+                      : c.nameEnPlaceholderIngredient
+                }
                 value={formState.values.nameEn}
                 onChange={(e) => {
                   setFieldErrors((prev) => ({ ...prev, nameEn: undefined }));
@@ -715,7 +738,7 @@ export function AdminCatalogClient() {
                     htmlFor="catalog-form-alias-input"
                     className="font-display text-sm leading-[normal] font-bold text-ink"
                   >
-                    Từ đồng nghĩa / Alias (nhập từng thẻ)
+                    {c.aliasLabel}
                   </label>
 
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
@@ -732,7 +755,7 @@ export function AdminCatalogClient() {
                         }));
                       }}
                       onKeyDown={handleAliasKeyDown}
-                      placeholder="Nhập alias rồi nhấn Enter hoặc + Thêm…"
+                      placeholder={c.aliasPlaceholder}
                       disabled={saving}
                       aria-invalid={fieldErrors.aliases ? true : undefined}
                       aria-describedby={fieldErrors.aliases ? 'catalog-form-aliases-error' : undefined}
@@ -748,7 +771,7 @@ export function AdminCatalogClient() {
                       disabled={saving}
                       className="sm:shrink-0"
                     >
-                      + Thêm alias
+                      {c.addAliasButton}
                     </Button>
                   </div>
 
@@ -764,7 +787,7 @@ export function AdminCatalogClient() {
 
                   {formState.values.aliases.length > 0 && (
                     <ul
-                      aria-label="Danh sách alias đã thêm"
+                      aria-label={c.aliasListLabel}
                       className="m-0 flex list-none flex-wrap gap-2 p-0 pt-1"
                     >
                       {formState.values.aliases.map((alias, idx) => (
@@ -775,7 +798,7 @@ export function AdminCatalogClient() {
                           <span className="min-w-0 break-all">{alias}</span>
                           <button
                             type="button"
-                            aria-label={`Xóa alias ${alias}`}
+                            aria-label={formatMessage(c.removeAlias, { alias })}
                             onClick={() => handleRemoveAlias(idx)}
                             disabled={saving}
                             className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-nb border-2 border-black bg-white font-mono text-sm font-bold text-black hover:bg-yellow"
@@ -805,10 +828,10 @@ export function AdminCatalogClient() {
                   />
                   <span className="flex flex-col gap-0.5">
                     <span className="font-display text-sm font-bold text-ink">
-                      Mặc định có trong bếp
+                      {c.defaultAvailableTitle}
                     </span>
                     <span className="text-xs text-ink-muted">
-                      Gia vị/nguyên liệu cơ bản được bật sẵn khi người dùng chọn bếp. Đổi cờ này ảnh hưởng tới mọi kết quả tìm kiếm.
+                      {c.defaultAvailableHint}
                     </span>
                   </span>
                 </label>
@@ -816,7 +839,7 @@ export function AdminCatalogClient() {
             )}
 
             <p className="!m-0 text-xs text-ink-muted">
-              Thay đổi được ghi vào Lịch sử. Tên VI/EN đổi sẽ cập nhật mọi công thức đang tham chiếu.
+              {c.auditHint}
             </p>
 
             <div className="flex flex-wrap gap-2.5">
@@ -827,10 +850,10 @@ export function AdminCatalogClient() {
                 className="enabled:!bg-orange"
               >
                 {saving
-                  ? 'Đang lưu…'
+                  ? adm.recipeForm.saving
                   : formState.mode === 'create'
                     ? meta.addLabel.replace(/^\+\s*/, '')
-                    : 'Lưu thay đổi'}
+                    : adm.recipeForm.saveChanges}
               </Button>
               <Button
                 type="button"
@@ -838,7 +861,7 @@ export function AdminCatalogClient() {
                 disabled={saving}
                 onClick={(e) => handleCancelForm(e.currentTarget)}
               >
-                Hủy
+                {adm.common.cancel}
               </Button>
             </div>
           </form>
@@ -862,7 +885,7 @@ export function AdminCatalogClient() {
           variant="primary"
           className="sm:rounded-l-none sm:border-l-0"
         >
-          Tìm
+          {adm.common.search}
         </Button>
         {committedQuery && (
           <Button
@@ -871,13 +894,13 @@ export function AdminCatalogClient() {
             onClick={handleClearSearch}
             className="sm:ml-2"
           >
-            Xóa tìm
+            {adm.common.clearSearch}
           </Button>
         )}
       </form>
 
       {loading ? (
-        <Card className="flex flex-col gap-3 p-4" aria-busy="true" aria-label="Đang tải danh mục">
+        <Card className="flex flex-col gap-3 p-4" aria-busy="true" aria-label={c.loadingAria}>
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
@@ -889,7 +912,7 @@ export function AdminCatalogClient() {
         <Card>
           <ErrorState
             message={loadError}
-            retryLabel="Thử lại"
+            retryLabel={adm.common.retry}
             onRetry={() => triggerReload()}
           />
         </Card>
@@ -898,7 +921,7 @@ export function AdminCatalogClient() {
           <EmptyState message={committedQuery ? meta.emptyFilterText : meta.emptyText} />
           {committedQuery ? (
             <Button type="button" variant="secondary" onClick={handleClearSearch}>
-              Xóa tìm
+              {adm.common.clearSearch}
             </Button>
           ) : (
             <Button
@@ -918,16 +941,16 @@ export function AdminCatalogClient() {
               <thead>
                 <tr className="border-b-3 border-black bg-yellow font-mono text-xs font-bold tracking-wider text-black uppercase">
                   <th scope="col" className="px-4 py-3">
-                    TÊN (VI)
+                    {c.colNameVi}
                   </th>
                   <th scope="col" className="px-4 py-3">
-                    TÊN (EN)
+                    {c.colNameEn}
                   </th>
                   <th scope="col" className="px-4 py-3">
                     {meta.refHeader}
                   </th>
                   <th scope="col" className="px-4 py-3 text-right">
-                    THAO TÁC
+                    {c.colActions}
                   </th>
                 </tr>
               </thead>
@@ -943,7 +966,7 @@ export function AdminCatalogClient() {
                           </span>
                           {isIng && item.defaultAvailable && (
                             <span className="inline-flex items-center rounded-nb border-2 border-black bg-green px-2 py-0.5 font-mono text-xs font-bold text-black">
-                              Mặc định có
+                              {c.defaultBadge}
                             </span>
                           )}
                         </div>
@@ -977,7 +1000,7 @@ export function AdminCatalogClient() {
                             onClick={(e) => handleOpenEdit(item, e.currentTarget)}
                             className="px-3.5 py-2 text-sm shadow-nb-sm"
                           >
-                            Sửa
+                            {c.editAction}
                           </Button>
                           <Button
                             type="button"
@@ -988,7 +1011,7 @@ export function AdminCatalogClient() {
                             }}
                             className="px-3.5 py-2 text-sm shadow-nb-sm"
                           >
-                            Xóa
+                            {c.deleteAction}
                           </Button>
                         </div>
                       </td>
@@ -1011,12 +1034,13 @@ export function AdminCatalogClient() {
                         {item.name.vi}
                       </h2>
                       <p className="!m-0 mt-0.5 font-mono text-xs break-all text-ink-muted">
-                        TÊN (EN): {item.name.en} · {item.id} · {item.recipeCount} {meta.refUnit}
+                        {c.mobileNameEnPrefix} {item.name.en} · {item.id} · {item.recipeCount}{' '}
+                        {meta.refUnit}
                       </p>
                     </div>
                     {isIng && item.defaultAvailable && (
                       <span className="inline-flex shrink-0 items-center rounded-nb border-2 border-black bg-green px-2.5 py-0.5 font-mono text-xs font-bold text-black">
-                        Mặc định có
+                        {c.defaultBadge}
                       </span>
                     )}
                   </div>
@@ -1041,7 +1065,7 @@ export function AdminCatalogClient() {
                       onClick={(e) => handleOpenEdit(item, e.currentTarget)}
                       className="px-3.5 py-2 text-sm shadow-nb-sm"
                     >
-                      Sửa
+                      {c.editAction}
                     </Button>
                     <Button
                       type="button"
@@ -1052,7 +1076,7 @@ export function AdminCatalogClient() {
                       }}
                       className="px-3.5 py-2 text-sm shadow-nb-sm"
                     >
-                      Xóa
+                      {c.deleteAction}
                     </Button>
                   </div>
                 </article>
@@ -1062,11 +1086,16 @@ export function AdminCatalogClient() {
 
           {totalPages > 1 && (
             <nav
-              aria-label="Phân trang danh mục"
+              aria-label={c.paginationLabel}
               className="flex flex-wrap items-center justify-between gap-3 pt-1"
             >
               <p className="!m-0 font-mono text-xs text-ink-muted">
-                Trang {page + 1} / {totalPages} · {total} mục
+                {formatMessage(adm.common.pageSummary, {
+                  page: page + 1,
+                  totalPages,
+                  total,
+                  unit: c.unitLabel,
+                })}
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -1080,7 +1109,7 @@ export function AdminCatalogClient() {
                   }}
                   className="px-4 py-2 text-sm"
                 >
-                  ← Trang trước
+                  {adm.common.prevPage}
                 </Button>
                 <Button
                   type="button"
@@ -1093,7 +1122,7 @@ export function AdminCatalogClient() {
                   }}
                   className="px-4 py-2 text-sm"
                 >
-                  Trang sau →
+                  {adm.common.nextPage}
                 </Button>
               </div>
             </nav>
@@ -1104,7 +1133,11 @@ export function AdminCatalogClient() {
       <AdminModal
         open={Boolean(deleteTarget)}
         titleId="admin-catalog-delete-title"
-        title={deleteTarget ? `Xóa hẳn "${deleteTarget.name.vi}"?` : 'Xóa mục danh mục?'}
+        title={
+          deleteTarget
+            ? formatMessage(c.deleteTitle, { name: deleteTarget.name.vi })
+            : c.deleteTitleFallback
+        }
         onClose={() => {
           if (deleting) return;
           setDeleteError(null);
@@ -1120,9 +1153,9 @@ export function AdminCatalogClient() {
             !
           </span>
           <p className="!m-0 min-w-0 flex-1 break-words">
-            Mục này sẽ bị xóa vĩnh viễn khỏi danh mục và không thể khôi phục.
+            {c.deleteWarning}
             {deleteTarget && deleteTarget.recipeCount > 0
-              ? ` Hiện có ${deleteTarget.recipeCount} công thức đang tham chiếu mục này.`
+              ? formatMessage(c.deleteRefCount, { count: deleteTarget.recipeCount })
               : ''}
           </p>
         </div>
@@ -1150,7 +1183,7 @@ export function AdminCatalogClient() {
             aria-busy={deleting || undefined}
             onClick={() => void handleConfirmDelete()}
           >
-            {deleting ? 'Đang xóa…' : 'Xóa hẳn'}
+            {deleting ? c.deleting : c.confirmDelete}
           </Button>
           <Button
             id="admin-catalog-delete-cancel"
@@ -1162,7 +1195,7 @@ export function AdminCatalogClient() {
               setDeleteTarget(null);
             }}
           >
-            Hủy
+            {adm.common.cancel}
           </Button>
         </div>
       </AdminModal>
@@ -1170,7 +1203,7 @@ export function AdminCatalogClient() {
       <AdminModal
         open={Boolean(pendingReloadItem)}
         titleId="admin-catalog-reload-latest-title"
-        title="Tải bản mới nhất và bỏ thay đổi chưa lưu?"
+        title={c.reloadModalTitle}
         onClose={() => setPendingReloadItem(null)}
         initialFocusId="admin-catalog-reload-latest-cancel"
       >
@@ -1183,8 +1216,11 @@ export function AdminCatalogClient() {
           </span>
           <p className="!m-0 min-w-0 flex-1 break-words">
             {pendingReloadItem
-              ? `Máy chủ hiện đang có "${pendingReloadItem.name.vi}" (v${pendingReloadItem.version}). Nếu tiếp tục, các thay đổi chưa lưu trên biểu mẫu sẽ bị thay thế bằng dữ liệu mới nhất này.`
-              : 'Các thay đổi chưa lưu trên biểu mẫu sẽ bị thay thế bằng dữ liệu mới nhất từ máy chủ.'}
+              ? formatMessage(c.reloadModalBodyWithItem, {
+                  name: pendingReloadItem.name.vi,
+                  version: pendingReloadItem.version,
+                })
+              : c.reloadModalBodyGeneric}
           </p>
         </div>
 
@@ -1198,7 +1234,7 @@ export function AdminCatalogClient() {
               }
             }}
           >
-            Tải bản mới nhất
+            {c.reloadModalConfirm}
           </Button>
           <Button
             id="admin-catalog-reload-latest-cancel"
@@ -1206,7 +1242,7 @@ export function AdminCatalogClient() {
             variant="secondary"
             onClick={() => setPendingReloadItem(null)}
           >
-            Giữ nội dung đang sửa
+            {c.reloadModalKeep}
           </Button>
         </div>
       </AdminModal>

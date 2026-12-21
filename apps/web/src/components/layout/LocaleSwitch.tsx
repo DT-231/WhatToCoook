@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import type { Locale } from '@/lib/i18n';
+import { getMessages, type Locale } from '@/lib/i18n';
 
 function isHomePickerPath(pathname: string): boolean {
   return /^\/?[^/]*\/?$/.test(pathname);
@@ -35,7 +35,7 @@ export function LocaleSwitch({
   const pathname = usePathname();
   const router = useRouter();
   const nextLocale: Locale = locale === 'vi' ? 'en' : 'vi';
-  const text = buttonText ?? (locale === 'vi' ? '✓ VI / EN' : 'VI / ✓ EN');
+  const text = buttonText ?? getMessages(locale).nav.localeSwitchLabel;
 
   const go = (to: Locale) => {
     const search = typeof window === 'undefined' ? '' : window.location.search;

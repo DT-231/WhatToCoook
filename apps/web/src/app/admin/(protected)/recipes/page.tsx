@@ -5,6 +5,7 @@ import { buildAdminLoginHref } from '@/lib/admin/navigation';
 import { parseAdminRecipeStatusFilter } from '@/lib/admin/recipes';
 import { getServerAdminSession } from '@/lib/admin/serverAuth';
 import { apiGet } from '@/lib/api/client';
+import { getAdminMessages } from '@/lib/i18n';
 import type { PublicCatalog } from '@/lib/kitchen/catalog';
 import { isValidPublicCatalog } from '@/lib/results/match';
 
@@ -42,13 +43,14 @@ export default async function AdminRecipesPage({
   }
 
   if (!catalog) {
+    const adm = getAdminMessages();
     return (
       <Card className="mx-auto max-w-[720px] flex flex-col gap-3">
         <h1 className="!m-0 font-display text-xl font-extrabold text-ink">
-          Chưa tải được danh mục món ăn
+          {adm.errors.catalogLoadFailedTitle}
         </h1>
         <p className="!m-0 text-sm text-ink-muted">
-          Tạm thời không lấy được danh mục nhóm ẩm thực và nguyên liệu từ máy chủ. Vui lòng tải lại trang để thử lại.
+          {adm.errors.catalogLoadFailedDesc}
         </p>
       </Card>
     );

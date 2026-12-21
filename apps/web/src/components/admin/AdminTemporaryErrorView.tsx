@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import { ErrorPageTemplate, type ErrorLinkAction } from '@/components/ui/ErrorPageTemplate';
+import { getAdminMessages } from '@/lib/i18n';
 
 type Props = {
   reset: () => void;
@@ -15,6 +16,7 @@ type Props = {
 export function AdminTemporaryErrorView({ reset, title, hint, secondaryLink }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const adm = getAdminMessages();
 
   return (
     <ErrorPageTemplate
@@ -22,9 +24,9 @@ export function AdminTemporaryErrorView({ reset, title, hint, secondaryLink }: P
       errorKind="temporary"
       ariaBusy={isPending}
       title={title}
-      description="Chưa tải được dữ liệu. Thử lại."
+      description={adm.dashboard.errorMessage}
       hint={hint}
-      retryLabel="Thử lại"
+      retryLabel={adm.common.retry}
       retryDisabled={isPending}
       onRetry={() => {
         startTransition(() => {
