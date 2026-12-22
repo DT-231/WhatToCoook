@@ -98,6 +98,21 @@ describe('next.config.ts security headers and CSP switch (T23 SEC-03/SEC-04)', (
       expect(bySource.get(adminSrc)).toEqual([{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }]);
     }
 
+    for (const memberPage of ['/:locale/login', '/:locale/register', '/:locale/forgot-password', '/:locale/account']) {
+      expect(bySource.get(memberPage)).toEqual([
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        { key: 'Cache-Control', value: 'no-store' },
+      ]);
+    }
+
+    for (const tokenPage of ['/:locale/verify-email', '/:locale/reset-password', '/api/member/:path*']) {
+      expect(bySource.get(tokenPage)).toEqual([
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        { key: 'Cache-Control', value: 'no-store' },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+      ]);
+    }
+
     expect(config.experimental?.authInterrupts).toBe(true);
     expect(await config.redirects?.()).toEqual([
       { source: '/', destination: '/vi', permanent: false },

@@ -360,6 +360,7 @@ class AdminBootstrapAndResetIT {
         props.put("spring.datasource.username", ISOLATED_DB.getUsername());
         props.put("spring.datasource.password", ISOLATED_DB.getPassword());
         props.put("whattocook.env-file", "/dev/null");
+        props.put("whattocook.member.rate-limit.hmac-secret", "test-prod-member-hmac-secret-32chars");
         props.put("server.address", "127.0.0.1");
         props.put("server.port", "0");
         props.putAll(overrides);
