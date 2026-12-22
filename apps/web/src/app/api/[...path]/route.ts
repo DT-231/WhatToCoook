@@ -16,6 +16,59 @@ const FORWARDED_REQ_HEADERS = [
   'user-agent',
 ] as const;
 
+const MEMBER_FORWARDED_REQ_HEADERS = [
+  'x-member-xsrf-token',
+  'content-type',
+  'accept',
+  'accept-language',
+  'user-agent',
+] as const;
+
+const ALLOWED_MEMBER_ENDPOINTS = new Set([
+  'GET:csrf',
+  'POST:register',
+  'POST:verification/resend',
+  'POST:verification/confirm',
+  'POST:login',
+  'GET:me',
+  'POST:logout',
+  'POST:password/forgot',
+  'POST:password/reset',
+  'POST:account/delete',
+]);
+
+const MEMBER_COOKIE_NAMES = new Set(['WTC_MEMBER_SESSION', 'WTC_MEMBER_XSRF']);
+
+function isExactAllowedMemberEndpoint(method: string, segments: string[]): boolean {
+  if (segments.length < 2 || segments[0] !== 'member') {
+    return false;
+  }
+  const subPath = segments.slice(1).join('/');
+  return ALLOWED_MEMBER_ENDPOINTS.has(`${method}:${subPath}`);
+}
+
+function filterMemberCookieHeader(rawCookie: string | null): string | null {
+  if (!rawCookie) return null;
+  const kept: string[] = [];
+  for (const part of rawCookie.split(';')) {
+    const trimmed = part.trim();
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const name = trimmed.slice(0, eq).trim();
+    if (MEMBER_COOKIE_NAMES.has(name)) {
+      kept.push(trimmed);
+    }
+  }
+  return kept.length > 0 ? kept.join('; ') : null;
+}
+
+function isMemberSetCookie(headerValue: string): boolean {
+  const eq = headerValue.indexOf('=');
+  if (eq <= 0) return false;
+  const name = headerValue.slice(0, eq).trim();
+  return MEMBER_COOKIE_NAMES.has(name);
+}
+
 const VIEW_EVENT_PREFETCH_HEADERS = [
   'purpose',
   'sec-purpose',
@@ -242,8 +295,11 @@ async function handleProxy(
   }
 
   const exactPublicViewEvent = isExactPublicViewEvent(method, segments);
+  const exactMemberEndpoint = isExactAllowedMemberEndpoint(method, segments);
   const isAllowedRoute =
-    (segments.length >= 2 && ALLOWED_PREFIXES.has(segments[0])) || exactPublicViewEvent;
+    (segments.length >= 2 && ALLOWED_PREFIXES.has(segments[0])) ||
+    exactPublicViewEvent ||
+    exactMemberEndpoint;
   if (!isAllowedRoute) {
     return problemResponse(404, 'Not Found', 'NOT_FOUND', 'Không tìm thấy endpoint.');
   }
@@ -273,6 +329,7 @@ async function handleProxy(
   const isAllowedUpstreamPath =
     upstreamUrl.pathname.startsWith('/api/auth/') ||
     upstreamUrl.pathname.startsWith('/api/admin/') ||
+    (exactMemberEndpoint && upstreamUrl.pathname.startsWith('/api/member/')) ||
     (method === 'POST' && upstreamUrl.pathname === '/api/public/events/view');
   if (upstreamUrl.origin !== upstreamBase.origin || !isAllowedUpstreamPath) {
     return problemResponse(400, 'Bad Request', 'BAD_REQUEST', 'Đích proxy không hợp lệ.');
@@ -280,10 +337,23 @@ async function handleProxy(
 
   // SEC-31 & SEC-55: chỉ chuyển allowlist header cần thiết; KHÔNG chuyển Host hay X-Forwarded-* do client đặt
   const upstreamHeaders = new Headers();
-  for (const name of FORWARDED_REQ_HEADERS) {
-    const val = request.headers.get(name);
-    if (val !== null) {
-      upstreamHeaders.set(name, val);
+  if (exactMemberEndpoint) {
+    for (const name of MEMBER_FORWARDED_REQ_HEADERS) {
+      const val = request.headers.get(name);
+      if (val !== null) {
+        upstreamHeaders.set(name, val);
+      }
+    }
+    const filteredMemberCookie = filterMemberCookieHeader(request.headers.get('cookie'));
+    if (filteredMemberCookie !== null) {
+      upstreamHeaders.set('cookie', filteredMemberCookie);
+    }
+  } else {
+    for (const name of FORWARDED_REQ_HEADERS) {
+      const val = request.headers.get(name);
+      if (val !== null) {
+        upstreamHeaders.set(name, val);
+      }
     }
   }
   if (exactPublicViewEvent) {
@@ -348,11 +418,13 @@ async function handleProxy(
       : [];
   if (setCookies.length > 0) {
     for (const cookie of setCookies) {
-      responseHeaders.append('Set-Cookie', cookie);
+      if (!exactMemberEndpoint || isMemberSetCookie(cookie)) {
+        responseHeaders.append('Set-Cookie', cookie);
+      }
     }
   } else {
     const rawSetCookie = upstreamRes.headers.get('set-cookie');
-    if (rawSetCookie) {
+    if (rawSetCookie && (!exactMemberEndpoint || isMemberSetCookie(rawSetCookie))) {
       responseHeaders.append('Set-Cookie', rawSetCookie);
     }
   }

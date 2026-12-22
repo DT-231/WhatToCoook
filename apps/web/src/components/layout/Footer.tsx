@@ -1,4 +1,7 @@
+'use client';
+
 import Link from 'next/link';
+import { useMemberSession } from '@/components/member/MemberSessionProvider';
 import type { Locale, Messages } from '@/lib/i18n';
 import type { PublicPolicySummary } from '@/lib/policy/types';
 import { LocaleSwitch } from './LocaleSwitch';
@@ -12,6 +15,7 @@ export function Footer({
   m: Messages;
   publishedPolicies?: readonly PublicPolicySummary[];
 }) {
+  const { member } = useMemberSession();
   const policyLinks = publishedPolicies
     .filter((item) => item.type === 'terms' || item.type === 'privacy')
     .map((item) => ({
@@ -49,6 +53,35 @@ export function Footer({
             >
               {m.app.footerFindRecipes}
             </Link>
+          </div>
+
+          <div className="flex flex-col items-start gap-1">
+            <p className="m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted uppercase">
+              {m.app.footerAccountHeading}
+            </p>
+            {member ? (
+              <Link
+                href={`/${locale}/account`}
+                className="inline-flex min-h-11 items-center py-2.5 font-body text-[15px] leading-[22px] text-black no-underline hover:underline"
+              >
+                {m.nav.account}
+              </Link>
+            ) : (
+              <>
+                <Link
+                  href={`/${locale}/login`}
+                  className="inline-flex min-h-11 items-center py-2.5 font-body text-[15px] leading-[22px] text-black no-underline hover:underline"
+                >
+                  {m.nav.signIn}
+                </Link>
+                <Link
+                  href={`/${locale}/register`}
+                  className="inline-flex min-h-11 items-center py-2.5 font-body text-[15px] leading-[22px] text-black no-underline hover:underline"
+                >
+                  {m.nav.signUp}
+                </Link>
+              </>
+            )}
           </div>
 
           {policyLinks.length > 0 && (

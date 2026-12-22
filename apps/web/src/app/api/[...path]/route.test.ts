@@ -405,4 +405,73 @@ describe('/api/[...path] narrow same-origin proxy', () => {
     expect(capturedHeaders.get('next-router-prefetch')).toBeNull();
     expect(capturedHeaders.get('x-nextjs-data')).toBeNull();
   });
+
+  it('proxies exact /api/member/* endpoints with member-only cookie/CSRF isolation and no-referrer support', async () => {
+    let capturedUrl = '';
+    let capturedHeaders = new Headers();
+    const spyFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = new Headers(init?.headers);
+      const resHeaders = new Headers({
+        'Content-Type': 'application/json',
+        'Referrer-Policy': 'no-referrer',
+      });
+      resHeaders.append('Set-Cookie', 'WTC_MEMBER_SESSION=m-sess-1; Path=/; HttpOnly; SameSite=Lax');
+      resHeaders.append('Set-Cookie', 'JSESSIONID=leaked-admin; Path=/; HttpOnly');
+      return new Response(JSON.stringify({ authenticated: true }), {
+        status: 200,
+        headers: resHeaders,
+      });
+    });
+    globalThis.fetch = spyFetch as unknown as typeof fetch;
+
+    // POST /api/member/verification/confirm từ trang no-referrer (có Origin cùng origin, KHÔNG có Referer)
+    const confirmReq = new NextRequest('http://localhost:3000/api/member/verification/confirm', {
+      method: 'POST',
+      headers: {
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        'content-type': 'application/json',
+        cookie: 'JSESSIONID=admin-1; XSRF-TOKEN=admin-xsrf; WTC_MEMBER_XSRF=m-xsrf; WTC_MEMBER_SESSION=m-old',
+        'x-member-xsrf-token': 'm-xsrf',
+        'x-xsrf-token': 'admin-xsrf',
+        'x-forwarded-for': '1.2.3.4',
+      },
+      body: JSON.stringify({ token: 'tok', password: 'p'.repeat(16) }),
+    });
+    const confirmRes = await POST(confirmReq, {
+      params: Promise.resolve({ path: ['member', 'verification', 'confirm'] }),
+    });
+
+    expect(confirmRes.status).toBe(200);
+    expect(capturedUrl).toBe('http://127.0.0.1:18080/api/member/verification/confirm');
+    expect(capturedHeaders.get('x-member-xsrf-token')).toBe('m-xsrf');
+    expect(capturedHeaders.get('x-xsrf-token')).toBeNull();
+    expect(capturedHeaders.get('cookie')).toBe('WTC_MEMBER_XSRF=m-xsrf; WTC_MEMBER_SESSION=m-old');
+    expect(capturedHeaders.get('x-forwarded-for')).toBeNull();
+    expect(confirmRes.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(confirmRes.headers.getSetCookie()).toEqual([
+      'WTC_MEMBER_SESSION=m-sess-1; Path=/; HttpOnly; SameSite=Lax',
+    ]);
+
+    // Chặn GET /api/member/verification/confirm và đường dẫn member lạ
+    spyFetch.mockClear();
+    const getConfirm = new NextRequest('http://localhost:3000/api/member/verification/confirm', {
+      method: 'GET',
+      headers: { host: 'localhost:3000' },
+    });
+    expect(
+      (await GET(getConfirm, { params: Promise.resolve({ path: ['member', 'verification', 'confirm'] }) })).status,
+    ).toBe(404);
+
+    const unknownMember = new NextRequest('http://localhost:3000/api/member/admin-bypass', {
+      method: 'POST',
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000' },
+    });
+    expect(
+      (await POST(unknownMember, { params: Promise.resolve({ path: ['member', 'admin-bypass'] }) })).status,
+    ).toBe(404);
+
+    expect(spyFetch).not.toHaveBeenCalled();
+  });
 });

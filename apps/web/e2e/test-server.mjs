@@ -170,6 +170,58 @@ const recordedViews = [];
 let policyNextVersionId = 1;
 let policyState = createEmptyPolicyState();
 
+// MOCK in-memory member auth state for Playwright UI E2E only (real Spring/Postgres/Mailpit stack is verified separately).
+let memberNextId = 1;
+let memberTokenSeq = 1;
+const memberAccounts = new Map();
+const memberTokens = new Map();
+const memberSessions = new Map();
+const memberOutbox = [];
+
+function resetMockMembers() {
+  memberNextId = 1;
+  memberTokenSeq = 1;
+  memberAccounts.clear();
+  memberTokens.clear();
+  memberSessions.clear();
+  memberOutbox.length = 0;
+}
+
+function readCookieValue(cookieHeader, targetName) {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    if (part.slice(0, eq).trim() === targetName) {
+      return part.slice(eq + 1).trim();
+    }
+  }
+  return null;
+}
+
+function requireMockMemberCsrf(req, res) {
+  if (req.headers['x-member-xsrf-token'] !== 'e2e-member-csrf') {
+    sendJson(
+      res,
+      403,
+      { status: 403, code: 'FORBIDDEN', detail: 'Invalid member CSRF token' },
+      'application/problem+json; charset=utf-8',
+    );
+    return false;
+  }
+  return true;
+}
+
+function getAuthenticatedMockMember(req) {
+  const sid = readCookieValue(req.headers.cookie, 'WTC_MEMBER_SESSION');
+  if (!sid) return null;
+  const email = memberSessions.get(sid);
+  if (!email) return null;
+  const acc = memberAccounts.get(email);
+  if (!acc || !acc.verified) return null;
+  return { sid, acc };
+}
+
 function createEmptyPolicyState() {
   return {
     terms: { pageVersion: 0, versions: [] },
@@ -330,6 +382,343 @@ const apiServer = http.createServer(async (req, res) => {
     policyNextVersionId = 1;
     policyState = createEmptyPolicyState();
     return sendJson(res, 200, { ok: true });
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/reset-members') {
+    resetMockMembers();
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (method === 'GET' && url.pathname === '/__e2e/member-outbox') {
+    return sendJson(res, 200, { messages: memberOutbox });
+  }
+
+  // MOCK /api/member/** endpoints for UI E2E (never exposes tokens in API responses).
+  if (method === 'GET' && url.pathname === '/api/member/csrf') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Set-Cookie': 'WTC_MEMBER_XSRF=e2e-member-csrf; Path=/; SameSite=Lax',
+    });
+    res.end(JSON.stringify({ headerName: 'X-MEMBER-XSRF-TOKEN', token: 'e2e-member-csrf' }));
+    return;
+  }
+
+  if (method === 'POST' && url.pathname === '/api/member/register') {
+    if (!requireMockMemberCsrf(req, res)) return;
+    if (consumeOneShot('member-503')) {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock member service unavailable' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    if (consumeOneShot('member-429')) {
+      res.writeHead(429, {
+        'Content-Type': 'application/problem+json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Retry-After': '30',
+      });
+      res.end(JSON.stringify({ status: 429, code: 'TOO_MANY_REQUESTS', detail: 'Rate limit' }));
+      return;
+    }
+    const body = await readJsonBody(req);
+    if ('password' in body) {
+      return sendJson(
+        res,
+        400,
+        { status: 400, code: 'BAD_REQUEST', detail: 'Unknown field password' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const email = String(body?.email ?? '').trim().toLowerCase();
+    const displayName = String(body?.displayName ?? '')
+      .normalize('NFC')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+    const locale = body?.locale === 'en' ? 'en' : 'vi';
+    if (!email || !displayName) {
+      return sendJson(
+        res,
+        400,
+        { status: 400, code: 'VALIDATION_FAILED', detail: 'Invalid register fields' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const existing = memberAccounts.get(email);
+    if (!existing || !existing.verified) {
+      if (!existing) {
+        memberAccounts.set(email, {
+          id: memberNextId++,
+          email,
+          displayName,
+          password: null,
+          verified: false,
+          locale,
+        });
+      }
+      const token = `e2e_verify_tok_${memberTokenSeq++}_mock`;
+      memberTokens.set(token, { email, purpose: 'verify', used: false });
+      memberOutbox.push({ kind: 'verify', email, locale, token });
+    }
+    return sendJson(res, 202, { messageCode: 'MEMBER_VERIFICATION_REQUEST_ACCEPTED' });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/member/verification/resend') {
+    if (!requireMockMemberCsrf(req, res)) return;
+    if (consumeOneShot('member-429')) {
+      res.writeHead(429, {
+        'Content-Type': 'application/problem+json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Retry-After': '42',
+      });
+      res.end(JSON.stringify({ status: 429, code: 'TOO_MANY_REQUESTS', detail: 'Rate limit' }));
+      return;
+    }
+    const body = await readJsonBody(req);
+    const email = String(body?.email ?? '').trim().toLowerCase();
+    const locale = body?.locale === 'en' ? 'en' : 'vi';
+    const existing = memberAccounts.get(email);
+    if (existing && !existing.verified) {
+      const token = `e2e_verify_tok_${memberTokenSeq++}_mock`;
+      memberTokens.set(token, { email, purpose: 'verify', used: false });
+      memberOutbox.push({ kind: 'verify', email, locale, token });
+    }
+    return sendJson(res, 202, { messageCode: 'MEMBER_VERIFICATION_REQUEST_ACCEPTED' });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/member/verification/confirm') {
+    if (!requireMockMemberCsrf(req, res)) return;
+    if (consumeOneShot('member-breach-503')) {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'PASSWORD_CHECK_UNAVAILABLE', detail: 'HIBP check unavailable' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const body = await readJsonBody(req);
+    const token = String(body?.token ?? '');
+    const password = String(body?.password ?? '');
+    if (password === 'compromised-password-15') {
+      return sendJson(
+        res,
+        400,
+        {
+          status: 400,
+          code: 'PASSWORD_COMPROMISED',
+          detail: 'Compromised password',
+          errors: [{ field: 'password', code: 'PASSWORD_COMPROMISED', message: 'Compromised' }],
+        },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const tokRecord = memberTokens.get(token);
+    if (!tokRecord || tokRecord.purpose !== 'verify' || tokRecord.used) {
+      return sendJson(
+        res,
+        400,
+        { status: 400, code: 'INVALID_OR_EXPIRED_LINK', detail: 'Invalid link' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const acc = memberAccounts.get(tokRecord.email);
+    if (!acc || acc.verified || password.length < 15) {
+      return sendJson(
+        res,
+        400,
+        { status: 400, code: 'INVALID_OR_EXPIRED_LINK', detail: 'Invalid link or password' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    acc.verified = true;
+    acc.password = password;
+    for (const [, rec] of memberTokens) {
+      if (rec.email === acc.email && rec.purpose === 'verify') {
+        rec.used = true;
+      }
+    }
+    res.writeHead(204, { 'Cache-Control': 'no-store' });
+    res.end();
+    return;
+  }
+
+  if (method === 'POST' && url.pathname === '/api/member/login') {
+    if (!requireMockMemberCsrf(req, res)) return;
+    if (consumeOneShot('member-429')) {
+      res.writeHead(429, {
+        'Content-Type': 'application/problem+json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Retry-After': '30',
+      });
+      res.end(JSON.stringify({ status: 429, code: 'TOO_MANY_REQUESTS', detail: 'Rate limit' }));
+      return;
+    }
+    const body = await readJsonBody(req);
+    const email = String(body?.email ?? '').trim().toLowerCase();
+    const password = String(body?.password ?? '');
+    const acc = memberAccounts.get(email);
+    if (!acc || !acc.verified || acc.password !== password) {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'INVALID_CREDENTIALS', detail: 'Invalid credentials' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const sid = `e2e-member-sess-${memberTokenSeq++}`;
+    memberSessions.set(sid, acc.email);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Set-Cookie': `WTC_MEMBER_SESSION=${sid}; Path=/; HttpOnly; SameSite=Lax`,
+    });
+    res.end(JSON.stringify({ authenticated: true }));
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/api/member/me') {
+    if (consumeOneShot('member-me-503')) {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock member DB down' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'INVALID_CREDENTIALS', detail: 'Unauthorized' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    return sendJson(res, 200, {
+      email: authed.acc.email,
+      displayName: authed.acc.displayName,
+    });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/member/logout') {
+    if (!requireMockMemberCsrf(req, res)) return;
+    const authed = getAuthenticatedMockMember(req);
+    if (authed) {
+      memberSessions.delete(authed.sid);
+    }
+    res.writeHead(204, {
+      'Cache-Control': 'no-store',
+      'Set-Cookie': 'WTC_MEMBER_SESSION=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
+    });
+    res.end();
+    return;
+  }
+
+  if (method === 'POST' && url.pathname === '/api/member/password/forgot') {
+    if (!requireMockMemberCsrf(req, res)) return;
+    const body = await readJsonBody(req);
+    const email = String(body?.email ?? '').trim().toLowerCase();
+    const locale = body?.locale === 'en' ? 'en' : 'vi';
+    const acc = memberAccounts.get(email);
+    if (acc && acc.verified) {
+      const token = `e2e_reset_tok_${memberTokenSeq++}_mock`;
+      memberTokens.set(token, { email, purpose: 'reset', used: false });
+      memberOutbox.push({ kind: 'reset', email, locale, token });
+    }
+    return sendJson(res, 202, { messageCode: 'MEMBER_RESET_REQUEST_ACCEPTED' });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/member/password/reset') {
+    if (!requireMockMemberCsrf(req, res)) return;
+    const body = await readJsonBody(req);
+    const token = String(body?.token ?? '');
+    const password = String(body?.password ?? '');
+    const tokRecord = memberTokens.get(token);
+    if (!tokRecord || tokRecord.purpose !== 'reset' || tokRecord.used || password.length < 15) {
+      return sendJson(
+        res,
+        400,
+        { status: 400, code: 'INVALID_OR_EXPIRED_LINK', detail: 'Invalid reset link' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const acc = memberAccounts.get(tokRecord.email);
+    if (!acc || !acc.verified) {
+      return sendJson(
+        res,
+        400,
+        { status: 400, code: 'INVALID_OR_EXPIRED_LINK', detail: 'Invalid reset link' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    acc.password = password;
+    for (const [, rec] of memberTokens) {
+      if (rec.email === acc.email && rec.purpose === 'reset') {
+        rec.used = true;
+      }
+    }
+    for (const [sid, email] of memberSessions) {
+      if (email === acc.email) {
+        memberSessions.delete(sid);
+      }
+    }
+    res.writeHead(204, { 'Cache-Control': 'no-store' });
+    res.end();
+    return;
+  }
+
+  if (method === 'POST' && url.pathname === '/api/member/account/delete') {
+    if (!requireMockMemberCsrf(req, res)) return;
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'INVALID_CREDENTIALS', detail: 'Unauthorized' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const body = await readJsonBody(req);
+    if (String(body?.password ?? '') !== authed.acc.password) {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'INVALID_CREDENTIALS', detail: 'Incorrect password' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    for (const [sid, email] of memberSessions) {
+      if (email === authed.acc.email) memberSessions.delete(sid);
+    }
+    for (const [tok, rec] of memberTokens) {
+      if (rec.email === authed.acc.email) memberTokens.delete(tok);
+    }
+    memberAccounts.delete(authed.acc.email);
+
+    if (consumeOneShot('member-delete-502-after-commit')) {
+      res.writeHead(502, {
+        'Content-Type': 'application/problem+json; charset=utf-8',
+        'Set-Cookie': 'WTC_MEMBER_SESSION=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
+      });
+      res.end(JSON.stringify({ status: 502, code: 'BAD_GATEWAY', detail: 'Simulated network drop' }));
+      return;
+    }
+
+    const notificationSent = !consumeOneShot('member-delete-mail-fail');
+    if (notificationSent) {
+      memberOutbox.push({ kind: 'deleted', email: authed.acc.email, locale: authed.acc.locale });
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Set-Cookie': 'WTC_MEMBER_SESSION=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
+    });
+    res.end(JSON.stringify({ deleted: true, notificationSent }));
+    return;
   }
 
   if (method === 'GET' && url.pathname === '/api/auth/csrf') {

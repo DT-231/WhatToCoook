@@ -2,6 +2,15 @@ import type { NextConfig } from 'next';
 
 const NOINDEX_HEADERS = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
 const NO_STORE_HEADERS = [{ key: 'Cache-Control', value: 'no-store' }];
+const MEMBER_NOINDEX_NOSTORE_HEADERS = [
+  { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+  { key: 'Cache-Control', value: 'no-store' },
+];
+const MEMBER_TOKEN_PAGE_HEADERS = [
+  { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+  { key: 'Cache-Control', value: 'no-store' },
+  { key: 'Referrer-Policy', value: 'no-referrer' },
+];
 
 function buildContentSecurityPolicy(isDev: boolean): string {
   // Next.js App Router phát inline <script> cho RSC/hydration và Next/Tailwind/chart dùng inline style; giữ Report-Only mặc định đến khi đạt đủ T23 §4.
@@ -63,6 +72,13 @@ const config: NextConfig = {
       { source: '/admin/:path*', headers: NOINDEX_HEADERS },
       { source: '/api/admin/:path*', headers: NOINDEX_HEADERS },
       { source: '/api/auth/:path*', headers: NOINDEX_HEADERS },
+      { source: '/api/member/:path*', headers: MEMBER_TOKEN_PAGE_HEADERS },
+      { source: '/:locale/login', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },
+      { source: '/:locale/register', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },
+      { source: '/:locale/forgot-password', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },
+      { source: '/:locale/account', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },
+      { source: '/:locale/verify-email', headers: MEMBER_TOKEN_PAGE_HEADERS },
+      { source: '/:locale/reset-password', headers: MEMBER_TOKEN_PAGE_HEADERS },
     ];
   },
 };

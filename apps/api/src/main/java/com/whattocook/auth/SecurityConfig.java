@@ -3,14 +3,20 @@ package com.whattocook.auth;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.whattocook.analytics.ViewEventRateLimiter;
 import com.whattocook.analytics.ViewEventRateLimiterFilter;
+import com.whattocook.member.MemberAccountService;
+import com.whattocook.member.MemberSessionRegistry;
+import com.whattocook.member.MemberSessionValidationFilter;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -30,6 +36,7 @@ import org.springframework.security.web.authentication.logout.SecurityContextLog
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
@@ -39,6 +46,10 @@ import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.security.web.firewall.StrictHttpFirewall;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.session.MapSession;
+import org.springframework.session.web.http.CookieHttpSessionIdResolver;
+import org.springframework.session.web.http.DefaultCookieSerializer;
+import org.springframework.session.web.http.SessionRepositoryFilter;
 
 /**
  * Cấu hình bảo mật T13:
@@ -132,8 +143,16 @@ public class SecurityConfig {
         }
 
         @Bean
+        @Primary
         public SecurityContextRepository securityContextRepository() {
             return new HttpSessionSecurityContextRepository();
+        }
+
+        @Bean(name = "memberSecurityContextRepository")
+        public SecurityContextRepository memberSecurityContextRepository() {
+            HttpSessionSecurityContextRepository repo = new HttpSessionSecurityContextRepository();
+            repo.setSpringSecurityContextKey("WTC_MEMBER_SECURITY_CONTEXT");
+            return repo;
         }
 
         @Bean
@@ -142,6 +161,7 @@ public class SecurityConfig {
         }
 
         @Bean
+        @Primary
         public LogoutHandler adminLogoutHandler() {
             SecurityContextLogoutHandler contextLogout = new SecurityContextLogoutHandler();
             contextLogout.setInvalidateHttpSession(true);
@@ -150,7 +170,87 @@ public class SecurityConfig {
             return new CompositeLogoutHandler(contextLogout, clearCookies);
         }
 
+        @Bean(name = "memberLogoutHandler")
+        public LogoutHandler memberLogoutHandler() {
+            SecurityContextLogoutHandler contextLogout = new SecurityContextLogoutHandler();
+            contextLogout.setInvalidateHttpSession(true);
+            contextLogout.setClearAuthentication(true);
+            CookieClearingLogoutHandler clearCookies =
+                    new CookieClearingLogoutHandler("WTC_MEMBER_SESSION", "WTC_MEMBER_XSRF");
+            return new CompositeLogoutHandler(contextLogout, clearCookies);
+        }
+
         @Bean
+        @Order(1)
+        public SecurityFilterChain memberFilterChain(
+                HttpSecurity http,
+                @Qualifier("memberSecurityContextRepository") SecurityContextRepository memberSecurityContextRepository,
+                SecurityProblemDetailWriter problemWriter,
+                MemberAccountService memberAccountService,
+                MemberSessionRegistry memberSessionRegistry,
+                @Value("${server.servlet.session.cookie.secure:false}") boolean cookieSecure,
+                Clock clock)
+                throws Exception {
+            DefaultCookieSerializer cookieSerializer = new DefaultCookieSerializer();
+            cookieSerializer.setCookieName("WTC_MEMBER_SESSION");
+            cookieSerializer.setCookiePath("/");
+            cookieSerializer.setUseHttpOnlyCookie(true);
+            cookieSerializer.setSameSite("Lax");
+            cookieSerializer.setUseSecureCookie(cookieSecure);
+            cookieSerializer.setUseBase64Encoding(false);
+
+            CookieHttpSessionIdResolver sessionIdResolver = new CookieHttpSessionIdResolver();
+            sessionIdResolver.setCookieSerializer(cookieSerializer);
+
+            // Không khai báo @Bean Filter để tránh đăng ký toàn cục lên /api/auth và /api/admin (T27 §4.2).
+            SessionRepositoryFilter<MapSession> memberSessionFilter =
+                    new SessionRepositoryFilter<>(memberSessionRegistry.sessionRepository());
+            memberSessionFilter.setHttpSessionIdResolver(sessionIdResolver);
+
+            CookieCsrfTokenRepository memberCsrfRepo = CookieCsrfTokenRepository.withHttpOnlyFalse();
+            memberCsrfRepo.setCookieName("WTC_MEMBER_XSRF");
+            memberCsrfRepo.setHeaderName("X-MEMBER-XSRF-TOKEN");
+            memberCsrfRepo.setCookieCustomizer(cookie -> cookie.sameSite("Lax").secure(cookieSecure).path("/"));
+
+            MemberSessionValidationFilter memberValidationFilter = new MemberSessionValidationFilter(
+                    memberAccountService, memberSessionRegistry, problemWriter, clock);
+
+            return http
+                    .securityMatcher("/api/member/**")
+                    .requestCache(rc -> rc.disable())
+                    .securityContext(sc -> sc.securityContextRepository(memberSecurityContextRepository))
+                    .csrf(csrf -> csrf
+                            .csrfTokenRepository(memberCsrfRepo)
+                            .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
+                    .headers(headers -> headers
+                            .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER)))
+                    .authorizeHttpRequests(auth -> auth
+                            .requestMatchers(HttpMethod.GET, "/api/member/csrf").permitAll()
+                            .requestMatchers(
+                                    HttpMethod.POST,
+                                    "/api/member/register",
+                                    "/api/member/verification/resend",
+                                    "/api/member/verification/confirm",
+                                    "/api/member/login",
+                                    "/api/member/password/forgot",
+                                    "/api/member/password/reset")
+                            .permitAll()
+                            .requestMatchers(HttpMethod.GET, "/api/member/me").hasRole("MEMBER")
+                            .requestMatchers(HttpMethod.POST, "/api/member/logout", "/api/member/account/delete")
+                            .hasRole("MEMBER")
+                            .anyRequest().denyAll())
+                    .addFilterBefore(memberSessionFilter, SecurityContextHolderFilter.class)
+                    .addFilterBefore(memberValidationFilter, AuthorizationFilter.class)
+                    .exceptionHandling(ex -> ex
+                            .authenticationEntryPoint((req, res, authEx) -> problemWriter.write(
+                                    req, res, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Vui lòng đăng nhập để tiếp tục."))
+                            .accessDeniedHandler((req, res, deniedEx) -> problemWriter.write(
+                                    req, res, HttpStatus.FORBIDDEN, "FORBIDDEN", "Không có quyền thực hiện thao tác này.")))
+                    .build();
+        }
+
+        @Bean
+        @Order(2)
         public SecurityFilterChain filterChain(
                 HttpSecurity http,
                 CookieCsrfTokenRepository csrfTokenRepository,

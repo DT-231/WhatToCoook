@@ -36,6 +36,17 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  mail:
+    host: ${MAIL_HOST:127.0.0.1}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${MAIL_SMTP_STARTTLS:false}
+      mail.smtp.connectiontimeout: ${MAIL_SMTP_CONNECTION_TIMEOUT_MS:5000}
+      mail.smtp.timeout: ${MAIL_SMTP_TIMEOUT_MS:5000}
+      mail.smtp.writetimeout: ${MAIL_SMTP_WRITE_TIMEOUT_MS:5000}
 
 management:
   endpoints:
@@ -46,6 +57,9 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    mail:
+      enabled: false
 
 whattocook:
   # Bootstrap PO một lần (không public sign-up). Đặt ADMIN_PASSWORD >= 15 ký tự khi bootstrap lần đầu hoặc reset.
@@ -100,6 +114,35 @@ whattocook:
       max-range-days: ${ANALYTICS_REPORT_MAX_RANGE_DAYS:90}
       default-top-limit: 20
       max-top-limit: 100
+  member:
+    password-min-length: ${MEMBER_PASSWORD_MIN_LENGTH:15}
+    verify-token-ttl: ${MEMBER_VERIFY_TOKEN_TTL:24h}
+    reset-token-ttl: ${MEMBER_RESET_TOKEN_TTL:30m}
+    pending-cleanup-age: ${MEMBER_PENDING_CLEANUP_AGE:7d}
+    session:
+      idle-timeout: ${MEMBER_SESSION_IDLE_TIMEOUT:30m}
+      absolute-timeout: ${MEMBER_SESSION_ABSOLUTE_TIMEOUT:8h}
+      max-sessions: ${MEMBER_SESSION_MAX_SESSIONS:10000}
+    mail:
+      from: ${MAIL_FROM:no-reply@whattocook.local}
+    password-check:
+      base-url: ${HIBP_RANGE_BASE_URL:https://api.pwnedpasswords.com/range/}
+      connect-timeout: ${HIBP_CONNECT_TIMEOUT:3s}
+      read-timeout: ${HIBP_READ_TIMEOUT:3s}
+      max-response-bytes: ${HIBP_MAX_RESPONSE_BYTES:2097152}
+    mail-rate-limit:
+      max-per-email: ${MEMBER_MAIL_MAX_PER_EMAIL:3}
+      max-per-ip: ${MEMBER_MAIL_MAX_PER_IP:10}
+      window: ${MEMBER_MAIL_WINDOW:1h}
+      cooldown-per-email: ${MEMBER_MAIL_COOLDOWN:60s}
+      max-tracked-keys: ${MEMBER_MAIL_MAX_TRACKED_KEYS:50000}
+    login-rate-limit:
+      max-failures-per-email: ${MEMBER_LOGIN_MAX_EMAIL:5}
+      max-failures-per-ip: ${MEMBER_LOGIN_MAX_IP:20}
+      window: ${MEMBER_LOGIN_WINDOW:5m}
+      max-tracked-keys: ${MEMBER_LOGIN_MAX_TRACKED_KEYS:50000}
+    rate-limit:
+      hmac-secret: ${MEMBER_COUNTER_HMAC_SECRET:local-dev-member-counter-hmac-secret-do-not-use-in-prod}
 
 ---
 spring:
