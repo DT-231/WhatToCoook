@@ -275,10 +275,29 @@ describe('kitchen UI markup, chip focus target resolution, and Home SSR catalog 
       'fetch',
       vi.fn(async () => new Response(JSON.stringify(FIXTURE_CATALOG), { status: 200 })),
     );
+    const viMessages = getMessages('vi');
+    const enMessages = getMessages('en');
     const okVi = renderToStaticMarkup(await Home({ params: Promise.resolve({ locale: 'vi' }) }));
     expect(okVi).toContain('role="combobox"');
     expect(okVi).toContain('data-add-ingredient-button="true"');
-    expect(okVi).toContain('/figma/hero-salad.png');
+    expect(okVi).toContain('<picture>');
+    expect(okVi).toContain('media="(min-width: 768px)"');
+    expect(okVi).toContain('type="image/avif"');
+    expect(okVi).toContain('type="image/webp"');
+    expect(okVi).toContain('/figma/hero-salad-384.avif 384w, /figma/hero-salad-512.avif 512w');
+    expect(okVi).toContain('/figma/hero-salad-384.webp 384w, /figma/hero-salad-512.webp 512w');
+    expect(okVi).toContain(
+      'sizes="(min-width: 1280px) 761px, (min-width: 1024px) calc(68.19vw - 112px), 1229px"',
+    );
+    expect(okVi).toContain('src="/figma/hero-placeholder.svg"');
+    expect(okVi).toContain(`alt="${viMessages.kitchen.heroPhotoAlt}"`);
+    expect(okVi).toContain('width="512"');
+    expect(okVi).toContain('height="382"');
+    expect(okVi).toContain('decoding="async"');
+    expect(okVi).toContain('fetchPriority="high"');
+    expect(okVi).not.toContain('loading="lazy"');
+    expect(okVi).not.toContain('data:image/');
+    expect(okVi).not.toContain('hero-salad.png');
     expect(okVi).toContain('/figma/icon-search.svg');
     expect(okVi).toContain('/figma/icon-check.svg');
     expect(okVi).toContain('Tìm theo nguyên liệu');
@@ -290,7 +309,23 @@ describe('kitchen UI markup, chip focus target resolution, and Home SSR catalog 
     expect(okEn).toContain('Your Kitchen');
     expect(okEn).toContain('Find by ingredients');
     expect(okEn).toContain('Fish sauce');
+    expect(okEn).toContain(`alt="${enMessages.kitchen.heroPhotoAlt}"`);
     expect(okEn).toContain('data-results-href="/en/results"');
+
+    const publicFigmaDir = resolve(process.cwd(), 'public/figma');
+    expect(existsSync(resolve(publicFigmaDir, 'hero-salad.png'))).toBe(false);
+    for (const file of [
+      'hero-salad-384.avif',
+      'hero-salad-512.avif',
+      'hero-salad-384.webp',
+      'hero-salad-512.webp',
+      'hero-placeholder.svg',
+    ]) {
+      expect(existsSync(resolve(publicFigmaDir, file))).toBe(true);
+    }
+    expect(readFileSync(resolve(publicFigmaDir, 'hero-placeholder.svg')).byteLength).toBeLessThanOrEqual(
+      200,
+    );
 
     vi.stubGlobal(
       'fetch',
@@ -304,6 +339,8 @@ describe('kitchen UI markup, chip focus target resolution, and Home SSR catalog 
     expect(errVi).toContain(getMessages('vi').common.retry);
     expect(errVi).not.toContain('data-suggested-recipes');
   });
+
+
 });
 
 describe('SuggestedRecipes filtering and Home SSR integration with public match API', () => {
