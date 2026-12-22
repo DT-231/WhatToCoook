@@ -133,7 +133,9 @@ for (const vp of VIEWPORTS) {
         const imgs = Array.from(document.querySelectorAll('img'));
         return {
           fontCount: document.fonts.size,
-          brokenImgs: imgs.filter((img) => !img.complete || img.naturalWidth === 0).map((i) => i.src),
+          brokenImgs: imgs
+            .filter((img) => img.getClientRects().length > 0 && (!img.complete || img.naturalWidth === 0))
+            .map((i) => i.currentSrc || i.src),
         };
       });
       expect(assetsOk.fontCount).toBeGreaterThan(0);

@@ -372,3 +372,201 @@ test.describe('T22 Accessibility, Motion, Zoom 200%, and Error States', () => {
     );
   });
 });
+
+test.describe('T28 Hero image optimization', () => {
+  test('SSR HTML includes hero picture without data URI, and >=768px renders hero with JS disabled', async ({
+    browser,
+    request,
+  }) => {
+    const ssrRes = await request.get('/vi');
+    expect(ssrRes.status()).toBe(200);
+    const ssrHtml = await ssrRes.text();
+    expect(ssrHtml).toContain('<picture>');
+    expect(ssrHtml).toContain('hero-salad-512.avif');
+    expect(ssrHtml).toContain('hero-salad-512.webp');
+    expect(ssrHtml).toContain('src="/figma/hero-placeholder.svg"');
+    expect(ssrHtml).not.toContain('data:image/');
+
+    for (const vp of [
+      { width: 1280, height: 900 },
+      { width: 768, height: 1024 },
+    ]) {
+      const ctx = await browser.newContext({ viewport: vp, javaScriptEnabled: false });
+      const page = await ctx.newPage();
+      const heroRequests: string[] = [];
+      page.on('request', (req) => {
+        if (req.url().includes('hero-salad') || req.url().includes('hero-placeholder')) {
+          heroRequests.push(req.url());
+        }
+      });
+
+      await page.goto('/vi');
+      const heroImg = page.locator('img[alt="Tô salad rau củ tươi đầy màu sắc"]');
+      await expect(heroImg).toBeVisible();
+      const ready = await heroImg.evaluate((el) => {
+        const img = el as HTMLImageElement;
+        return {
+          complete: img.complete,
+          naturalWidth: img.naturalWidth,
+          currentSrc: img.currentSrc,
+          srcAttr: img.getAttribute('src'),
+        };
+      });
+      expect(ready.complete).toBe(true);
+      expect(ready.naturalWidth).toBeGreaterThanOrEqual(512);
+      expect(ready.srcAttr).toBe('/figma/hero-placeholder.svg');
+      expect(ready.currentSrc).toMatch(/\/figma\/hero-salad-512\.(avif|webp)$/);
+      expect(heroRequests).toHaveLength(1);
+      expect(heroRequests[0]).toMatch(/\/figma\/hero-salad-512\.(avif|webp)$/);
+      await ctx.close();
+    }
+  });
+
+  test('375px mobile sends 0 hero-salad requests with valid img src and 0 console errors', async ({ page }) => {
+    const heroRequests: string[] = [];
+    const placeholderResponses: Array<{ url: string; status: number; bytes: number }> = [];
+    const consoleErrors: string[] = [];
+    page.on('request', (req) => {
+      if (req.url().includes('hero-salad')) heroRequests.push(req.url());
+    });
+    page.on('response', async (res) => {
+      if (res.url().includes('hero-placeholder')) {
+        placeholderResponses.push({
+          url: res.url(),
+          status: res.status(),
+          bytes: (await res.body()).byteLength,
+        });
+      }
+    });
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !msg.location()?.url?.endsWith('/favicon.ico')) {
+        consoleErrors.push(msg.text());
+      }
+    });
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/vi');
+    await expect(page.getByRole('combobox')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+
+    const mobileHeroImg = await page.locator('picture img').evaluate((el) => {
+      const img = el as HTMLImageElement;
+      return {
+        srcAttr: img.getAttribute('src'),
+        currentSrc: img.currentSrc,
+      };
+    });
+    expect(mobileHeroImg.srcAttr).toBe('/figma/hero-placeholder.svg');
+    expect(mobileHeroImg.currentSrc).toMatch(/\/figma\/hero-placeholder\.svg$/);
+    if (placeholderResponses.length > 0) {
+      expect(placeholderResponses[0].status).toBe(200);
+      expect(placeholderResponses[0].bytes).toBeLessThanOrEqual(200);
+    }
+    expect(heroRequests).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    await expectZeroHorizontalOverflow(page, 't28-mobile-375');
+  });
+
+  test('1280px desktop and 768px tablet load optimized hero image <= 60KB, >= 30% savings, 0 CLS, VI/EN alt', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !msg.location()?.url?.endsWith('/favicon.ico')) {
+        consoleErrors.push(msg.text());
+      }
+    });
+
+    await page.addInitScript(() => {
+      (window as unknown as { __wtcCls?: number }).__wtcCls = 0;
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as Array<
+          PerformanceEntry & { hadRecentInput?: boolean; value?: number }
+        >) {
+          if (!entry.hadRecentInput && typeof entry.value === 'number') {
+            (window as unknown as { __wtcCls: number }).__wtcCls += entry.value;
+          }
+        }
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+
+    for (const [locale, expectedAlt] of [
+      ['vi', 'Tô salad rau củ tươi đầy màu sắc'],
+      ['en', 'Colorful fresh vegetable salad bowl'],
+    ] as const) {
+      const heroResponses: Array<{ url: string; status: number; bytes: number }> = [];
+      const onResponse = async (res: import('@playwright/test').Response) => {
+        if (res.url().includes('hero-salad') || res.url().includes('hero-placeholder')) {
+          const status = res.status();
+          const bytes =
+            status >= 200 && status < 300
+              ? (await res.body()).byteLength
+              : Number(res.headers()['content-length'] ?? 0);
+          heroResponses.push({ url: res.url(), status, bytes });
+        }
+      };
+      page.on('response', onResponse);
+
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(`/${locale}`);
+      const heroImg = page.locator(`img[alt="${expectedAlt}"]`);
+      await expect(heroImg).toBeVisible();
+
+      const imgProps = await heroImg.evaluate((el) => {
+        const img = el as HTMLImageElement;
+        return {
+          complete: img.complete,
+          naturalWidth: img.naturalWidth,
+          naturalHeight: img.naturalHeight,
+          srcAttr: img.getAttribute('src'),
+          currentSrc: img.currentSrc,
+          decoding: img.getAttribute('decoding'),
+          fetchpriority: img.getAttribute('fetchpriority'),
+          loading: img.getAttribute('loading'),
+          widthAttr: img.getAttribute('width'),
+          heightAttr: img.getAttribute('height'),
+        };
+      });
+
+      expect(imgProps.complete).toBe(true);
+      expect(imgProps.naturalWidth).toBeGreaterThanOrEqual(512);
+      expect(imgProps.naturalHeight).toBeGreaterThanOrEqual(382);
+      expect(imgProps.srcAttr).toBe('/figma/hero-placeholder.svg');
+      expect(imgProps.currentSrc).toMatch(/\/figma\/hero-salad-512\.(avif|webp)$/);
+      expect(imgProps.decoding).toBe('async');
+      expect(imgProps.fetchpriority).toBe('high');
+      expect(imgProps.loading).toBeNull();
+      expect(imgProps.widthAttr).toBe('512');
+      expect(imgProps.heightAttr).toBe('382');
+
+      if (locale === 'vi') {
+        expect(heroResponses).toHaveLength(1);
+        expect(heroResponses[0].url).toMatch(/\/figma\/hero-salad-512\.(avif|webp)$/);
+        expect(heroResponses[0].status).toBe(200);
+        expect(heroResponses[0].bytes).toBeLessThanOrEqual(60 * 1024);
+        expect(heroResponses[0].bytes).toBeLessThanOrEqual(Math.floor(92154 * 0.7));
+      }
+
+      const cls = await page.evaluate(
+        () => (window as unknown as { __wtcCls?: number }).__wtcCls ?? -1,
+      );
+      expect(cls).toBe(0);
+      await expectZeroHorizontalOverflow(page, `t28-desktop-1280-${locale}`);
+
+      page.off('response', onResponse);
+    }
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto('/vi');
+    const tabletHeroImg = page.locator('img[alt="Tô salad rau củ tươi đầy màu sắc"]');
+    await expect(tabletHeroImg).toBeVisible();
+    const tabletReady = await tabletHeroImg.evaluate((el) => {
+      const img = el as HTMLImageElement;
+      return img.complete && img.naturalWidth > 0;
+    });
+    expect(tabletReady).toBe(true);
+    await expectZeroHorizontalOverflow(page, 't28-tablet-768');
+
+    expect(consoleErrors).toEqual([]);
+  });
+});

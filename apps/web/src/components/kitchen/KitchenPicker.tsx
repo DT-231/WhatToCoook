@@ -48,6 +48,16 @@ import { IngredientCombobox } from './IngredientCombobox';
 import { SelectedChips } from './SelectedChips';
 import { SuggestedRecipes } from './SuggestedRecipes';
 
+// Cropped hero <img> actual rendered width inside the stage:
+// - 768-1023px (tablet): 181.82% of 676px inner frame (~1229px)
+// - 1024-1279px (desktop before max-w-[1280px]): scales linearly from ~586px at 1024px to ~761px at 1280px
+// - >=1280px (desktop at max-w-[1280px]): 161.29% of 472px inner frame (~761px)
+const HERO_IMAGE_SIZES =
+  '(min-width: 1280px) 761px, (min-width: 1024px) calc(68.19vw - 112px), 1229px';
+const HERO_AVIF_SRCSET = '/figma/hero-salad-384.avif 384w, /figma/hero-salad-512.avif 512w';
+const HERO_WEBP_SRCSET = '/figma/hero-salad-384.webp 384w, /figma/hero-salad-512.webp 512w';
+const HERO_PLACEHOLDER_SRC = '/figma/hero-placeholder.svg';
+
 type Props = {
   locale: Locale;
   m: Messages;
@@ -240,12 +250,19 @@ export function KitchenPicker({
           </div>
           <div className="relative h-[278px] w-[calc(100%-22px)] max-w-[698px] overflow-hidden rounded-nb border-3 border-black bg-white p-2 shadow-nb-lg lg:h-[369px] lg:w-[95.7%] lg:max-w-[494px]">
             <div className="relative h-full w-full overflow-hidden">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/figma/hero-salad.png"
-                alt={m.kitchen.heroPhotoAlt}
-                className="absolute top-[-100.45%] left-[-19.09%] h-[358.21%] w-[181.82%] max-w-none lg:top-[-23.66%] lg:left-[-14.52%] lg:h-[163.69%] lg:w-[161.29%]"
-              />
+              <picture>
+                <source media="(min-width: 768px)" type="image/avif" srcSet={HERO_AVIF_SRCSET} sizes={HERO_IMAGE_SIZES} />
+                <source media="(min-width: 768px)" type="image/webp" srcSet={HERO_WEBP_SRCSET} sizes={HERO_IMAGE_SIZES} />
+                <img
+                  src={HERO_PLACEHOLDER_SRC}
+                  alt={m.kitchen.heroPhotoAlt}
+                  width={512}
+                  height={382}
+                  decoding="async"
+                  fetchPriority="high"
+                  className="absolute top-[-100.45%] left-[-19.09%] h-[358.21%] w-[181.82%] max-w-none lg:top-[-23.66%] lg:left-[-14.52%] lg:h-[163.69%] lg:w-[161.29%]"
+                />
+              </picture>
             </div>
           </div>
         </div>
