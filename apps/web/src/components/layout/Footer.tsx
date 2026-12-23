@@ -57,6 +57,24 @@ export function Footer({
 
           <div className="flex flex-col items-start gap-1">
             <p className="m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted uppercase">
+              {m.app.footerCommunityHeading}
+            </p>
+            <Link
+              href={`/${locale}/my-posts`}
+              className="inline-flex min-h-11 items-center py-2.5 font-body text-[15px] leading-[22px] text-black no-underline hover:underline"
+            >
+              {m.app.footerMyPosts}
+            </Link>
+            <Link
+              href={`/${locale}/posts/new`}
+              className="inline-flex min-h-11 items-center py-2.5 font-body text-[15px] leading-[22px] text-black no-underline hover:underline"
+            >
+              {m.app.footerCreatePost}
+            </Link>
+          </div>
+
+          <div className="flex flex-col items-start gap-1">
+            <p className="m-0 font-mono text-xs leading-[18px] font-bold text-ink-muted uppercase">
               {m.app.footerAccountHeading}
             </p>
             {member ? (

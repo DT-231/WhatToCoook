@@ -24,17 +24,22 @@ describe('Header and Footer member entrypoints and omission of unimplemented ite
 
       expect(headerHtml).toContain(`href="/${locale}"`);
       expect(headerHtml).toContain(`✓ ${m.nav.findRecipes}`);
+      expect(headerHtml).toContain(`href="/${locale}/my-posts"`);
+      expect(headerHtml).toContain(`href="/${locale}/posts/new"`);
       expect(headerHtml).toContain(`href="/${locale}/login"`);
       expect(headerHtml).toContain(m.nav.signIn);
       expect(headerHtml).toContain('data-locale-switch');
       expect(headerHtml).not.toContain('aria-disabled');
       expect(headerHtml).not.toContain('disabled=');
       expect(headerHtml).not.toContain('/admin');
-      expect(headerHtml).not.toMatch(/Khám phá|Discover|Bài của tôi|My posts|Đăng bài|Thông báo/i);
+      expect(headerHtml).not.toMatch(/Khám phá|Discover|Thông báo|Notifications|Đăng công thức/i);
 
       expect(footerHtml).toContain(`href="/${locale}"`);
       expect(footerHtml).toContain(m.app.footerRecipesHeading);
       expect(footerHtml).toContain(m.app.footerFindRecipes);
+      expect(footerHtml).toContain(m.app.footerCommunityHeading);
+      expect(footerHtml).toContain(`href="/${locale}/my-posts"`);
+      expect(footerHtml).toContain(`href="/${locale}/posts/new"`);
       expect(footerHtml).toContain(m.app.footerAccountHeading);
       expect(footerHtml).toContain(`href="/${locale}/login"`);
       expect(footerHtml).toContain(`href="/${locale}/register"`);
@@ -44,7 +49,7 @@ describe('Header and Footer member entrypoints and omission of unimplemented ite
       expect(footerHtml).not.toContain('disabled=');
       expect(footerHtml).not.toContain('/admin');
       expect(footerHtml).not.toMatch(
-        /Khám phá|Discover|CỘNG ĐỒNG|COMMUNITY|THÔNG TIN|INFORMATION|Bài của tôi|Góp ý|Feedback|Chính sách|Content policy|Điều khoản|Terms|Quyền riêng tư|Privacy/i,
+        /Khám phá|Discover|Góp ý|Feedback|Chính sách|Content policy|Điều khoản|Terms|Quyền riêng tư|Privacy|Đăng công thức/i,
       );
     },
   );

@@ -1,4 +1,5 @@
 import { type NextRequest } from 'next/server';
+import { RAW_API_QUERY_HEADER } from '@/proxy';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,8 +40,40 @@ const ALLOWED_MEMBER_ENDPOINTS = new Set([
 
 const MEMBER_COOKIE_NAMES = new Set(['WTC_MEMBER_SESSION', 'WTC_MEMBER_XSRF']);
 
+type QueryParamSpec = readonly [key: string, validate: (value: string) => boolean];
+
+const ALLOWED_MEMBER_POST_ID_METHODS = new Set(['GET', 'PUT', 'DELETE']);
+const EMPTY_QUERY_CONTRACT: readonly QueryParamSpec[] = [];
+const MEMBER_POSTS_LIST_QUERY_CONTRACT: readonly QueryParamSpec[] = [
+  ['mine', (value) => value === 'true'],
+  ['size', (value) => /^[1-9][0-9]{0,2}$/.test(value) && Number(value) <= 100],
+  // Base64url không đệm khớp PostValidator.encodeCursor trong T32
+  ['cursor', (value) => /^[A-Za-z0-9_-]{1,256}$/.test(value)],
+];
+const MAX_EXACT_QUERY_LENGTH = 512;
+const MAX_EXACT_QUERY_KEY_LENGTH = 64;
+const MAX_EXACT_QUERY_VALUE_LENGTH = 256;
+
+function isPositiveIntegerSegment(seg: string): boolean {
+  if (!/^[1-9]\d{0,18}$/.test(seg)) return false;
+  try {
+    return BigInt(seg) <= 9_223_372_036_854_775_807n;
+  } catch {
+    return false;
+  }
+}
+
 function isExactAllowedMemberEndpoint(method: string, segments: string[]): boolean {
   if (segments.length < 2 || segments[0] !== 'member') {
+    return false;
+  }
+  if (segments[1] === 'posts') {
+    if (segments.length === 2) {
+      return method === 'GET' || method === 'POST';
+    }
+    if (segments.length === 3) {
+      return ALLOWED_MEMBER_POST_ID_METHODS.has(method) && isPositiveIntegerSegment(segments[2]);
+    }
     return false;
   }
   const subPath = segments.slice(1).join('/');
@@ -200,6 +233,135 @@ function isSafeSegment(seg: string): boolean {
   return true;
 }
 
+function extractRawQuery(rawUrl: string): string | null {
+  const hIdx = rawUrl.indexOf('#');
+  const beforeHash = hIdx >= 0 ? rawUrl.slice(0, hIdx) : rawUrl;
+  const qIdx = beforeHash.indexOf('?');
+  return qIdx >= 0 ? beforeHash.slice(qIdx + 1) : null;
+}
+
+function invalidQueryResponse(detail: string): Response {
+  return problemResponse(400, 'Bad Request', 'INVALID_QUERY', detail);
+}
+
+function validateExactRouteQuery(
+  request: NextRequest,
+  contract: readonly QueryParamSpec[],
+): { ok: true; search: string } | { ok: false; response: Response } {
+  const headerRawSearch = request.headers.get(RAW_API_QUERY_HEADER);
+  const rawQueryFromUrl = extractRawQuery(request.url);
+
+  // Fail-closed: nếu proxy gắn raw-query header thì phải khớp query thô của request.url (không tin header đơn lẻ).
+  if (headerRawSearch !== null) {
+    const expectedHeaderFromUrl = rawQueryFromUrl ? `?${rawQueryFromUrl}` : '';
+    if (headerRawSearch !== expectedHeaderFromUrl) {
+      return {
+        ok: false,
+        response: invalidQueryResponse('Chuỗi truy vấn không khớp giữa URL và proxy.'),
+      };
+    }
+  }
+
+  if (contract.length === 0) {
+    if (rawQueryFromUrl !== null) {
+      return {
+        ok: false,
+        response: invalidQueryResponse('Endpoint này không nhận tham số truy vấn.'),
+      };
+    }
+    return { ok: true, search: '' };
+  }
+
+  const rawQueryBody = rawQueryFromUrl ?? '';
+  if (rawQueryBody.length === 0) {
+    return { ok: true, search: '' };
+  }
+
+  if (rawQueryBody.length > MAX_EXACT_QUERY_LENGTH) {
+    return {
+      ok: false,
+      response: invalidQueryResponse('Chuỗi truy vấn vượt quá giới hạn cho phép.'),
+    };
+  }
+
+  for (let i = 0; i < rawQueryBody.length; i++) {
+    const code = rawQueryBody.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x20) {
+      return {
+        ok: false,
+        response: invalidQueryResponse('Chuỗi truy vấn không hợp lệ.'),
+      };
+    }
+  }
+
+  const validators = new Map<string, (value: string) => boolean>(contract);
+  const parsedValues = new Map<string, string>();
+
+  for (const segment of rawQueryBody.split('&')) {
+    const eqIdx = segment.indexOf('=');
+    if (eqIdx < 0) {
+      return {
+        ok: false,
+        response: invalidQueryResponse('Tham số truy vấn thiếu dấu =.'),
+      };
+    }
+    if (eqIdx === 0 || eqIdx === segment.length - 1) {
+      return {
+        ok: false,
+        response: invalidQueryResponse('Tên hoặc giá trị tham số truy vấn không được rỗng.'),
+      };
+    }
+
+    const rawKey = segment.slice(0, eqIdx);
+    const rawValue = segment.slice(eqIdx + 1);
+    if (rawKey.length > MAX_EXACT_QUERY_KEY_LENGTH || rawValue.length > MAX_EXACT_QUERY_VALUE_LENGTH) {
+      return {
+        ok: false,
+        response: invalidQueryResponse('Tham số truy vấn vượt quá giới hạn cho phép.'),
+      };
+    }
+    if (/[%+#\u0000]/.test(rawKey) || /[%+#\u0000]/.test(rawValue)) {
+      return {
+        ok: false,
+        response: invalidQueryResponse('Giá trị tham số truy vấn không hợp lệ.'),
+      };
+    }
+
+    const validateValue = validators.get(rawKey);
+    if (!validateValue) {
+      return {
+        ok: false,
+        response: invalidQueryResponse('Tham số truy vấn không thuộc hợp đồng endpoint.'),
+      };
+    }
+    if (parsedValues.has(rawKey)) {
+      return {
+        ok: false,
+        response: invalidQueryResponse('Tham số truy vấn không được lặp lại.'),
+      };
+    }
+    if (!validateValue(rawValue)) {
+      return {
+        ok: false,
+        response: invalidQueryResponse('Giá trị tham số truy vấn không hợp lệ.'),
+      };
+    }
+    parsedValues.set(rawKey, rawValue);
+  }
+
+  const canonicalPairs: string[] = [];
+  for (const [key] of contract) {
+    const val = parsedValues.get(key);
+    if (val !== undefined) {
+      canonicalPairs.push(`${encodeURIComponent(key)}=${encodeURIComponent(val)}`);
+    }
+  }
+  return {
+    ok: true,
+    search: canonicalPairs.length > 0 ? `?${canonicalPairs.join('&')}` : '',
+  };
+}
+
 function isValidHostHeaderSyntax(host: string): boolean {
   if (!host || host.length > 255) return false;
   if (/[\s/\\@,]/.test(host)) return false;
@@ -296,12 +458,30 @@ async function handleProxy(
 
   const exactPublicViewEvent = isExactPublicViewEvent(method, segments);
   const exactMemberEndpoint = isExactAllowedMemberEndpoint(method, segments);
-  const isAllowedRoute =
-    (segments.length >= 2 && ALLOWED_PREFIXES.has(segments[0])) ||
-    exactPublicViewEvent ||
-    exactMemberEndpoint;
+  const isAuthPrefix = segments.length >= 2 && segments[0] === 'auth';
+  const isAdminPrefix = segments.length >= 2 && segments[0] === 'admin';
+  const isAllowedRoute = isAuthPrefix || isAdminPrefix || exactPublicViewEvent || exactMemberEndpoint;
   if (!isAllowedRoute) {
     return problemResponse(404, 'Not Found', 'NOT_FOUND', 'Không tìm thấy endpoint.');
+  }
+
+  let forwardSearch = '';
+  if (exactMemberEndpoint || exactPublicViewEvent || isAuthPrefix) {
+    const isMemberPostsList =
+      exactMemberEndpoint &&
+      method === 'GET' &&
+      segments.length === 2 &&
+      segments[1] === 'posts';
+    const queryContract = isMemberPostsList
+      ? MEMBER_POSTS_LIST_QUERY_CONTRACT
+      : EMPTY_QUERY_CONTRACT;
+    const queryCheck = validateExactRouteQuery(request, queryContract);
+    if (!queryCheck.ok) {
+      return queryCheck.response;
+    }
+    forwardSearch = queryCheck.search;
+  } else {
+    forwardSearch = incomingUrl.search;
   }
 
   let upstreamBase: URL;
@@ -325,7 +505,7 @@ async function handleProxy(
   }
 
   const safePathname = `/api/${segments.map((s) => encodeURIComponent(s)).join('/')}`;
-  const upstreamUrl = new URL(`${safePathname}${incomingUrl.search}`, upstreamBase.origin);
+  const upstreamUrl = new URL(`${safePathname}${forwardSearch}`, upstreamBase.origin);
   const isAllowedUpstreamPath =
     upstreamUrl.pathname.startsWith('/api/auth/') ||
     upstreamUrl.pathname.startsWith('/api/admin/') ||

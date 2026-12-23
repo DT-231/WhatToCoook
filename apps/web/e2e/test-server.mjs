@@ -178,6 +178,18 @@ const memberTokens = new Map();
 const memberSessions = new Map();
 const memberOutbox = [];
 
+let postNextId = 1;
+let postClockMs = Date.UTC(2026, 11, 23, 8, 0, 0);
+const mockPosts = new Map();
+const mockMutualFriends = new Set();
+
+function resetMockPosts() {
+  postNextId = 1;
+  postClockMs = Date.UTC(2026, 11, 23, 8, 0, 0);
+  mockPosts.clear();
+  mockMutualFriends.clear();
+}
+
 function resetMockMembers() {
   memberNextId = 1;
   memberTokenSeq = 1;
@@ -185,6 +197,120 @@ function resetMockMembers() {
   memberTokens.clear();
   memberSessions.clear();
   memberOutbox.length = 0;
+  resetMockPosts();
+}
+
+function mutualPairKey(idA, idB) {
+  return idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`;
+}
+
+function buildMockRecipeDetail(recipeInput, existingId, nowIso) {
+  if (!recipeInput) return null;
+  const recipeId = existingId || `community-${Math.random().toString(36).slice(2, 10)}`;
+  return {
+    id: recipeId,
+    title: String(recipeInput.title ?? '').trim(),
+    language: recipeInput.language === 'en' ? 'en' : 'vi',
+    servings: Number(recipeInput.servings),
+    cuisine: cuisineById.get(recipeInput.cuisineId) ?? null,
+    ingredients: (recipeInput.ingredients ?? []).map((line, idx) => ({
+      position: idx,
+      ingredient: byId.get(line.ingredientId) ?? { id: line.ingredientId, name: { vi: line.ingredientId, en: line.ingredientId } },
+      amountText: String(line.amountText ?? ''),
+      unit: line.unitId ? unitById.get(line.unitId) ?? null : null,
+      role: line.role === 'secondary' ? 'secondary' : 'main',
+      optional: Boolean(line.optional),
+    })),
+    steps: (recipeInput.steps ?? []).map((content, idx) => ({
+      position: idx,
+      content: String(content ?? ''),
+    })),
+    source: null,
+    updatedAt: nowIso,
+  };
+}
+
+function validateMockPostInput(bodyInput, requireVersion, expectedVersion) {
+  const errors = [];
+  if (requireVersion) {
+    if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion) || expectedVersion < 0) {
+      errors.push({ field: 'version', code: 'REQUIRED', message: 'Thiếu version' });
+    }
+  }
+  const rawBody = typeof bodyInput?.body === 'string' ? bodyInput.body.normalize('NFC').trim() : '';
+  if (!rawBody) {
+    errors.push({ field: 'body', code: 'REQUIRED', message: 'Nội dung bài viết không được để trống' });
+  } else if (Array.from(rawBody).length > 5000) {
+    errors.push({ field: 'body', code: 'TOO_LONG', message: 'Nội dung bài viết vượt quá 5000 ký tự' });
+  }
+  const vis = bodyInput?.visibility;
+  if (vis !== 'public' && vis !== 'friends' && vis !== 'private') {
+    errors.push({ field: 'visibility', code: 'INVALID_PARAMETER', message: 'Quyền hiển thị phải là public, friends hoặc private' });
+  }
+  const rec = bodyInput?.recipe;
+  if (rec !== null && rec !== undefined) {
+    if (!String(rec.title ?? '').trim()) {
+      errors.push({ field: 'recipe.title', code: 'REQUIRED', message: 'Tên món không được để trống' });
+    }
+    if (!rec.cuisineId || !cuisineById.has(rec.cuisineId)) {
+      errors.push({ field: 'recipe.cuisineId', code: 'UNKNOWN_CUISINE', message: 'Nhóm ẩm thực không tồn tại' });
+    }
+    if (typeof rec.servings !== 'number' || !Number.isInteger(rec.servings) || rec.servings <= 0) {
+      errors.push({ field: 'recipe.servings', code: 'INVALID_SERVINGS', message: 'Khẩu phần phải là số nguyên dương' });
+    }
+    if (!Array.isArray(rec.ingredients) || rec.ingredients.length === 0) {
+      errors.push({ field: 'recipe.ingredients', code: 'REQUIRED', message: 'Công thức phải có ít nhất 1 dòng nguyên liệu' });
+    } else {
+      rec.ingredients.forEach((line, idx) => {
+        if (!line?.ingredientId || !byId.has(line.ingredientId)) {
+          errors.push({ field: `recipe.ingredients[${idx}].ingredientId`, code: 'UNKNOWN_INGREDIENT', message: 'Nguyên liệu không tồn tại' });
+        }
+        if (!String(line?.amountText ?? '').trim()) {
+          errors.push({ field: `recipe.ingredients[${idx}].amountText`, code: 'REQUIRED', message: 'Lượng nguyên liệu không được để trống' });
+        }
+      });
+    }
+    if (!Array.isArray(rec.steps) || rec.steps.length === 0) {
+      errors.push({ field: 'recipe.steps', code: 'REQUIRED', message: 'Công thức phải có ít nhất 1 bước' });
+    } else {
+      rec.steps.forEach((s, idx) => {
+        if (!String(s ?? '').trim()) {
+          errors.push({ field: `recipe.steps[${idx}]`, code: 'REQUIRED', message: 'Bước thực hiện không được để trống' });
+        }
+      });
+    }
+  }
+  return errors;
+}
+
+function toMockMemberPostDto(post, viewerMemberId) {
+  const isAuthor = post.authorMemberId === viewerMemberId;
+  const isHidden = post.status === 'hidden';
+  return {
+    id: post.id,
+    isAuthor,
+    authorDisplayName: post.authorDisplayName,
+    body: isHidden ? null : post.body,
+    visibility: post.visibility,
+    status: post.status,
+    hiddenNotice: isHidden ? 'Bài viết đã bị ẩn.' : null,
+    recipe: isHidden || post.recipeWithdrawn ? null : post.recipe,
+    version: isAuthor ? post.version : null,
+    createdAt: post.createdAt,
+    updatedAt: post.updatedAt,
+  };
+}
+
+function toMockPublicPostDto(post) {
+  return {
+    id: post.id,
+    authorDisplayName: post.authorDisplayName,
+    body: post.body,
+    visibility: 'public',
+    recipe: post.recipeWithdrawn ? null : post.recipe,
+    createdAt: post.createdAt,
+    updatedAt: post.updatedAt,
+  };
 }
 
 function readCookieValue(cookieHeader, targetName) {
@@ -391,6 +517,82 @@ const apiServer = http.createServer(async (req, res) => {
 
   if (method === 'GET' && url.pathname === '/__e2e/member-outbox') {
     return sendJson(res, 200, { messages: memberOutbox });
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/reset-posts') {
+    resetMockPosts();
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/seed-member') {
+    const body = await readJsonBody(req);
+    const email = String(body?.email ?? '').trim().toLowerCase();
+    const displayName = String(body?.displayName ?? 'Member').trim();
+    const password = String(body?.password ?? 'com-nha-nong-hoi-15-chars');
+    if (!memberAccounts.has(email)) {
+      memberAccounts.set(email, {
+        id: memberNextId++,
+        email,
+        displayName,
+        password,
+        verified: true,
+        locale: body?.locale === 'en' ? 'en' : 'vi',
+      });
+    }
+    const acc = memberAccounts.get(email);
+    return sendJson(res, 200, { id: acc.id, email: acc.email, displayName: acc.displayName });
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/seed-mutual-friends') {
+    const body = await readJsonBody(req);
+    const a = memberAccounts.get(String(body?.emailA ?? '').trim().toLowerCase());
+    const b = memberAccounts.get(String(body?.emailB ?? '').trim().toLowerCase());
+    if (!a || !b) {
+      return sendJson(res, 404, { code: 'NOT_FOUND' });
+    }
+    const key = mutualPairKey(a.id, b.id);
+    if (body?.remove) {
+      mockMutualFriends.delete(key);
+    } else {
+      mockMutualFriends.add(key);
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/seed-post') {
+    const body = await readJsonBody(req);
+    const acc = memberAccounts.get(String(body?.authorEmail ?? '').trim().toLowerCase());
+    if (!acc) return sendJson(res, 404, { code: 'AUTHOR_NOT_FOUND' });
+    postClockMs += 1000;
+    const nowIso = body?.createdAt ?? new Date(postClockMs).toISOString();
+    const id = postNextId++;
+    const post = {
+      id,
+      authorMemberId: acc.id,
+      authorDisplayName: acc.displayName,
+      body: String(body?.body ?? ''),
+      visibility: body?.visibility ?? 'public',
+      status: body?.status ?? 'published',
+      recipe: body?.recipe ? buildMockRecipeDetail(body.recipe, null, nowIso) : null,
+      recipeWithdrawn: false,
+      version: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    mockPosts.set(id, post);
+    return sendJson(res, 201, toMockMemberPostDto(post, acc.id));
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/bump-post') {
+    const body = await readJsonBody(req);
+    const id = Number(body?.id);
+    const post = mockPosts.get(id);
+    if (!post) return sendJson(res, 404, { code: 'NOT_FOUND' });
+    post.body = typeof body?.body === 'string' ? body.body : post.body;
+    post.visibility = body?.visibility ?? post.visibility;
+    post.version += 1;
+    post.updatedAt = new Date(Date.now() + 60_000).toISOString();
+    return sendJson(res, 200, toMockMemberPostDto(post, post.authorMemberId));
   }
 
   // MOCK /api/member/** endpoints for UI E2E (never exposes tokens in API responses).
@@ -719,6 +921,300 @@ const apiServer = http.createServer(async (req, res) => {
     });
     res.end(JSON.stringify({ deleted: true, notificationSent }));
     return;
+  }
+
+  // MOCK /api/member/posts* and /api/public/posts/* (T32 contracts)
+  if (method === 'GET' && url.pathname === '/api/member/posts') {
+    if (consumeOneShot('post-503')) {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock post service unavailable' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const mine = Array.from(mockPosts.values())
+      .filter((p) => p.authorMemberId === authed.acc.id && p.status !== 'deleted')
+      .sort((a, b) => {
+        if (a.createdAt !== b.createdAt) return a.createdAt > b.createdAt ? -1 : 1;
+        return b.id - a.id;
+      });
+    const size = Math.min(50, Math.max(1, Number.parseInt(url.searchParams.get('size') ?? '20', 10) || 20));
+    const rawCursor = url.searchParams.get('cursor');
+    let startIdx = 0;
+    if (rawCursor) {
+      const lastId = Number.parseInt(rawCursor, 10);
+      const foundIdx = mine.findIndex((p) => p.id === lastId);
+      startIdx = foundIdx >= 0 ? foundIdx + 1 : mine.length;
+    }
+    const slice = mine.slice(startIdx, startIdx + size);
+    const hasMore = startIdx + size < mine.length;
+    const nextCursor = hasMore && slice.length > 0 ? String(slice[slice.length - 1].id) : null;
+    return sendJson(res, 200, {
+      items: slice.map((p) => toMockMemberPostDto(p, authed.acc.id)),
+      nextCursor,
+      hasMore,
+    });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/member/posts') {
+    if (!requireMockMemberCsrf(req, res)) return;
+    if (consumeOneShot('post-401')) {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Session expired' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    if (consumeOneShot('post-503')) {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock post service unavailable' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const body = await readJsonBody(req);
+    const errors = validateMockPostInput(body, false, null);
+    if (errors.length > 0) {
+      return sendJson(
+        res,
+        400,
+        { status: 400, code: 'VALIDATION_FAILED', detail: 'Dữ liệu không hợp lệ', errors },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    postClockMs += 1000;
+    const nowIso = new Date(postClockMs).toISOString();
+    const id = postNextId++;
+    const post = {
+      id,
+      authorMemberId: authed.acc.id,
+      authorDisplayName: authed.acc.displayName,
+      body: body.body.normalize('NFC').trim(),
+      visibility: body.visibility,
+      status: 'published',
+      recipe: body.recipe ? buildMockRecipeDetail(body.recipe, null, nowIso) : null,
+      recipeWithdrawn: false,
+      version: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    mockPosts.set(id, post);
+    return sendJson(res, 201, toMockMemberPostDto(post, authed.acc.id));
+  }
+
+  const memberPostIdMatch = /^\/api\/member\/posts\/([1-9]\d*)$/.exec(url.pathname);
+  if (memberPostIdMatch) {
+    const postId = Number.parseInt(memberPostIdMatch[1], 10);
+    const post = mockPosts.get(postId);
+    const authed = getAuthenticatedMockMember(req);
+
+    if (method === 'GET') {
+      if (consumeOneShot('post-503')) {
+        return sendJson(
+          res,
+          503,
+          { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock post unavailable' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (!authed) {
+        return sendJson(
+          res,
+          401,
+          { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (!post || post.status === 'deleted') {
+        return sendJson(
+          res,
+          404,
+          { status: 404, code: 'NOT_FOUND', detail: 'Nội dung không còn khả dụng.' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      const isAuthor = post.authorMemberId === authed.acc.id;
+      if (post.status === 'hidden' && !isAuthor) {
+        return sendJson(
+          res,
+          404,
+          { status: 404, code: 'NOT_FOUND', detail: 'Nội dung không còn khả dụng.' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (post.visibility === 'private' && !isAuthor) {
+        return sendJson(
+          res,
+          404,
+          { status: 404, code: 'NOT_FOUND', detail: 'Nội dung không còn khả dụng.' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (
+        post.visibility === 'friends' &&
+        !isAuthor &&
+        !mockMutualFriends.has(mutualPairKey(authed.acc.id, post.authorMemberId))
+      ) {
+        return sendJson(
+          res,
+          404,
+          { status: 404, code: 'NOT_FOUND', detail: 'Nội dung không còn khả dụng.' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      return sendJson(res, 200, toMockMemberPostDto(post, authed.acc.id));
+    }
+
+    if (method === 'PUT') {
+      if (!requireMockMemberCsrf(req, res)) return;
+      if (consumeOneShot('post-401')) {
+        return sendJson(
+          res,
+          401,
+          { status: 401, code: 'UNAUTHORIZED', detail: 'Session expired' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (!authed) {
+        return sendJson(
+          res,
+          401,
+          { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (!post || post.status === 'deleted' || post.authorMemberId !== authed.acc.id) {
+        return sendJson(
+          res,
+          404,
+          { status: 404, code: 'NOT_FOUND', detail: 'Nội dung không còn khả dụng.' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      const body = await readJsonBody(req);
+      const errors = validateMockPostInput(body, true, body?.version);
+      if (body?.removeRecipe && body?.recipe) {
+        errors.push({ field: 'removeRecipe', code: 'INVALID_PARAMETER', message: 'removeRecipe conflict' });
+      }
+      if (errors.length > 0) {
+        return sendJson(
+          res,
+          400,
+          { status: 400, code: 'VALIDATION_FAILED', detail: 'Dữ liệu không hợp lệ', errors },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (body.version !== post.version) {
+        return sendJson(
+          res,
+          409,
+          {
+            status: 409,
+            code: 'STALE_VERSION',
+            detail: 'Dữ liệu đã thay đổi. Hãy xem lại trước khi lưu.',
+            latest: toMockMemberPostDto(post, authed.acc.id),
+          },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      const nowIso = new Date().toISOString();
+      if (body.removeRecipe) {
+        post.recipeWithdrawn = true;
+      } else if (body.recipe) {
+        post.recipeWithdrawn = false;
+        post.recipe = buildMockRecipeDetail(body.recipe, post.recipe?.id ?? null, nowIso);
+      }
+      post.body = body.body.normalize('NFC').trim();
+      post.visibility = body.visibility;
+      post.version += 1;
+      post.updatedAt = nowIso;
+      return sendJson(res, 200, toMockMemberPostDto(post, authed.acc.id));
+    }
+
+    if (method === 'DELETE') {
+      if (!requireMockMemberCsrf(req, res)) return;
+      if (!authed) {
+        return sendJson(
+          res,
+          401,
+          { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (!post || post.status === 'deleted' || post.authorMemberId !== authed.acc.id) {
+        return sendJson(
+          res,
+          404,
+          { status: 404, code: 'NOT_FOUND', detail: 'Nội dung không còn khả dụng.' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      const body = await readJsonBody(req);
+      const version = body?.version ?? Number.parseInt(url.searchParams.get('version') ?? '', 10);
+      if (version !== post.version) {
+        return sendJson(
+          res,
+          409,
+          {
+            status: 409,
+            code: 'STALE_VERSION',
+            detail: 'Dữ liệu đã thay đổi.',
+            latest: toMockMemberPostDto(post, authed.acc.id),
+          },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      post.status = 'deleted';
+      post.recipeWithdrawn = true;
+      post.version += 1;
+      res.writeHead(204, { 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+  }
+
+  const publicPostIdMatch = /^\/api\/public\/posts\/([1-9]\d*)$/.exec(url.pathname);
+  if (method === 'GET' && publicPostIdMatch) {
+    if (consumeOneShot('post-503')) {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock public post unavailable' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const postId = Number.parseInt(publicPostIdMatch[1], 10);
+    const post = mockPosts.get(postId);
+    if (!post || post.status !== 'published' || post.visibility !== 'public') {
+      return sendJson(
+        res,
+        404,
+        { status: 404, code: 'NOT_FOUND', detail: 'Nội dung không còn khả dụng.' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    return sendJson(res, 200, toMockPublicPostDto(post));
   }
 
   if (method === 'GET' && url.pathname === '/api/auth/csrf') {
@@ -1134,6 +1630,10 @@ const apiServer = http.createServer(async (req, res) => {
       );
     }
     return sendJson(res, 200, computeMatches(body));
+  }
+
+  if (method === 'GET' && url.pathname === '/api/public/recipes/ids') {
+    return sendJson(res, 200, RECIPES.map((recipe) => ({ id: recipe.id })));
   }
 
   if (method === 'GET' && url.pathname.startsWith('/api/public/recipes/')) {

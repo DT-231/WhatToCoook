@@ -18,7 +18,7 @@
  *    - `'use client'` / `'use server'` directives, object property keys, index keys, computed property names
  *    - `console.*` calls, `throw ...` / `new *Error(...)` diagnostics, storage/header/DOM/URL/Intl API calls
  *    - Tailwind/CSS class contexts (`className`, `*ClassName`, `*Class`) and Tailwind utility class lists
- *    - Non-UI HTML/ARIA technical attributes (`id`, `href`, `src`, `rel`, `type`, `role`, `data-*`, `aria-controls`, etc.)
+ *    - Non-UI HTML/ARIA technical attributes (`id`, `href`, `src`, `srcSet`, `sizes`, `media`, `rel`, `type`, `role`, `data-*`, `aria-controls`, etc.) and local constants used exclusively in those technical JSX attributes
  * 4. Technical non-UI token shapes (only outside JSX text and explicit UI attributes):
  *    - URLs/paths (`/`, `?`, `http://`, `mailto:`, `tel:`, `#`), MIME headers, IANA timezones
  *    - `UPPER_SNAKE_CASE` / HTTP method / error codes, camelCase/kebab/snake identifiers, `--*` / `wtc.*` / `X-*`
@@ -64,6 +64,10 @@ const TECHNICAL_JSX_ATTRS = new Set([
   'role',
   'href',
   'src',
+  'srcSet',
+  'srcset',
+  'sizes',
+  'media',
   'rel',
   'target',
   'autoComplete',
@@ -230,7 +234,84 @@ function isInTypeContext(node) {
   return false;
 }
 
-function isInDiagnosticOrTechnicalContext(node, sourceFile) {
+function isTechnicalJsxAttrName(attrName) {
+  return (
+    CLASS_CONTEXT_RE.test(attrName) ||
+    TECHNICAL_JSX_ATTRS.has(attrName) ||
+    attrName.startsWith('data-')
+  );
+}
+
+function collectLocalTechnicalConstIds(sourceFile) {
+  const declsByName = new Map();
+  const varDecls = [];
+
+  function walkDecls(node) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const name = node.name.text;
+      declsByName.set(name, (declsByName.get(name) ?? 0) + 1);
+      varDecls.push(node);
+    } else if (ts.isParameter(node) && ts.isIdentifier(node.name)) {
+      const name = node.name.text;
+      declsByName.set(name, (declsByName.get(name) ?? 0) + 1);
+    }
+    ts.forEachChild(node, walkDecls);
+  }
+  walkDecls(sourceFile);
+
+  const refsByName = new Map();
+  function walkRefs(node) {
+    if (ts.isIdentifier(node)) {
+      const parent = node.parent;
+      const isDeclName =
+        (ts.isVariableDeclaration(parent) && parent.name === node) ||
+        (ts.isParameter(parent) && parent.name === node) ||
+        (ts.isPropertyAssignment(parent) && parent.name === node) ||
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isJsxAttribute(parent) && parent.name === node);
+      if (!isDeclName) {
+        const list = refsByName.get(node.text) ?? [];
+        list.push(node);
+        refsByName.set(node.text, list);
+      }
+    }
+    ts.forEachChild(node, walkRefs);
+  }
+  walkRefs(sourceFile);
+
+  const technicalDecls = new Set();
+  for (const decl of varDecls) {
+    const name = decl.name.text;
+    if (declsByName.get(name) !== 1) continue;
+    const varList = decl.parent;
+    const varStmt = varList?.parent;
+    if (
+      ts.isVariableStatement(varStmt) &&
+      varStmt.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.ExportKeyword)
+    ) {
+      continue;
+    }
+    const refs = refsByName.get(name) ?? [];
+    if (refs.length === 0) continue;
+    const allInTechnicalJsxAttr = refs.every((ref) => {
+      const expr = ref.parent;
+      const attr = expr?.parent;
+      return (
+        ts.isJsxExpression(expr) &&
+        expr.expression === ref &&
+        ts.isJsxAttribute(attr) &&
+        ts.isIdentifier(attr.name) &&
+        isTechnicalJsxAttrName(attr.name.text)
+      );
+    });
+    if (allInTechnicalJsxAttr) {
+      technicalDecls.add(decl);
+    }
+  }
+  return technicalDecls;
+}
+
+function isInDiagnosticOrTechnicalContext(node, sourceFile, technicalConstDecls) {
   const parent = node.parent;
   if (!parent) return false;
 
@@ -260,15 +341,20 @@ function isInDiagnosticOrTechnicalContext(node, sourceFile) {
   ) {
     return true;
   }
+  if (ts.isVariableDeclaration(parent) && technicalConstDecls.has(parent)) {
+    return true;
+  }
 
   let curr = node;
   while (curr.parent) {
     const p = curr.parent;
     if (ts.isJsxAttribute(p) && ts.isIdentifier(p.name)) {
-      const attrName = p.name.text;
-      if (CLASS_CONTEXT_RE.test(attrName) || TECHNICAL_JSX_ATTRS.has(attrName) || attrName.startsWith('data-')) {
+      if (isTechnicalJsxAttrName(p.name.text)) {
         return true;
       }
+    }
+    if (ts.isVariableDeclaration(p) && technicalConstDecls.has(p)) {
+      return true;
     }
     if (ts.isThrowStatement(p) || (ts.isNewExpression(p) && p.expression.getText(sourceFile).endsWith('Error'))) {
       return true;
@@ -397,6 +483,7 @@ function isUserVisibleStringCandidate(
 export function scanSourceText(relPosixPath, sourceText) {
   const scriptKind = relPosixPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sourceFile = ts.createSourceFile(relPosixPath, sourceText, ts.ScriptTarget.Latest, true, scriptKind);
+  const technicalConstDecls = collectLocalTechnicalConstIds(sourceFile);
   const findings = [];
 
   function report(node, text, reason) {
@@ -416,7 +503,7 @@ export function scanSourceText(relPosixPath, sourceText) {
         report(node, node.text, 'jsx-text');
       }
     } else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-      if (!isInTypeContext(node) && !isInDiagnosticOrTechnicalContext(node, sourceFile)) {
+      if (!isInTypeContext(node) && !isInDiagnosticOrTechnicalContext(node, sourceFile, technicalConstDecls)) {
         const { uiAttrName, isJsxChild } = getUiContext(node);
         const ariaHidden = isInsideAriaHidden(node);
         if (isUserVisibleStringCandidate(node.text, { isJsxText: isJsxChild, uiAttrName, isAriaHidden: ariaHidden })) {
@@ -424,7 +511,7 @@ export function scanSourceText(relPosixPath, sourceText) {
         }
       }
     } else if (ts.isTemplateExpression(node)) {
-      if (!isInTypeContext(node) && !isInDiagnosticOrTechnicalContext(node, sourceFile)) {
+      if (!isInTypeContext(node) && !isInDiagnosticOrTechnicalContext(node, sourceFile, technicalConstDecls)) {
         const { uiAttrName, isJsxChild } = getUiContext(node);
         const ariaHidden = isInsideAriaHidden(node);
         const parts = [
@@ -555,6 +642,29 @@ function runSelfTest() {
     1,
     ['save recipe now'],
   );
+  assertFindings(
+    'technical-const-reused-in-ui-still-flagged',
+    scanSourceText(
+      'components/Sample.tsx',
+      `
+        const MIXED_LABEL = 'Fresh salad bowl';
+        export function Demo() {
+          return <><img sizes={MIXED_LABEL} alt={MIXED_LABEL} /><p>{MIXED_LABEL}</p></>;
+        }
+      `,
+    ),
+    1,
+    ['Fresh salad bowl'],
+  );
+  assertFindings(
+    'ui-attr-on-media-element-still-flagged',
+    scanSourceText(
+      'components/Sample.tsx',
+      `export function Demo() { return <img sizes="100vw" srcSet="hero.webp 1x" alt="Fresh salad bowl" />; }`,
+    ),
+    1,
+    ['Fresh salad bowl'],
+  );
 
   // Negative: actual technical strings, CSS, logs, Error diagnostics, types, routes, queries, decorative icons
   const allowedTechnical = scanSourceText(
@@ -562,6 +672,8 @@ function runSelfTest() {
     `
       export type Mode = 'Draft Mode';
       export type RouteLabel = \`Save \${string}\`;
+      const HERO_SIZES = '(min-width: 1280px) 761px, (min-width: 1024px) calc(68.19vw - 112px), 1229px';
+      const HERO_SRCSET = 'hero-384.webp 384w, hero-512.webp 512w';
       export function Tech({ open, id, active, narrow }: { open: boolean; id: string; active: boolean; narrow: boolean }) {
         console.warn(\`Developer log warning \${id}\`);
         if (!open) throw new Error(\`Internal failure \${id}\`);
@@ -582,11 +694,15 @@ function runSelfTest() {
             data-tz={tz}
             data-code={\`\${method}-\${code}-\${httpErr}-\${qs}\`}
           >
+            <picture>
+              <source media="(min-width: 768px)" type="image/avif" srcSet={HERO_SRCSET} sizes={HERO_SIZES} />
+              <img src="/hero.svg" sizes="(min-width: 768px) 50vw, 100vw" srcSet="hero.png 1x" alt="" />
+            </picture>
             <a href={href} rel="noopener noreferrer nofollow">
               <span aria-hidden="true">i</span>
             </a>
             <span>{id} · v{1}</span>
-            <button aria-hidden="true">×</button>
+            <button type="button" aria-hidden="true">×</button>
           </div>
         );
       }

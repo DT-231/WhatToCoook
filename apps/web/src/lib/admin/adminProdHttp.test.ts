@@ -187,21 +187,24 @@ describe.skipIf(!runProdHttpRegression)(
       backendPort = typeof addr === 'object' && addr ? addr.port : 0;
       process.env.API_BASE_URL = `http://127.0.0.1:${backendPort}`;
 
-      const require = createRequire(import.meta.url);
-      const next = require(path.join(WEB_DIR, 'node_modules/next')) as (opts: {
-        dev: boolean;
-        dir: string;
-      }) => typeof nextApp;
-      nextApp = next({ dev: false, dir: WEB_DIR });
-      await nextApp.prepare();
-      const handler = nextApp.getRequestHandler();
-
-      webServer = createServer((req, res) => handler(req, res));
+      let requestHandler: ((req: unknown, res: unknown) => void) | undefined;
+      webServer = createServer((req, res) => requestHandler?.(req, res));
       await new Promise<void>((resolve) => webServer.listen(0, '127.0.0.1', resolve));
       const webAddr = webServer.address();
       const webPort = typeof webAddr === 'object' && webAddr ? webAddr.port : 0;
       baseUrl = `http://127.0.0.1:${webPort}`;
       process.env.WEB_ORIGIN = baseUrl;
+
+      const require = createRequire(import.meta.url);
+      const next = require(path.join(WEB_DIR, 'node_modules/next')) as (opts: {
+        dev: boolean;
+        dir: string;
+        hostname: string;
+        port: number;
+      }) => typeof nextApp;
+      nextApp = next({ dev: false, dir: WEB_DIR, hostname: '127.0.0.1', port: webPort });
+      await nextApp.prepare();
+      requestHandler = nextApp.getRequestHandler();
     }, 30000);
 
     afterAll(async () => {
