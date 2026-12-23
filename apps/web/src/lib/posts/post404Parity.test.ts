@@ -271,4 +271,89 @@ describe('post404Parity normalization and security comparison', () => {
     expect(emptyResult.equal).toBe(false);
     expect(emptyResult.diffs.join('\n')).toContain('empty rscRecords');
   });
+
+  it('parses HTML script tag boundaries per HTML rules without regex tag filters', () => {
+    const missing = normalize404Response({
+      status: 404,
+      headers: BASE_HEADERS,
+      html: buildHtml([makeMissingRsc(999999)]),
+      postId: 999999,
+    });
+
+    // End-tag variations: </script >, </SCRIPT\n>, </script/>, </script data-x=">">, whitespace-only opening tag
+    const variantHtml =
+      '<!DOCTYPE html><html lang="vi"><head><title>Nội dung không còn khả dụng. · WhatToCook</title></head>' +
+      '<body><main><h1>Nội dung không còn khả dụng.</h1></main>' +
+      '<script   >(self.__next_f=self.__next_f||[]).push([0])</script >' +
+      `<SCRIPT\t>self.__next_f.push([1,${JSON.stringify(makeMissingRsc(42))}])</SCRIPT\n>` +
+      '<script>self.__next_f.push([1,""])</script data-x=">">' +
+      '<script>self.__next_f.push([1,""])</script/>' +
+      '</body></html>';
+    const variantNormalized = normalize404Response({
+      status: 404,
+      headers: BASE_HEADERS,
+      html: variantHtml,
+      postId: 42,
+    });
+    expect(compare404Responses(variantNormalized, missing)).toEqual({ equal: true, diffs: [] });
+
+    // Non-script tags like <scripting> and quoted `>` in <script data-x=">"> are preserved intact
+    const attrScriptMissing = normalize404Response({
+      status: 404,
+      headers: BASE_HEADERS,
+      html: buildHtml([makeMissingRsc(999999)], '<scripting>ok</scripting>', '<script data-x=">"></script>'),
+      postId: 999999,
+    });
+    const attrScriptDenied = normalize404Response({
+      status: 404,
+      headers: BASE_HEADERS,
+      html: buildHtml([makeMissingRsc(42)], '<scripting>ok</scripting>', '<script data-x=">"></script>'),
+      postId: 42,
+    });
+    expect(compare404Responses(attrScriptDenied, attrScriptMissing)).toEqual({ equal: true, diffs: [] });
+
+    // Unexpected inline script with `>` inside string or </scripting> does not strip or bypass staticHtml diff
+    const trickyScript = normalize404Response({
+      status: 404,
+      headers: BASE_HEADERS,
+      html: buildHtml([makeMissingRsc(42)], '', '<script>const tag = "</scripting>";</script>'),
+      postId: 42,
+    });
+    expect(compare404Responses(trickyScript, missing)).toEqual({
+      equal: false,
+      diffs: ['staticHtml differs'],
+    });
+
+    // Nested <scr<script>...</script>ipt> leaves <script> in staticHtml and fails parity
+    const nestedHtml =
+      '<!DOCTYPE html><html lang="vi"><head><title>Nội dung không còn khả dụng. · WhatToCook</title></head>' +
+      '<body><main><h1>Nội dung không còn khả dụng.</h1></main>' +
+      `<scr<script>(self.__next_f=self.__next_f||[]).push([0]);self.__next_f.push([1,${JSON.stringify(makeMissingRsc(42))}])</script>ipt>` +
+      '</body></html>';
+    const nestedResult = normalize404Response({
+      status: 404,
+      headers: BASE_HEADERS,
+      html: nestedHtml,
+      postId: 42,
+    });
+    expect(nestedResult.staticHtml).toContain('<script>');
+    expect(compare404Responses(nestedResult, missing)).toEqual({
+      equal: false,
+      diffs: ['staticHtml differs'],
+    });
+
+    // Unclosed <script> tag is never stripped and fails parity
+    const unclosedHtml =
+      '<!DOCTYPE html><html lang="vi"><head><title>Nội dung không còn khả dụng. · WhatToCook</title></head>' +
+      '<body><main><h1>Nội dung không còn khả dụng.</h1></main>' +
+      '<script>(self.__next_f=self.__next_f||[]).push([0])</body></html>';
+    const unclosedResult = normalize404Response({
+      status: 404,
+      headers: BASE_HEADERS,
+      html: unclosedHtml,
+      postId: 42,
+    });
+    expect(unclosedResult.staticHtml).toContain('<script>');
+    expect(compare404Responses(unclosedResult, missing).equal).toBe(false);
+  });
 });

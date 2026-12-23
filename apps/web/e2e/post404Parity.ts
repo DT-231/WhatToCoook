@@ -25,7 +25,88 @@ export type Normalized404Response = {
 
 const FLIGHT_INIT_MARKER = '(self.__next_f=self.__next_f||[]).push([0])';
 const FLIGHT_PUSH_PREFIX = 'self.__next_f.push([1,';
-const SCRIPT_TAG_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+const HTML_WHITESPACE = new Set([' ', '\t', '\n', '\r', '\f']);
+
+function isHtmlScriptDelimiter(ch: string | undefined): boolean {
+  return ch === '>' || ch === '/' || (ch !== undefined && HTML_WHITESPACE.has(ch));
+}
+
+function findTagClose(html: string, start: number): number {
+  let quote: '"' | "'" | null = null;
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i]!;
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function findScriptEndTag(html: string, from: number): { closeStart: number; closeEnd: number } | null {
+  let scan = from;
+  while (scan < html.length) {
+    const closeStart = html.indexOf('</', scan);
+    if (closeStart < 0) return null;
+    if (
+      html.slice(closeStart + 2, closeStart + 8).toLowerCase() === 'script' &&
+      isHtmlScriptDelimiter(html[closeStart + 8])
+    ) {
+      const gtIdx = findTagClose(html, closeStart + 8);
+      if (gtIdx < 0) return null;
+      return { closeStart, closeEnd: gtIdx + 1 };
+    }
+    scan = closeStart + 2;
+  }
+  return null;
+}
+
+function splitFlightScripts(html: string): { staticHtml: string; rscPayloads: string[] } {
+  const rscPayloads: string[] = [];
+  const staticParts: string[] = [];
+  let copyFrom = 0;
+  let cursor = 0;
+
+  while (cursor < html.length) {
+    const ltIdx = html.indexOf('<', cursor);
+    if (ltIdx < 0) break;
+
+    if (
+      html.slice(ltIdx + 1, ltIdx + 7).toLowerCase() !== 'script' ||
+      !isHtmlScriptDelimiter(html[ltIdx + 7])
+    ) {
+      cursor = ltIdx + 1;
+      continue;
+    }
+
+    const openGtIdx = findTagClose(html, ltIdx + 7);
+    if (openGtIdx < 0) break;
+
+    const endTag = findScriptEndTag(html, openGtIdx + 1);
+    if (endTag === null) break;
+
+    const attrs = html.slice(ltIdx + 7, openGtIdx);
+    const body = html.slice(openGtIdx + 1, endTag.closeStart);
+    if (attrs.trim().length === 0) {
+      const parsed = parseFlightScriptBody(body);
+      if (parsed !== null) {
+        rscPayloads.push(...parsed);
+        staticParts.push(html.slice(copyFrom, ltIdx));
+        copyFrom = endTag.closeEnd;
+      }
+    }
+
+    cursor = endTag.closeEnd;
+  }
+
+  staticParts.push(html.slice(copyFrom));
+  return { staticHtml: staticParts.join(''), rscPayloads };
+}
 
 function findJsonStringEnd(source: string, openQuoteIndex: number): number {
   for (let i = openQuoteIndex + 1; i < source.length; i++) {
@@ -129,14 +210,7 @@ export function normalize404Response(input: {
   html: string;
   postId: string | number;
 }): Normalized404Response {
-  const rscPayloads: string[] = [];
-  const staticHtml = input.html.replace(SCRIPT_TAG_RE, (full, attrs: string, body: string) => {
-    if (attrs.trim().length > 0) return full;
-    const parsed = parseFlightScriptBody(body);
-    if (parsed === null) return full;
-    rscPayloads.push(...parsed);
-    return '';
-  });
+  const { staticHtml, rscPayloads } = splitFlightScripts(input.html);
 
   return {
     status: input.status,
