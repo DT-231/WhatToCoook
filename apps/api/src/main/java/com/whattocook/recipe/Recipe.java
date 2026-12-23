@@ -54,6 +54,9 @@ public class Recipe {
     @Column(name = "review_notes")
     private String reviewNotes;
 
+    @Column(name = "author_member_id")
+    private Long authorMemberId;
+
     // Optimistic locking cho sửa/duyệt
     @Version
     private long version;
@@ -173,6 +176,7 @@ public class Recipe {
     public String getSourceUrl() { return sourceUrl; }
     public LocalDate getSourceAccessedOn() { return sourceAccessedOn; }
     public String getReviewNotes() { return reviewNotes; }
+    public Long getAuthorMemberId() { return authorMemberId; }
     public long getVersion() { return version; }
     public Instant getUpdatedAt() { return updatedAt; }
     public List<RecipeIngredient> getIngredients() { return ingredients; }

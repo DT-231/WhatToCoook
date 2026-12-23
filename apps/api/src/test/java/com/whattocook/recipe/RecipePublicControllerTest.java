@@ -346,6 +346,8 @@ class RecipePublicControllerTest {
             assertThat(sqlOrHql.toLowerCase(Locale.ROOT))
                     .as(method.getName())
                     .contains(":status")
+                    .contains("not exists")
+                    .contains("post")
                     .doesNotContain("reviewnotes", "review_notes", "version");
 
             if (!query.nativeQuery()) {

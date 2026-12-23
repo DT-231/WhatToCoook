@@ -7,6 +7,7 @@ import com.whattocook.catalog.CatalogController.Name;
 import com.whattocook.catalog.CatalogController.RefDto;
 import com.whattocook.common.AdminQuerySupport;
 import com.whattocook.recipe.RecipePublicService;
+import com.whattocook.recipe.RecipeRepository;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -135,31 +136,6 @@ public class ViewAnalyticsService {
     private final int defaultTopLimit;
     private final int maxTopLimit;
 
-    public ViewAnalyticsService(
-            JdbcTemplate jdbc,
-            NamedParameterJdbcTemplate namedJdbc,
-            Clock clock,
-            boolean analyticsEnabled,
-            Duration dedupeWindow,
-            long maxDedupeEntries,
-            int defaultWindowDays,
-            int maxRangeDays,
-            int defaultTopLimit,
-            int maxTopLimit) {
-        this(
-                jdbc,
-                namedJdbc,
-                clock,
-                analyticsEnabled,
-                dedupeWindow,
-                maxDedupeEntries,
-                5000,
-                defaultWindowDays,
-                maxRangeDays,
-                defaultTopLimit,
-                maxTopLimit);
-    }
-
     @Autowired
     public ViewAnalyticsService(
             JdbcTemplate jdbc,
@@ -226,12 +202,22 @@ public class ViewAnalyticsService {
         if (!analyticsEnabled) {
             return RecordOutcome.DISABLED;
         }
-        // Khóa chia sẻ dòng recipe để đồng bộ với giao dịch rút/đổi trạng thái đồng thời.
-        String status = jdbc.query(
-                "SELECT status FROM recipe WHERE id = ? FOR SHARE",
-                rs -> rs.next() ? rs.getString(1) : null,
+        // Khóa chia sẻ theo thứ tự post -> recipe -> advisory lock (lấy cuối) trong một transaction
+        // và giữ khóa hàng tới hết để khớp thứ tự với trigger xóa member (QA-02), tránh head-of-line
+        // trên advisory (QA-03) và ngăn writer non-public commit trước khi ghi xong dedupe/daily (QA-05).
+        Boolean postAllowsPublic = jdbc.query(
+                "SELECT (p.visibility = 'public' AND p.status = 'published') FROM post p WHERE p.recipe_id = ? FOR SHARE",
+                rs -> rs.next() ? rs.getBoolean(1) : Boolean.TRUE,
                 recipeId);
-        if (!"approved".equals(status)) {
+        if (!Boolean.TRUE.equals(postAllowsPublic)) {
+            return RecordOutcome.NOT_PUBLIC;
+        }
+
+        Boolean recipeApproved = jdbc.query(
+                "SELECT (r.status = 'approved') FROM recipe r WHERE r.id = ? FOR SHARE",
+                rs -> rs.next() ? rs.getBoolean(1) : Boolean.FALSE,
+                recipeId);
+        if (!Boolean.TRUE.equals(recipeApproved)) {
             return RecordOutcome.NOT_PUBLIC;
         }
 
@@ -260,11 +246,24 @@ public class ViewAnalyticsService {
         }
 
         Timestamp expiresAtTs = Timestamp.from(now.plus(dedupeWindow));
-        jdbc.update(
-                "INSERT INTO recipe_view_dedupe (session_key, recipe_id, expires_at) VALUES (?, ?, ?)",
+        int inserted = jdbc.update(
+                """
+                INSERT INTO recipe_view_dedupe (session_key, recipe_id, expires_at)
+                SELECT ?, ?, ?
+                WHERE EXISTS (
+                    SELECT 1 FROM recipe r
+                    WHERE r.id = ? AND r.status = 'approved' AND """
+                        + RecipeRepository.PUBLIC_POST_FILTER_SQL
+                        + """
+                )
+                """,
                 sessionKey,
                 recipeId,
-                expiresAtTs);
+                expiresAtTs,
+                recipeId);
+        if (inserted == 0) {
+            return RecordOutcome.NOT_PUBLIC;
+        }
 
         Timestamp periodStartTs = Timestamp.from(AnalyticsTimeSupport.periodStartUtcFor(now));
         jdbc.update(

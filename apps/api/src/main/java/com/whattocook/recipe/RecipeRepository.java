@@ -80,15 +80,22 @@ public interface RecipeRepository extends JpaRepository<Recipe, String> {
         String getContent();
     }
 
-    /** Chỉ món đã duyệt mới được lộ ra public. */
-    List<Recipe> findByStatus(RecipeStatus status);
+    /**
+     * Điều kiện dùng chung cho mọi truy vấn công thức công khai:
+     * công thức không gắn bài (do admin tạo) giữ nguyên; công thức gắn bài cộng đồng chỉ lộ khi bài là public + published.
+     */
+    String PUBLIC_POST_FILTER_JPQL =
+            " not exists (select 1 from Post p where p.recipeId = r.id and (p.visibility <> com.whattocook.post.PostVisibility.PUBLIC or p.status <> com.whattocook.post.PostStatus.PUBLISHED)) ";
 
-    Optional<Recipe> findByIdAndStatus(String id, RecipeStatus status);
+    String PUBLIC_POST_FILTER_SQL =
+            " NOT EXISTS (SELECT 1 FROM post p WHERE p.recipe_id = r.id AND (p.visibility <> 'public' OR p.status <> 'published')) ";
 
-    @Query("select distinct r from Recipe r left join fetch r.ingredients where r.status = :status order by r.id asc")
+    @Query("select distinct r from Recipe r left join fetch r.ingredients where r.status = :status and "
+            + PUBLIC_POST_FILTER_JPQL + " order by r.id asc")
     List<Recipe> findAllByStatusWithIngredients(@Param("status") RecipeStatus status);
 
-    @Query("select distinct r from Recipe r left join fetch r.ingredients where r.status = :status and r.cuisineId = :cuisineId order by r.id asc")
+    @Query("select distinct r from Recipe r left join fetch r.ingredients where r.status = :status and r.cuisineId = :cuisineId and "
+            + PUBLIC_POST_FILTER_JPQL + " order by r.id asc")
     List<Recipe> findAllByStatusAndCuisineIdWithIngredients(
             @Param("status") RecipeStatus status, @Param("cuisineId") String cuisineId);
 
@@ -96,6 +103,7 @@ public interface RecipeRepository extends JpaRepository<Recipe, String> {
             select r.id as id
             from Recipe r
             where r.status = :status
+              and """ + PUBLIC_POST_FILTER_JPQL + """
             order by r.id asc
             """)
     List<ApprovedIdRow> findApprovedIds(@Param("status") RecipeStatus status);
@@ -110,6 +118,7 @@ public interface RecipeRepository extends JpaRepository<Recipe, String> {
             from Recipe r
             join Cuisine c on c.id = r.cuisineId
             where r.status = :status
+              and """ + PUBLIC_POST_FILTER_JPQL + """
             order by r.id asc
             """)
     List<PublicRecipeSummaryRow> findPublicSummariesByStatus(@Param("status") RecipeStatus status);
@@ -124,6 +133,7 @@ public interface RecipeRepository extends JpaRepository<Recipe, String> {
             from Recipe r
             join Cuisine c on c.id = r.cuisineId
             where r.status = :status and r.cuisineId = :cuisineId
+              and """ + PUBLIC_POST_FILTER_JPQL + """
             order by r.id asc
             """)
     List<PublicRecipeSummaryRow> findPublicSummariesByStatusAndCuisineId(
@@ -144,7 +154,7 @@ public interface RecipeRepository extends JpaRepository<Recipe, String> {
             from Recipe r
             join Cuisine c on c.id = r.cuisineId
             where r.id = :id and r.status = :status
-            """)
+              and """ + PUBLIC_POST_FILTER_JPQL)
     Optional<PublicRecipeHeaderRow> findPublicHeaderByIdAndStatus(
             @Param("id") String id, @Param("status") RecipeStatus status);
 
@@ -164,6 +174,7 @@ public interface RecipeRepository extends JpaRepository<Recipe, String> {
             join Ingredient i on i.id = ri.ingredientId
             left join Unit u on u.id = ri.unitId
             where r.id = :id and r.status = :status
+              and """ + PUBLIC_POST_FILTER_JPQL + """
             order by ri.position asc, ri.id asc
             """)
     List<PublicIngredientLineRow> findPublicIngredientsByRecipeIdAndStatus(
@@ -175,6 +186,7 @@ public interface RecipeRepository extends JpaRepository<Recipe, String> {
                     FROM recipe_step rs
                     JOIN recipe r ON r.id = rs.recipe_id
                     WHERE rs.recipe_id = :id AND r.status = :status
+                      AND """ + PUBLIC_POST_FILTER_SQL + """
                     ORDER BY rs.position ASC
                     """,
             nativeQuery = true)
