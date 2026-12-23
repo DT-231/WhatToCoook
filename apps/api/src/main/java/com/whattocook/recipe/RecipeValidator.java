@@ -57,6 +57,7 @@ public class RecipeValidator {
     private static final Set<String> VALID_IMPORT_STATUSES = Set.of("draft", "approved", "withdrawn");
     private static final Set<String> VALID_ADMIN_STATUSES =
             Set.of("draft", "pending_review", "approved", "rejected", "withdrawn");
+    private static final Set<String> VALID_COMMUNITY_STATUSES = Set.of("approved");
     private static final Set<String> VALID_ROLES = Set.of("main", "secondary");
     private static final Pattern NUMERIC_AMOUNT = Pattern.compile("^[+-]?\\d+(?:\\.\\d+)?$");
 
@@ -79,21 +80,25 @@ public class RecipeValidator {
     }
 
     public ValidationResult validate(RecipeDraft recipe, CatalogLookup catalog) {
-        return validateWithStatuses(recipe, catalog, VALID_IMPORT_STATUSES);
+        return validateWithStatuses(recipe, catalog, VALID_IMPORT_STATUSES, true);
     }
 
     public ValidationResult validateForAdmin(RecipeDraft recipe, CatalogLookup catalog) {
-        return validateWithStatuses(recipe, catalog, VALID_ADMIN_STATUSES);
+        return validateWithStatuses(recipe, catalog, VALID_ADMIN_STATUSES, true);
+    }
+
+    public ValidationResult validateForCommunity(RecipeDraft recipe, CatalogLookup catalog) {
+        return validateWithStatuses(recipe, catalog, VALID_COMMUNITY_STATUSES, false);
     }
 
     private ValidationResult validateWithStatuses(
-            RecipeDraft recipe, CatalogLookup catalog, Set<String> allowedStatuses) {
+            RecipeDraft recipe, CatalogLookup catalog, Set<String> allowedStatuses, boolean sourceRequired) {
         Objects.requireNonNull(catalog, "catalog");
         if (recipe == null) {
             return new ValidationResult(List.of(new Violation("", REQUIRED, "Công thức không được để trống")));
         }
         List<Violation> errors = new ArrayList<>();
-        validateRecipe(recipe, "", null, catalog, allowedStatuses, errors);
+        validateRecipe(recipe, "", null, catalog, allowedStatuses, sourceRequired, errors);
         return new ValidationResult(errors);
     }
 
@@ -112,7 +117,7 @@ public class RecipeValidator {
                 errors.add(new Violation(prefix, REQUIRED, "Công thức không được để trống"));
                 continue;
             }
-            validateRecipe(recipe, prefix + ".", seenIds, catalog, VALID_IMPORT_STATUSES, errors);
+            validateRecipe(recipe, prefix + ".", seenIds, catalog, VALID_IMPORT_STATUSES, true, errors);
         }
         return new ValidationResult(errors);
     }
@@ -123,6 +128,7 @@ public class RecipeValidator {
             Set<String> seenIds,
             CatalogLookup catalog,
             Set<String> allowedStatuses,
+            boolean sourceRequired,
             List<Violation> errors) {
         if (!NameNormalizer.hasText(recipe.id())) {
             errors.add(new Violation(prefix + "id", REQUIRED, "ID công thức không được để trống"));
@@ -162,7 +168,9 @@ public class RecipeValidator {
                             : "Trạng thái phải thuộc draft, pending_review, approved, rejected hoặc withdrawn"));
         }
 
-        validateSource(recipe.source(), prefix + "source", errors);
+        if (sourceRequired || recipe.source() != null) {
+            validateSource(recipe.source(), prefix + "source", errors);
+        }
         validateReviewNotes(recipe.reviewNotes(), recipe.status(), prefix + "reviewNotes", errors);
         validateSteps(recipe.steps(), prefix + "steps", errors);
         validateIngredients(recipe.ingredients(), prefix + "ingredients", catalog, errors);

@@ -92,12 +92,45 @@ public class Recipe {
             String reviewNotes,
             List<RecipeIngredient> ingredients,
             List<String> steps) {
+        this(
+                id,
+                title,
+                language,
+                cuisineId,
+                servings,
+                status,
+                null,
+                sourceTitle,
+                sourceUrl,
+                sourceAccessedOn,
+                reviewNotes,
+                ingredients,
+                steps,
+                Instant.now());
+    }
+
+    public Recipe(
+            String id,
+            String title,
+            String language,
+            String cuisineId,
+            int servings,
+            RecipeStatus status,
+            Long authorMemberId,
+            String sourceTitle,
+            String sourceUrl,
+            LocalDate sourceAccessedOn,
+            String reviewNotes,
+            List<RecipeIngredient> ingredients,
+            List<String> steps,
+            Instant now) {
         this.id = id;
         this.title = title;
         this.language = language;
         this.cuisineId = cuisineId;
         this.servings = servings;
         this.status = status;
+        this.authorMemberId = authorMemberId;
         this.sourceTitle = sourceTitle;
         this.sourceUrl = sourceUrl;
         this.sourceAccessedOn = sourceAccessedOn;
@@ -108,10 +141,10 @@ public class Recipe {
         if (steps != null) {
             this.steps.addAll(steps);
         }
-        this.updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        this.updatedAt = Objects.requireNonNull(now, "now").truncatedTo(ChronoUnit.MICROS);
     }
 
-    void updateContent(
+    public void updateContent(
             String title,
             String language,
             String cuisineId,
@@ -142,7 +175,7 @@ public class Recipe {
         touchUpdatedAt(now);
     }
 
-    void changeStatus(RecipeStatus newStatus, Instant now) {
+    public void changeStatus(RecipeStatus newStatus, Instant now) {
         this.status = Objects.requireNonNull(newStatus, "newStatus");
         touchUpdatedAt(now);
     }

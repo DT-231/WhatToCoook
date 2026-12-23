@@ -59,7 +59,7 @@ public class RecipePublicService {
         return toDetailDto(header, ingredientRows, stepRows);
     }
 
-    static RecipeDetailDto toDetailDto(
+    public static RecipeDetailDto toDetailDto(
             PublicRecipeHeaderRow header,
             List<PublicIngredientLineRow> ingredientRows,
             List<PublicStepRow> stepRows) {

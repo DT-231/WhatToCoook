@@ -143,6 +143,22 @@ whattocook:
       max-tracked-keys: ${MEMBER_LOGIN_MAX_TRACKED_KEYS:50000}
     rate-limit:
       hmac-secret: ${MEMBER_COUNTER_HMAC_SECRET:local-dev-member-counter-hmac-secret-do-not-use-in-prod}
+  post:
+    # OPEN: Q04 — độ dài tối đa văn bản thuần bài đăng cộng đồng
+    body-max-length: ${POST_BODY_MAX_LENGTH:5000}
+    # OPEN: Q13 — giới hạn kích thước request body cho endpoint bài đăng (mặc định 256 KB)
+    max-request-body-bytes: ${POST_MAX_REQUEST_BODY_BYTES:262144}
+    list:
+      default-size: ${POST_LIST_DEFAULT_SIZE:20}
+      # OPEN: Q13 — kích thước trang tối đa cho danh sách bài của tôi
+      max-size: ${POST_LIST_MAX_SIZE:50}
+    rate-limit:
+      # OPEN: Q13 — giới hạn tốc độ đăng/sửa bài cộng đồng theo member
+      max-creates-per-member: ${POST_RATE_LIMIT_CREATE_MAX:10}
+      create-window: ${POST_RATE_LIMIT_CREATE_WINDOW:1h}
+      max-edits-per-member: ${POST_RATE_LIMIT_EDIT_MAX:60}
+      edit-window: ${POST_RATE_LIMIT_EDIT_WINDOW:1h}
+      max-tracked-members: ${POST_RATE_LIMIT_MAX_TRACKED_MEMBERS:50000}
 
 ---
 spring:
