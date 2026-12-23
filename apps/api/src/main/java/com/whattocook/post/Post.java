@@ -95,6 +95,14 @@ public class Post {
         touchUpdatedAt(now);
     }
 
+    public void attachRecipe(String recipeId, Instant now) {
+        if (this.status == PostStatus.DELETED) {
+            throw new IllegalStateException("Cannot attach a recipe to a deleted post");
+        }
+        this.recipeId = Objects.requireNonNull(recipeId, "recipeId");
+        touchUpdatedAt(now);
+    }
+
     public PostVisibilityPolicy.PostView toPolicyView() {
         return new PostVisibilityPolicy.PostView(authorMemberId, visibility, status);
     }

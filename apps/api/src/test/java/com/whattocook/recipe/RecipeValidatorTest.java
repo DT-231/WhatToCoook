@@ -718,4 +718,37 @@ class RecipeValidatorTest {
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("catalog.json");
     }
+
+    @Test
+    void validateForCommunityAllowsOptionalSourceAndRequiresApprovedAndCatalogMatches() {
+        RecipeDraft noSource = new RecipeDraft(
+                "pho-bo-1234abcd",
+                "Phở bò nhà làm",
+                "vi",
+                "vietnamese",
+                2,
+                "approved",
+                null,
+                List.of(),
+                List.of(new IngredientLineDraft("tomato", "2", "piece", "main", false)),
+                List.of("Nấu nước dùng."));
+        assertThat(validator.validateForCommunity(noSource, CATALOG).isValid()).isTrue();
+
+        RecipeDraft badSource = new RecipeDraft(
+                "pho-bo-1234abcd",
+                "Phở bò nhà làm",
+                "vi",
+                "vietnamese",
+                2,
+                "approved",
+                new SourceDraft("Blog", "http://example.com/a", null),
+                List.of(),
+                List.of(new IngredientLineDraft("tomato", "-1", "piece", "main", false)),
+                List.of("Nấu nước dùng."));
+        assertThat(validator.validateForCommunity(badSource, CATALOG).errors())
+                .extracting(Violation::path, Violation::code)
+                .containsExactlyInAnyOrder(
+                        tuple("source.url", INVALID_SOURCE_URL),
+                        tuple("ingredients[0].amountText", INVALID_QUANTITY));
+    }
 }

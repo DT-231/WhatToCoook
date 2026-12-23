@@ -235,9 +235,16 @@ public class SecurityConfig {
                                     "/api/member/password/forgot",
                                     "/api/member/password/reset")
                             .permitAll()
-                            .requestMatchers(HttpMethod.GET, "/api/member/me").hasRole("MEMBER")
-                            .requestMatchers(HttpMethod.POST, "/api/member/logout", "/api/member/account/delete")
+                            .requestMatchers(HttpMethod.GET, "/api/member/me", "/api/member/posts", "/api/member/posts/*")
                             .hasRole("MEMBER")
+                            .requestMatchers(
+                                    HttpMethod.POST,
+                                    "/api/member/logout",
+                                    "/api/member/account/delete",
+                                    "/api/member/posts")
+                            .hasRole("MEMBER")
+                            .requestMatchers(HttpMethod.PUT, "/api/member/posts/*").hasRole("MEMBER")
+                            .requestMatchers(HttpMethod.DELETE, "/api/member/posts/*").hasRole("MEMBER")
                             .anyRequest().denyAll())
                     .addFilterBefore(memberSessionFilter, SecurityContextHolderFilter.class)
                     .addFilterBefore(memberValidationFilter, AuthorizationFilter.class)
