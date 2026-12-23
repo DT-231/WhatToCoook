@@ -1,6 +1,7 @@
 package com.whattocook.analytics;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -47,6 +48,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Role;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -415,6 +417,39 @@ class ContentAnalyticsIT extends AbstractPostgresIT {
         sqlHook.clear();
 
         postView("r-approved-1", "sess-rollback-1");
+        assertThat(totalRecipeViews("r-approved-1")).isEqualTo(1L);
+    }
+
+    @Test
+    void rollsBackDedupeInsertWhenDailyTriggerFailsInPostgres() {
+        clock.set(Instant.parse("2026-12-20T10:05:00Z"));
+        jdbc.execute(
+                """
+                CREATE OR REPLACE FUNCTION test_fail_daily_insert() RETURNS trigger AS $$
+                BEGIN
+                    RAISE EXCEPTION 'simulated trigger failure on daily';
+                END
+                $$ LANGUAGE plpgsql
+                """);
+        jdbc.execute(
+                """
+                CREATE TRIGGER trg_test_fail_daily_insert
+                BEFORE INSERT ON recipe_view_daily
+                FOR EACH ROW EXECUTE FUNCTION test_fail_daily_insert()
+                """);
+        try {
+            assertThatThrownBy(() -> analyticsService.recordPublicView("r-approved-1", "sess-trigger-rollback"))
+                    .isInstanceOf(DataAccessException.class);
+
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM recipe_view_dedupe", Long.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM recipe_view_daily", Long.class)).isZero();
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS trg_test_fail_daily_insert ON recipe_view_daily");
+            jdbc.execute("DROP FUNCTION IF EXISTS test_fail_daily_insert()");
+        }
+
+        assertThat(analyticsService.recordPublicView("r-approved-1", "sess-trigger-rollback"))
+                .isEqualTo(ViewAnalyticsService.RecordOutcome.COUNTED);
         assertThat(totalRecipeViews("r-approved-1")).isEqualTo(1L);
     }
 
