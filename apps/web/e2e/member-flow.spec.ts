@@ -205,7 +205,7 @@ test.describe('T27 Member Auth UI E2E (MOCK backend) — DTM, keyboard, delta, s
     await expect(page.getByTestId('member-account-display-name')).toHaveText(TEST_NAME_NORMALIZED);
     await expect(page.getByTestId('member-account-email')).toHaveText(TEST_EMAIL);
     await expect(page.getByTestId('header-member-account')).toContainText(TEST_NAME_NORMALIZED);
-    await expect(page.getByText(/Sửa hồ sơ|Đổi mật khẩu|Bài của tôi/i)).toHaveCount(0);
+    await expect(page.locator('#main-content').getByText(/Sửa hồ sơ|Đổi mật khẩu|Bài của tôi/i)).toHaveCount(0);
 
     // Member cannot access /admin API or UI; admin login works in parallel without breaking member
     const adminApiRes = await page.request.get('/api/admin/dashboard');

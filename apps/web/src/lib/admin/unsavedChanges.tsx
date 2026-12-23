@@ -11,7 +11,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AdminModal } from '@/components/admin/AdminModal';
+import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { getAdminMessages } from '@/lib/i18n';
 
@@ -179,7 +179,21 @@ export function installUnsavedPopStateGuard(
   };
 }
 
-export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
+export type UnsavedChangesMessages = {
+  title: string;
+  body: string;
+  stay: string;
+  leave: string;
+  closeDialog?: string;
+};
+
+export function UnsavedChangesProvider({
+  children,
+  messages,
+}: {
+  children: ReactNode;
+  messages?: UnsavedChangesMessages;
+}) {
   const router = useRouter();
   const [reg, setReg] = useState<UnsavedRegistration>({ dirty: false });
   const [pendingLeave, setPendingLeave] = useState<{
@@ -327,39 +341,42 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     [reg.dirty, setRegistration, requestLeave],
   );
 
-  const admUnsaved = getAdminMessages().unsaved;
+  const adm = getAdminMessages();
+  const resolvedMessages: UnsavedChangesMessages = messages ?? adm.unsaved;
+  const closeDialogLabel = resolvedMessages.closeDialog ?? adm.common.closeDialog;
   return (
     <UnsavedChangesContext.Provider value={value}>
       {children}
-      <AdminModal
+      <Modal
         open={Boolean(pendingLeave)}
-        titleId="admin-unsaved-leave-title"
-        title={admUnsaved.title}
+        titleId="unsaved-leave-title"
+        title={resolvedMessages.title}
+        closeLabel={closeDialogLabel}
         onClose={handleStay}
-        initialFocusId="admin-unsaved-stay-btn"
+        initialFocusId="unsaved-stay-btn"
       >
         <p className="!m-0 text-sm leading-normal text-ink">
-          {admUnsaved.body}
+          {resolvedMessages.body}
         </p>
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
           <Button
-            id="admin-unsaved-stay-btn"
+            id="unsaved-stay-btn"
             type="button"
             variant="primary"
             onClick={handleStay}
           >
-            {admUnsaved.stay}
+            {resolvedMessages.stay}
           </Button>
           <Button
-            id="admin-unsaved-confirm-btn"
+            id="unsaved-confirm-btn"
             type="button"
             variant="danger"
             onClick={handleConfirmLeave}
           >
-            {admUnsaved.leave}
+            {resolvedMessages.leave}
           </Button>
         </div>
-      </AdminModal>
+      </Modal>
     </UnsavedChangesContext.Provider>
   );
 }

@@ -23,6 +23,7 @@ type Props = {
   placeholder?: string;
   hint?: string | null;
   error?: string;
+  onUncommittedChange?: (hasText: boolean) => void;
 };
 
 export type ComboboxAddAction =
@@ -62,6 +63,7 @@ export function IngredientCombobox({
   placeholder,
   hint,
   error,
+  onUncommittedChange,
 }: Props) {
   const baseId = useId();
   const inputId = customInputId ?? `${baseId}-input`;
@@ -89,6 +91,7 @@ export function IngredientCombobox({
 
   const commitSelection = (ingredient: CatalogIngredient) => {
     onSelect(ingredient);
+    onUncommittedChange?.(false);
     setQuery('');
     setIsOpen(false);
     setActiveIndex(-1);
@@ -213,6 +216,7 @@ export function IngredientCombobox({
             onChange={(event) => {
               const next = event.target.value;
               setQuery(next);
+              onUncommittedChange?.(hasIngredientText(next));
               setIsOpen(hasIngredientText(next));
               setActiveIndex(-1);
             }}

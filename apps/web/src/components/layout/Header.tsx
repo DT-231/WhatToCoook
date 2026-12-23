@@ -27,8 +27,15 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
     pathname === `/${locale}/` ||
     pathname.startsWith(`/${locale}/results`) ||
     pathname.startsWith(`/${locale}/recipes/`);
+  const isMyPostsActive =
+    pathname === `/${locale}/my-posts` ||
+    pathname.startsWith(`/${locale}/posts/`);
   const isLoginActive = pathname === `/${locale}/login`;
   const isAccountActive = pathname === `/${locale}/account`;
+
+  const menuButtonLabel = isMyPostsActive ? m.nav.menuMyPosts : m.nav.menu;
+  const openMenuAria = isMyPostsActive ? m.nav.openMenuMyPosts : m.nav.openMenu;
+  const closeMenuAria = isMyPostsActive ? m.nav.closeMenuMyPosts : m.nav.closeMenu;
 
   function closeMenu() {
     setLogoutError(null);
@@ -54,20 +61,20 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
 
   return (
     <header className="border-b-3 border-black bg-paper">
-      <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-2 px-4 py-3 md:gap-4 md:px-8 md:py-4">
-        <div className="flex min-w-0 items-center gap-4 md:gap-8">
+      <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-2 px-4 py-3 md:gap-2 md:px-4 md:py-4 lg:gap-4 lg:px-8">
+        <div className="flex shrink-0 items-center gap-2 lg:gap-8">
           <Link
             href={`/${locale}`}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-nb border-3 border-black bg-orange px-2.5 py-1.5 font-body text-[15px] leading-[20px] font-bold whitespace-nowrap text-ink no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none md:px-4 md:py-2 md:text-[22px] md:leading-[28px] md:shadow-nb"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-nb border-3 border-black bg-orange px-2.5 py-1.5 font-body text-[15px] leading-[20px] font-bold whitespace-nowrap text-ink no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none md:px-3 md:py-1.5 md:text-[18px] md:leading-[24px] md:shadow-nb lg:px-4 lg:py-2 lg:text-[22px] lg:leading-[28px]"
           >
             {m.app.logoBadge}
           </Link>
 
-          <nav aria-label={m.nav.findRecipes} className="hidden items-center gap-5 md:flex">
+          <nav aria-label={m.nav.findRecipes} className="hidden shrink-0 items-center gap-1.5 md:flex lg:gap-5">
             <Link
               href={`/${locale}`}
               aria-current={isFindRecipesActive ? 'page' : undefined}
-              className={`inline-flex min-h-11 items-center rounded-nb border-3 px-2.5 py-1.5 font-mono text-sm leading-5 whitespace-nowrap text-black no-underline lg:px-3 ${
+              className={`inline-flex min-h-11 items-center rounded-nb border-3 px-1.5 py-1.5 font-mono text-xs leading-5 whitespace-nowrap text-black no-underline lg:px-3 lg:text-sm ${
                 isFindRecipesActive
                   ? 'border-ink bg-yellow font-bold'
                   : 'border-transparent bg-transparent font-medium hover:border-ink'
@@ -75,16 +82,35 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
             >
               {isFindRecipesActive ? `✓ ${m.nav.findRecipes}` : m.nav.findRecipes}
             </Link>
+            <Link
+              href={`/${locale}/my-posts`}
+              aria-current={isMyPostsActive ? 'page' : undefined}
+              data-testid="header-my-posts"
+              className={`inline-flex min-h-11 items-center rounded-nb border-3 px-1.5 py-1.5 font-mono text-xs leading-5 whitespace-nowrap text-black no-underline lg:px-3 lg:text-sm ${
+                isMyPostsActive
+                  ? 'border-ink bg-yellow font-bold'
+                  : 'border-transparent bg-transparent font-medium hover:border-ink'
+              }`}
+            >
+              {isMyPostsActive ? `✓ ${m.nav.myPosts}` : m.nav.myPosts}
+            </Link>
           </nav>
         </div>
 
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="hidden shrink-0 items-center gap-1.5 md:flex lg:gap-3">
+          <Link
+            href={`/${locale}/posts/new`}
+            data-testid="header-create-post"
+            className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-orange px-2.5 py-1.5 font-mono text-xs leading-[18px] font-bold whitespace-nowrap text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none lg:px-4 lg:text-[13px]"
+          >
+            {m.nav.createPostCta}
+          </Link>
           {member ? (
             <Link
               href={`/${locale}/account`}
               aria-current={isAccountActive ? 'page' : undefined}
               data-testid="header-member-account"
-              className="inline-flex min-h-11 items-center gap-2 rounded-nb border-3 border-black bg-yellow px-3 py-1.5 font-mono text-[13px] leading-[18px] font-bold text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-nb border-3 border-black bg-yellow px-2 py-1.5 font-mono text-xs leading-[18px] font-bold text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none lg:gap-2 lg:px-3 lg:text-[13px]"
             >
               <span
                 aria-hidden="true"
@@ -93,14 +119,14 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
                 {initialLetter(member.displayName)}
               </span>
               <span className="sr-only">{m.nav.account} </span>
-              <span className="max-w-[140px] truncate">{member.displayName}</span>
+              <span className="max-w-[60px] truncate lg:max-w-[140px]">{member.displayName}</span>
             </Link>
           ) : (
             <Link
               href={`/${locale}/login`}
               aria-current={isLoginActive ? 'page' : undefined}
               data-testid="header-member-signin"
-              className={`inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black px-4 py-1.5 font-mono text-[13px] leading-[18px] font-bold whitespace-nowrap text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none ${
+              className={`inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black px-2.5 py-1.5 font-mono text-xs leading-[18px] font-bold whitespace-nowrap text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none lg:px-4 lg:text-[13px] ${
                 isLoginActive ? 'bg-yellow' : 'bg-white'
               }`}
             >
@@ -120,7 +146,7 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
             type="button"
             aria-expanded={menuOpen}
             aria-controls="mobile-header-menu"
-            aria-label={menuOpen ? m.nav.closeMenu : m.nav.openMenu}
+            aria-label={menuOpen ? closeMenuAria : openMenuAria}
             onClick={() => {
               setLogoutError(null);
               setMenuOpen((prev) => !prev);
@@ -132,7 +158,7 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
               <span className="block h-[3px] w-[18px] bg-black" />
               <span className="block h-[3px] w-[18px] bg-black" />
             </span>
-            <span>{m.nav.menu}</span>
+            <span>{menuButtonLabel}</span>
           </button>
         </div>
       </div>
@@ -151,7 +177,26 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
                 isFindRecipesActive ? 'bg-yellow' : 'bg-white'
               }`}
             >
-              ✓ {m.nav.findRecipes}
+              {isFindRecipesActive ? `✓ ${m.nav.findRecipes}` : m.nav.findRecipes}
+            </Link>
+            <Link
+              href={`/${locale}/my-posts`}
+              aria-current={isMyPostsActive ? 'page' : undefined}
+              onClick={closeMenu}
+              data-testid="mobile-header-my-posts"
+              className={`inline-flex min-h-11 items-center rounded-nb border-3 border-black px-3 py-2 font-mono text-sm font-bold text-black no-underline ${
+                isMyPostsActive ? 'bg-yellow' : 'bg-white'
+              }`}
+            >
+              {isMyPostsActive ? `✓ ${m.nav.myPosts}` : m.nav.myPosts}
+            </Link>
+            <Link
+              href={`/${locale}/posts/new`}
+              onClick={closeMenu}
+              data-testid="mobile-header-create-post"
+              className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-orange px-3 py-2 font-mono text-sm font-bold text-black no-underline shadow-nb-sm"
+            >
+              {m.nav.createPostCta}
             </Link>
 
             {member ? (

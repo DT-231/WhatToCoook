@@ -41,7 +41,7 @@ import {
 } from '@/lib/admin/draftStore';
 import { buildAdminLoginHref, sanitizeAdminNextPath } from '@/lib/admin/navigation';
 import { installUnsavedPopStateGuard, readHistoryIndex } from '@/lib/admin/unsavedChanges';
-import { ADMIN_PATH_HEADER, proxy } from '@/proxy';
+import { ADMIN_PATH_HEADER, RAW_API_QUERY_HEADER, proxy } from '@/proxy';
 
 describe('sanitizeAdminNextPath (SEC-46)', () => {
   it('accepts valid single-slash internal paths and preserves query/hash', () => {
@@ -401,6 +401,24 @@ describe('admin proxy.ts, noindex metadata, and UI components', () => {
     expect(res.headers.get('x-middleware-override-headers')).toContain(ADMIN_PATH_HEADER);
     expect(res.headers.get(`x-middleware-request-${ADMIN_PATH_HEADER}`)).toBe('/admin?draft=1');
     expect(adminLayoutMetadata.robots).toEqual({ index: false, follow: false });
+  });
+
+  it('strips spoofed x-wtc-raw-query on /api/**, preserves raw empty separators, and strips _rsc on /admin/**', () => {
+    const apiReq = new NextRequest('http://localhost:3000/api/member/posts?mine=true&&size=1', {
+      headers: { [RAW_API_QUERY_HEADER]: '', [ADMIN_PATH_HEADER]: '/admin' },
+    });
+    const apiRes = proxy(apiReq);
+    expect(apiRes.headers.get('x-middleware-override-headers')).toContain(RAW_API_QUERY_HEADER);
+    expect(apiRes.headers.get(`x-middleware-request-${RAW_API_QUERY_HEADER}`)).toBe(
+      '?mine=true&&size=1',
+    );
+    expect(apiRes.headers.get(`x-middleware-request-${ADMIN_PATH_HEADER}`)).toBeNull();
+
+    const adminRscReq = new NextRequest('http://localhost:3000/admin/recipes?status=draft&_rsc=abc123');
+    const adminRscRes = proxy(adminRscReq);
+    expect(adminRscRes.headers.get(`x-middleware-request-${ADMIN_PATH_HEADER}`)).toBe(
+      '/admin/recipes?status=draft',
+    );
   });
 
   it('renders login, forbidden (403), and admin shell with logout button cleanly', () => {

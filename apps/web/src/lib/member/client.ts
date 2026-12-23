@@ -17,6 +17,7 @@ export class MemberApiError extends Error {
     readonly detail: string,
     readonly retryAfterSeconds?: number,
     readonly errors: FieldError[] = [],
+    readonly rawPayload?: Record<string, unknown> | null,
   ) {
     super(detail || code);
   }
@@ -84,11 +85,9 @@ function resolveLocalizedErrorDetail(
   return mm.common.requestFailed;
 }
 
-async function parseMemberApiError(res: Response, locale: Locale): Promise<MemberApiError> {
+export async function parseMemberApiError(res: Response, locale: Locale): Promise<MemberApiError> {
   const mm = getMessages(locale).member;
-  const pd = (await res.json().catch(() => null)) as
-    | { code?: unknown; detail?: unknown; errors?: unknown }
-    | null;
+  const pd = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   const code = typeof pd?.code === 'string' && pd.code.length > 0 ? pd.code : `HTTP_${res.status}`;
   const rawDetail = typeof pd?.detail === 'string' ? pd.detail : undefined;
   const detail = resolveLocalizedErrorDetail(res.status, code, rawDetail, mm);
@@ -103,7 +102,7 @@ async function parseMemberApiError(res: Response, locale: Locale): Promise<Membe
           typeof (item as Partial<FieldError>).message === 'string',
       )
     : [];
-  return new MemberApiError(res.status, code, detail, retryAfterSeconds, errors);
+  return new MemberApiError(res.status, code, detail, retryAfterSeconds, errors, pd);
 }
 
 export function formatMemberErrorMessage(err: unknown, locale: Locale): string {
@@ -147,7 +146,7 @@ export async function fetchFreshMemberCsrfToken(
   return { headerName, token };
 }
 
-async function ensureCsrfHeader(
+export async function ensureCsrfHeader(
   locale: Locale,
   fetchImpl: typeof fetch,
   forceFresh = false,

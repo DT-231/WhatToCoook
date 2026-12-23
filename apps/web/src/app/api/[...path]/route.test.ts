@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DELETE, GET, HEAD, OPTIONS, POST } from './route';
+import { RAW_API_QUERY_HEADER } from '@/proxy';
+import { DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT } from './route';
 
 describe('/api/[...path] narrow same-origin proxy', () => {
   const originalFetch = globalThis.fetch;
@@ -473,5 +474,584 @@ describe('/api/[...path] narrow same-origin proxy', () => {
     ).toBe(404);
 
     expect(spyFetch).not.toHaveBeenCalled();
+  });
+
+  it('proxies exact /api/member/posts and /api/member/posts/{positiveInt} with allowed methods and rejects invalid IDs, traversal, extra segments, and wrong methods', async () => {
+    let capturedMethod = '';
+    let capturedUrl = '';
+    let capturedHeaders = new Headers();
+    const spyFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedMethod = init?.method ?? '';
+      capturedHeaders = new Headers(init?.headers);
+      return new Response(
+        capturedMethod === 'DELETE' ? null : JSON.stringify({ ok: true }),
+        {
+          status: capturedMethod === 'DELETE' ? 204 : 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+    });
+    globalThis.fetch = spyFetch as unknown as typeof fetch;
+
+    const validHeaders = {
+      host: 'localhost:3000',
+      origin: 'http://localhost:3000',
+      cookie: 'JSESSIONID=adm; WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=xsrf1',
+      'x-member-xsrf-token': 'xsrf1',
+      'content-type': 'application/json',
+    };
+
+    // Allowed: GET /api/member/posts?mine=true, POST /api/member/posts, GET/PUT/DELETE /api/member/posts/42
+    const listRes = await GET(
+      new NextRequest('http://localhost:3000/api/member/posts?mine=true&size=20', {
+        headers: { host: 'localhost:3000', cookie: validHeaders.cookie },
+      }),
+      { params: Promise.resolve({ path: ['member', 'posts'] }) },
+    );
+    expect(listRes.status).toBe(200);
+    expect(capturedUrl).toBe('http://127.0.0.1:18080/api/member/posts?mine=true&size=20');
+    expect(capturedHeaders.get('cookie')).toBe('WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=xsrf1');
+
+    const createRes = await POST(
+      new NextRequest('http://localhost:3000/api/member/posts', {
+        method: 'POST',
+        headers: validHeaders,
+        body: JSON.stringify({ body: 'hello', visibility: 'public', recipe: null }),
+      }),
+      { params: Promise.resolve({ path: ['member', 'posts'] }) },
+    );
+    expect(createRes.status).toBe(200);
+    expect(capturedMethod).toBe('POST');
+    expect(capturedUrl).toBe('http://127.0.0.1:18080/api/member/posts');
+
+    const getOneRes = await GET(
+      new NextRequest('http://localhost:3000/api/member/posts/42', {
+        headers: { host: 'localhost:3000', cookie: validHeaders.cookie },
+      }),
+      { params: Promise.resolve({ path: ['member', 'posts', '42'] }) },
+    );
+    expect(getOneRes.status).toBe(200);
+    expect(capturedUrl).toBe('http://127.0.0.1:18080/api/member/posts/42');
+
+    const putRes = await PUT(
+      new NextRequest('http://localhost:3000/api/member/posts/42', {
+        method: 'PUT',
+        headers: validHeaders,
+        body: JSON.stringify({ body: 'updated', visibility: 'private', removeRecipe: false, version: 0 }),
+      }),
+      { params: Promise.resolve({ path: ['member', 'posts', '42'] }) },
+    );
+    expect(putRes.status).toBe(200);
+    expect(capturedMethod).toBe('PUT');
+
+    const deleteRes = await DELETE(
+      new NextRequest('http://localhost:3000/api/member/posts/42', {
+        method: 'DELETE',
+        headers: validHeaders,
+        body: JSON.stringify({ version: 1 }),
+      }),
+      { params: Promise.resolve({ path: ['member', 'posts', '42'] }) },
+    );
+    expect(deleteRes.status).toBe(204);
+    expect(capturedMethod).toBe('DELETE');
+
+    // Disallowed IDs, traversal, extra segments, wrong methods -> must NOT reach upstream
+    spyFetch.mockClear();
+
+    const rejectedCases: Array<Promise<Response>> = [
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts/0', { headers: { host: 'localhost:3000' } }),
+        { params: Promise.resolve({ path: ['member', 'posts', '0'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts/-1', { headers: { host: 'localhost:3000' } }),
+        { params: Promise.resolve({ path: ['member', 'posts', '-1'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts/01', { headers: { host: 'localhost:3000' } }),
+        { params: Promise.resolve({ path: ['member', 'posts', '01'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts/abc', { headers: { host: 'localhost:3000' } }),
+        { params: Promise.resolve({ path: ['member', 'posts', 'abc'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts/..', { headers: { host: 'localhost:3000' } }),
+        { params: Promise.resolve({ path: ['member', 'posts', '..'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts/42/extra', { headers: { host: 'localhost:3000' } }),
+        { params: Promise.resolve({ path: ['member', 'posts', '42', 'extra'] }) },
+      ),
+      PUT(
+        new NextRequest('http://localhost:3000/api/member/posts', {
+          method: 'PUT',
+          headers: validHeaders,
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+      DELETE(
+        new NextRequest('http://localhost:3000/api/member/posts', {
+          method: 'DELETE',
+          headers: validHeaders,
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+      POST(
+        new NextRequest('http://localhost:3000/api/member/posts/42', {
+          method: 'POST',
+          headers: validHeaders,
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts', '42'] }) },
+      ),
+      PATCH(
+        new NextRequest('http://localhost:3000/api/member/posts/42', {
+          method: 'PATCH',
+          headers: validHeaders,
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts', '42'] }) },
+      ),
+      POST(
+        new NextRequest('http://localhost:3000/api/member/posts', {
+          method: 'POST',
+          headers: { ...validHeaders, origin: 'https://evil.example' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+    ];
+
+    const responses = await Promise.all(rejectedCases);
+    for (const r of responses) {
+      expect([400, 403, 404]).toContain(r.status);
+    }
+    expect(spyFetch).not.toHaveBeenCalled();
+  });
+
+  it('QA02: enforces per-route query allowlist on exact opened routes (400 on unknown/repeated/oversized queries) while keeping admin queries intact', async () => {
+    const capturedUrls: string[] = [];
+    const spyFetch = vi.fn(async (input: RequestInfo | URL) => {
+      capturedUrls.push(String(input));
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    globalThis.fetch = spyFetch as unknown as typeof fetch;
+
+    const validHeaders = {
+      host: 'localhost:3000',
+      origin: 'http://localhost:3000',
+      cookie: 'WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=xsrf1',
+      'x-member-xsrf-token': 'xsrf1',
+      'content-type': 'application/json',
+    };
+
+    // Allowed: GET /api/member/posts with mine/cursor/size at boundary length (value = 256)
+    const boundaryCursor = 'a'.repeat(256);
+    const listOk = await GET(
+      new NextRequest(
+        `http://localhost:3000/api/member/posts?mine=true&cursor=${boundaryCursor}&size=50`,
+        { headers: { host: 'localhost:3000', cookie: validHeaders.cookie } },
+      ),
+      { params: Promise.resolve({ path: ['member', 'posts'] }) },
+    );
+    expect(listOk.status).toBe(200);
+    expect(capturedUrls).toEqual([
+      `http://127.0.0.1:18080/api/member/posts?mine=true&size=50&cursor=${boundaryCursor}`,
+    ]);
+
+    // Allowed: /api/admin/* prefix keeps its query params
+    const adminOk = await GET(
+      new NextRequest('http://localhost:3000/api/admin/recipes?page=0&size=20&q=pho', {
+        headers: { host: 'localhost:3000' },
+      }),
+      { params: Promise.resolve({ path: ['admin', 'recipes'] }) },
+    );
+    expect(adminOk.status).toBe(200);
+    expect(capturedUrls[1]).toBe('http://127.0.0.1:18080/api/admin/recipes?page=0&size=20&q=pho');
+
+    // Rejected with 400 BEFORE upstream: unknown query, repeated keys, oversized value/query, empty pairs, queries on non-query routes
+    spyFetch.mockClear();
+
+    const rejectedQueries = [
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts?mine=true&QA_UNKNOWN=1', {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts?mine=true&mine=false', {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts?cursor=a&cursor=b', {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts?size=10&size=20', {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest(`http://localhost:3000/api/member/posts?mine=true&cursor=${'a'.repeat(257)}`, {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest(`http://localhost:3000/api/member/posts?cursor=${'a'.repeat(520)}`, {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts?mine=true&&size=10', {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+      POST(
+        new NextRequest('http://localhost:3000/api/member/posts?mine=true', {
+          method: 'POST',
+          headers: validHeaders,
+          body: JSON.stringify({ body: 'hi', visibility: 'public', recipe: null }),
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/posts/42?mine=true', {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts', '42'] }) },
+      ),
+      PUT(
+        new NextRequest('http://localhost:3000/api/member/posts/42?version=1', {
+          method: 'PUT',
+          headers: validHeaders,
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts', '42'] }) },
+      ),
+      DELETE(
+        new NextRequest('http://localhost:3000/api/member/posts/42?version=1', {
+          method: 'DELETE',
+          headers: validHeaders,
+        }),
+        { params: Promise.resolve({ path: ['member', 'posts', '42'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/me?foo=1', {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'me'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/me?=', {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['member', 'me'] }) },
+      ),
+      GET(
+        {
+          method: 'GET',
+          url: 'http://localhost:3000/api/member/me?',
+          headers: new Headers({ host: 'localhost:3000' }),
+        } as unknown as NextRequest,
+        { params: Promise.resolve({ path: ['member', 'me'] }) },
+      ),
+      POST(
+        new NextRequest('http://localhost:3000/api/public/events/view?foo=1', {
+          method: 'POST',
+          headers: validHeaders,
+        }),
+        { params: Promise.resolve({ path: ['public', 'events', 'view'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/auth/me?foo=1', {
+          headers: { host: 'localhost:3000' },
+        }),
+        { params: Promise.resolve({ path: ['auth', 'me'] }) },
+      ),
+    ];
+
+    const rejectedResponses = await Promise.all(rejectedQueries);
+    for (const r of rejectedResponses) {
+      expect(r.status).toBe(400);
+      const json = (await r.json()) as { code?: string };
+      expect(json.code).toBe('INVALID_QUERY');
+    }
+    expect(spyFetch).not.toHaveBeenCalled();
+  });
+
+  it('QA02-R2: enforces query value contracts on GET /api/member/posts (mine, size, cursor) and blocks NUL/%25/%23 before upstream', async () => {
+    const capturedUrls: string[] = [];
+    const spyFetch = vi.fn(async (input: RequestInfo | URL) => {
+      capturedUrls.push(String(input));
+      return new Response(JSON.stringify({ items: [], nextCursor: null, hasMore: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    globalThis.fetch = spyFetch as unknown as typeof fetch;
+
+    // Cursor hợp lệ tạo đúng theo PostValidator.encodeCursor(Instant, id): "<epochSecond>.<nano>:<id>" -> base64url không đệm
+    const t32Cursor = Buffer.from('1798002367.123456000:42', 'utf8').toString('base64url');
+    const validQueries = [
+      'http://localhost:3000/api/member/posts',
+      'http://localhost:3000/api/member/posts?mine=true',
+      `http://localhost:3000/api/member/posts?mine=true&size=1&cursor=${t32Cursor}`,
+      'http://localhost:3000/api/member/posts?mine=true&size=100&cursor=a_b-C_09',
+      `http://localhost:3000/api/member/posts?mine=true&cursor=${'a'.repeat(256)}`,
+      'http://localhost:3000/api/member/posts?mine=true#foreign=1',
+    ];
+
+    for (const url of validQueries) {
+      const res = await GET(new NextRequest(url, { headers: { host: 'localhost:3000' } }), {
+        params: Promise.resolve({ path: ['member', 'posts'] }),
+      });
+      expect(res.status, url).toBe(200);
+    }
+    expect(capturedUrls).toEqual([
+      'http://127.0.0.1:18080/api/member/posts',
+      'http://127.0.0.1:18080/api/member/posts?mine=true',
+      `http://127.0.0.1:18080/api/member/posts?mine=true&size=1&cursor=${t32Cursor}`,
+      'http://127.0.0.1:18080/api/member/posts?mine=true&size=100&cursor=a_b-C_09',
+      `http://127.0.0.1:18080/api/member/posts?mine=true&cursor=${'a'.repeat(256)}`,
+      'http://127.0.0.1:18080/api/member/posts?mine=true',
+    ]);
+
+    spyFetch.mockClear();
+
+    const invalidUrls = [
+      'http://localhost:3000/api/member/posts?mine=false',
+      'http://localhost:3000/api/member/posts?mine=TRUE',
+      'http://localhost:3000/api/member/posts?mine=',
+      'http://localhost:3000/api/member/posts?mine',
+      'http://localhost:3000/api/member/posts?mine=true&size=abc',
+      'http://localhost:3000/api/member/posts?mine=true&size=0',
+      'http://localhost:3000/api/member/posts?mine=true&size=-1',
+      'http://localhost:3000/api/member/posts?mine=true&size=101',
+      'http://localhost:3000/api/member/posts?mine=true&size=007',
+      'http://localhost:3000/api/member/posts?mine=true&size=01',
+      'http://localhost:3000/api/member/posts?mine=true&size=+20',
+      'http://localhost:3000/api/member/posts?mine=true&size=',
+      'http://localhost:3000/api/member/posts?mine=true&cursor=%00',
+      'http://localhost:3000/api/member/posts?mine=true&cursor=%252F',
+      'http://localhost:3000/api/member/posts?mine=true&cursor=abc%25def',
+      'http://localhost:3000/api/member/posts?mine=true&cursor=%23fragment',
+      'http://localhost:3000/api/member/posts?mine=true&cursor=abc=',
+      'http://localhost:3000/api/member/posts?mine=true&cursor=abc%2Fdef',
+      'http://localhost:3000/api/member/posts?mine=true&cursor=abc+def',
+      'http://localhost:3000/api/member/posts?mine=true&cursor=',
+      `http://localhost:3000/api/member/posts?mine=true&cursor=${'a'.repeat(257)}`,
+    ];
+
+    for (const url of invalidUrls) {
+      const res = await GET(new NextRequest(url, { headers: { host: 'localhost:3000' } }), {
+        params: Promise.resolve({ path: ['member', 'posts'] }),
+      });
+      expect(res.status, url).toBe(400);
+      expect(res.headers.get('content-type')).toContain('application/problem+json');
+      const json = (await res.json()) as { status?: number; code?: string };
+      expect(json.status).toBe(400);
+      expect(json.code).toBe('INVALID_QUERY');
+    }
+    expect(spyFetch).not.toHaveBeenCalled();
+  });
+
+  it('QA02-R3: rejects empty segments, missing =, empty key/value, and runtime-stripped raw queries before upstream, and reconstructs canonical query order', async () => {
+    const capturedUrls: string[] = [];
+    const spyFetch = vi.fn(async (input: RequestInfo | URL) => {
+      capturedUrls.push(String(input));
+      return new Response(JSON.stringify({ items: [], nextCursor: null, hasMore: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    globalThis.fetch = spyFetch as unknown as typeof fetch;
+
+    const invalidBoundaryUrls = [
+      'http://localhost:3000/api/member/posts?&&',
+      'http://localhost:3000/api/member/posts?&',
+      'http://localhost:3000/api/member/posts?&mine=true',
+      'http://localhost:3000/api/member/posts?mine=true&',
+      'http://localhost:3000/api/member/posts?mine=true&&size=1',
+      'http://localhost:3000/api/member/posts?mine=true&size=1&',
+      'http://localhost:3000/api/member/posts?=',
+      'http://localhost:3000/api/member/posts?mine',
+      'http://localhost:3000/api/member/posts?mine=&size=',
+      'http://localhost:3000/api/member/posts?mine=true&cursor=abc&',
+      `http://localhost:3000/api/member/posts?${'k'.repeat(65)}=true`,
+    ];
+
+    for (const url of invalidBoundaryUrls) {
+      const res = await GET(new NextRequest(url, { headers: { host: 'localhost:3000' } }), {
+        params: Promise.resolve({ path: ['member', 'posts'] }),
+      });
+      expect(res.status, url).toBe(400);
+      const json = (await res.json()) as { code?: string };
+      expect(json.code, url).toBe('INVALID_QUERY');
+    }
+
+    // Mô phỏng Next runtime khi normalizeCdnUrl làm mất '&&' khỏi incomingUrl.search nhưng src/proxy.ts giữ nguyên trong RAW_API_QUERY_HEADER
+    for (const [normalizedUrl, rawSearch] of [
+      ['http://localhost:3000/api/member/posts', '?&&'],
+      ['http://localhost:3000/api/member/posts?mine=true&size=1', '?mine=true&&size=1'],
+      ['http://localhost:3000/api/member/posts?mine=true', '?mine=true&'],
+      ['http://localhost:3000/api/member/me', '?&&'],
+      ['http://localhost:3000/api/auth/me', '?&'],
+    ] as const) {
+      const segments = new URL(normalizedUrl).pathname.replace(/^\/api\//, '').split('/');
+      const res = await GET(
+        new NextRequest(normalizedUrl, {
+          headers: { host: 'localhost:3000', [RAW_API_QUERY_HEADER]: rawSearch },
+        }),
+        { params: Promise.resolve({ path: segments }) },
+      );
+      expect(res.status, `${normalizedUrl} raw=${rawSearch}`).toBe(400);
+      const json = (await res.json()) as { code?: string };
+      expect(json.code, `${normalizedUrl} raw=${rawSearch}`).toBe('INVALID_QUERY');
+    }
+
+    expect(spyFetch).not.toHaveBeenCalled();
+
+    // Thứ tự đảo vẫn hợp lệ và upstream nhận ĐÚNG chuỗi query dựng lại theo thứ tự cố định (mine, size, cursor), không có '?' khi rỗng
+    const t32Cursor = Buffer.from('1798027204.0:4', 'utf8').toString('base64url');
+    const canonicalCases: Array<{ incoming: string; expectedUpstream: string }> = [
+      {
+        incoming: 'http://localhost:3000/api/member/posts',
+        expectedUpstream: 'http://127.0.0.1:18080/api/member/posts',
+      },
+      {
+        incoming: 'http://localhost:3000/api/member/posts?size=1&mine=true',
+        expectedUpstream: 'http://127.0.0.1:18080/api/member/posts?mine=true&size=1',
+      },
+      {
+        incoming: `http://localhost:3000/api/member/posts?cursor=${t32Cursor}&size=25&mine=true`,
+        expectedUpstream: `http://127.0.0.1:18080/api/member/posts?mine=true&size=25&cursor=${t32Cursor}`,
+      },
+      {
+        incoming: `http://localhost:3000/api/member/posts?cursor=${t32Cursor}&size=10`,
+        expectedUpstream: `http://127.0.0.1:18080/api/member/posts?size=10&cursor=${t32Cursor}`,
+      },
+    ];
+
+    for (const c of canonicalCases) {
+      const res = await GET(new NextRequest(c.incoming, { headers: { host: 'localhost:3000' } }), {
+        params: Promise.resolve({ path: ['member', 'posts'] }),
+      });
+      expect(res.status, c.incoming).toBe(200);
+    }
+    expect(capturedUrls).toEqual(canonicalCases.map((c) => c.expectedUpstream));
+  });
+
+  it('QA02-R4-02: fails closed when x-wtc-raw-query mismatches request.url (both directions, repeated/mixed-case) and works directly without header', async () => {
+    const capturedUrls: string[] = [];
+    const spyFetch = vi.fn(async (input: RequestInfo | URL) => {
+      capturedUrls.push(String(input));
+      return new Response(JSON.stringify({ items: [], nextCursor: null, hasMore: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    globalThis.fetch = spyFetch as unknown as typeof fetch;
+
+    // 1. Header sạch/rỗng + URL xấu -> 400 trước upstream (không tin header đơn lẻ)
+    const mismatchCases: Array<NextRequest> = [
+      new NextRequest('http://localhost:3000/api/member/posts?mine=false', {
+        headers: { host: 'localhost:3000', [RAW_API_QUERY_HEADER]: '?mine=true' },
+      }),
+      new NextRequest('http://localhost:3000/api/member/posts?mine=false', {
+        headers: { host: 'localhost:3000', [RAW_API_QUERY_HEADER]: '' },
+      }),
+      new NextRequest('http://localhost:3000/api/member/posts?mine=false', {
+        headers: { host: 'localhost:3000', 'X-WtC-RaW-QuErY': '?mine=true' },
+      }),
+      // 2. Header xấu + URL sạch -> 400 trước upstream
+      new NextRequest('http://localhost:3000/api/member/posts?mine=true', {
+        headers: { host: 'localhost:3000', [RAW_API_QUERY_HEADER]: '?mine=false' },
+      }),
+      new NextRequest('http://localhost:3000/api/member/posts?mine=true', {
+        headers: { host: 'localhost:3000', [RAW_API_QUERY_HEADER]: '' },
+      }),
+      new NextRequest('http://localhost:3000/api/member/posts?mine=true', {
+        headers: { host: 'localhost:3000', 'X-WtC-RaW-QuErY': '?size=abc' },
+      }),
+      new NextRequest('http://localhost:3000/api/member/posts', {
+        headers: { host: 'localhost:3000', [RAW_API_QUERY_HEADER]: '?mine=true' },
+      }),
+      new NextRequest('http://localhost:3000/api/member/posts', {
+        headers: { host: 'localhost:3000', [RAW_API_QUERY_HEADER]: '?' },
+      }),
+      new NextRequest('http://localhost:3000/api/member/me', {
+        headers: { host: 'localhost:3000', [RAW_API_QUERY_HEADER]: '?mine=true' },
+      }),
+      new NextRequest('http://localhost:3000/api/member/posts?mine=true', {
+        headers: { host: 'localhost:3000', [RAW_API_QUERY_HEADER]: 'mine=true' },
+      }),
+    ];
+
+    // 3. Header lặp (cùng tên khác hoa thường) -> Fetch Headers nối ", " -> lệch URL -> 400
+    const repeatedHeaders1 = new Headers({ host: 'localhost:3000' });
+    repeatedHeaders1.append(RAW_API_QUERY_HEADER, '?mine=true');
+    repeatedHeaders1.append('X-WtC-RaW-QuErY', '?mine=true');
+    mismatchCases.push(
+      new NextRequest('http://localhost:3000/api/member/posts?mine=true', {
+        headers: repeatedHeaders1,
+      }),
+    );
+
+    const repeatedHeaders2 = new Headers({ host: 'localhost:3000' });
+    repeatedHeaders2.append(RAW_API_QUERY_HEADER, '');
+    repeatedHeaders2.append('X-WTC-RAW-QUERY', '?mine=true');
+    mismatchCases.push(
+      new NextRequest('http://localhost:3000/api/member/posts?mine=true', {
+        headers: repeatedHeaders2,
+      }),
+    );
+
+    for (const req of mismatchCases) {
+      const segments = new URL(req.url).pathname.replace(/^\/api\//, '').split('/');
+      const res = await GET(req, { params: Promise.resolve({ path: segments }) });
+      expect(res.status, `${req.url} hdr=${req.headers.get(RAW_API_QUERY_HEADER)}`).toBe(400);
+      expect(res.headers.get('content-type')).toContain('application/problem+json');
+      const json = (await res.json()) as { code?: string };
+      expect(json.code).toBe('INVALID_QUERY');
+    }
+    expect(spyFetch).not.toHaveBeenCalled();
+
+    // 4. Khi header khớp request.url (hoặc vắng mặt khi gọi trực tiếp handler) -> hợp lệ qua, không query -> không có '?'
+    const matchedCases = [
+      new NextRequest('http://localhost:3000/api/member/posts', {
+        headers: { host: 'localhost:3000', [RAW_API_QUERY_HEADER]: '' },
+      }),
+      new NextRequest('http://localhost:3000/api/member/posts?size=2&mine=true', {
+        headers: { host: 'localhost:3000', 'X-WtC-RaW-QuErY': '?size=2&mine=true' },
+      }),
+      // Gọi handler trực tiếp không có header (cả có query lẫn không query)
+      new NextRequest('http://localhost:3000/api/member/posts', {
+        headers: { host: 'localhost:3000' },
+      }),
+      new NextRequest('http://localhost:3000/api/member/posts?size=3&mine=true', {
+        headers: { host: 'localhost:3000' },
+      }),
+    ];
+
+    for (const req of matchedCases) {
+      const res = await GET(req, { params: Promise.resolve({ path: ['member', 'posts'] }) });
+      expect(res.status, req.url).toBe(200);
+    }
+    expect(capturedUrls).toEqual([
+      'http://127.0.0.1:18080/api/member/posts',
+      'http://127.0.0.1:18080/api/member/posts?mine=true&size=2',
+      'http://127.0.0.1:18080/api/member/posts',
+      'http://127.0.0.1:18080/api/member/posts?mine=true&size=3',
+    ]);
   });
 });

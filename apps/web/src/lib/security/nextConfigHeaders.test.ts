@@ -98,7 +98,15 @@ describe('next.config.ts security headers and CSP switch (T23 SEC-03/SEC-04)', (
       expect(bySource.get(adminSrc)).toEqual([{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }]);
     }
 
-    for (const memberPage of ['/:locale/login', '/:locale/register', '/:locale/forgot-password', '/:locale/account']) {
+    for (const memberPage of [
+      '/:locale/login',
+      '/:locale/register',
+      '/:locale/forgot-password',
+      '/:locale/account',
+      '/:locale/my-posts',
+      '/:locale/posts/new',
+      '/:locale/posts/:id/edit',
+    ]) {
       expect(bySource.get(memberPage)).toEqual([
         { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         { key: 'Cache-Control', value: 'no-store' },

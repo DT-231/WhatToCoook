@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, request as httpRequest, type Server } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,6 +14,7 @@ describe.skipIf(!runProdHttp)(
     let backendServer: Server;
     let webServer: Server;
     let baseUrl = '';
+    const memberPostsUpstreamUrls: string[] = [];
     let nextApp: {
       prepare(): Promise<void>;
       getRequestHandler(): (req: unknown, res: unknown) => void;
@@ -127,6 +128,13 @@ describe.skipIf(!runProdHttp)(
           return;
         }
 
+        if (url.pathname === '/api/member/posts') {
+          memberPostsUpstreamUrls.push(req.url ?? '');
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ items: [], nextCursor: null, hasMore: false }));
+          return;
+        }
+
         res.writeHead(404, { 'Content-Type': 'application/problem+json' });
         res.end(JSON.stringify({ status: 404, code: 'NOT_FOUND' }));
       });
@@ -136,21 +144,24 @@ describe.skipIf(!runProdHttp)(
       const backendPort = typeof backendAddr === 'object' && backendAddr ? backendAddr.port : 0;
       process.env.API_BASE_URL = `http://127.0.0.1:${backendPort}`;
 
-      const require = createRequire(import.meta.url);
-      const next = require(path.join(WEB_DIR, 'node_modules/next')) as (opts: {
-        dev: boolean;
-        dir: string;
-      }) => typeof nextApp;
-      nextApp = next({ dev: false, dir: WEB_DIR });
-      await nextApp.prepare();
-      const handler = nextApp.getRequestHandler();
-
-      webServer = createServer((req, res) => handler(req, res));
+      let requestHandler: ((req: unknown, res: unknown) => void) | undefined;
+      webServer = createServer((req, res) => requestHandler?.(req, res));
       await new Promise<void>((resolve) => webServer.listen(0, '127.0.0.1', resolve));
       const webAddr = webServer.address();
       const webPort = typeof webAddr === 'object' && webAddr ? webAddr.port : 0;
       baseUrl = `http://127.0.0.1:${webPort}`;
       process.env.WEB_ORIGIN = baseUrl;
+
+      const require = createRequire(import.meta.url);
+      const next = require(path.join(WEB_DIR, 'node_modules/next')) as (opts: {
+        dev: boolean;
+        dir: string;
+        hostname: string;
+        port: number;
+      }) => typeof nextApp;
+      nextApp = next({ dev: false, dir: WEB_DIR, hostname: '127.0.0.1', port: webPort });
+      await nextApp.prepare();
+      requestHandler = nextApp.getRequestHandler();
     }, 30000);
 
     afterAll(async () => {
@@ -221,6 +232,86 @@ describe.skipIf(!runProdHttp)(
       expect(csrfRes.headers.get('cache-control')).toBe('no-store');
       expect(csrfRes.headers.get('x-robots-tag')).toBe('noindex, nofollow');
       assertHardeningHeaders(csrfRes, '/api/auth/csrf');
+    }, 30000);
+
+    it('keeps proxy.ts + skipProxyUrlNormalize + fail-closed route.ts working in Next.js production HTTP runtime (QA02-R4-01 & QA02-R4-02)', async () => {
+      const target = new URL(baseUrl);
+      const sendRaw = (
+        rawPath: string,
+        rawHeaders: Record<string, string | string[]> = {},
+      ): Promise<{ status: number; location: string | undefined; body: string }> =>
+        new Promise((resolve, reject) => {
+          const req = httpRequest(
+            {
+              host: target.hostname,
+              port: Number(target.port),
+              method: 'GET',
+              path: rawPath,
+              headers: { Host: target.host, ...rawHeaders },
+            },
+            (res) => {
+              let data = '';
+              res.on('data', (chunk) => {
+                data += chunk;
+              });
+              res.on('end', () =>
+                resolve({
+                  status: res.statusCode ?? 0,
+                  location: typeof res.headers.location === 'string' ? res.headers.location : undefined,
+                  body: data,
+                }),
+              );
+            },
+          );
+          req.on('error', reject);
+          req.end();
+        });
+
+      memberPostsUpstreamUrls.length = 0;
+
+      // 1. Valid queries (with and without client-spoofed/repeated/mixed-case x-wtc-raw-query): proxy strips spoofed header, matches request.url, canonicalizes to upstream
+      const spoofedHeaders = {
+        'x-wtc-raw-query': ['?mine=false', ''],
+        'X-WtC-RaW-QuErY': '?size=999',
+      };
+      for (const rawPath of [
+        '/api/member/posts',
+        '/api/member/posts?',
+        '/api/member/posts?mine=true',
+        '/api/member/posts?size=1&mine=true',
+      ]) {
+        const res = await sendRaw(rawPath, spoofedHeaders);
+        expect(res.status, rawPath).toBe(200);
+      }
+      expect(memberPostsUpstreamUrls).toEqual([
+        '/api/member/posts',
+        '/api/member/posts',
+        '/api/member/posts?mine=true',
+        '/api/member/posts?mine=true&size=1',
+      ]);
+
+      // 2. Empty separators with skipProxyUrlNormalize=true: proxy captures raw query, route.ts rejects 400 with 0 upstream hits
+      memberPostsUpstreamUrls.length = 0;
+      for (const badPath of [
+        '/api/member/posts?&&',
+        '/api/member/posts?mine=true&&size=1',
+        '/api/member/posts?mine=false',
+      ]) {
+        const res = await sendRaw(badPath, { 'x-wtc-raw-query': '?mine=true' });
+        expect(res.status, badPath).toBe(400);
+        expect((JSON.parse(res.body) as { code?: string }).code, badPath).toBe('INVALID_QUERY');
+      }
+      expect(memberPostsUpstreamUrls).toEqual([]);
+
+      // 3. QA02-R4-01 (bác bỏ): Next trailing-slash normalization trả 308 về URL sạch không mang query rác, 0 upstream hits trước redirect
+      const slashRes = await sendRaw('/api/member/posts/?&&');
+      expect(slashRes.status).toBe(308);
+      expect(slashRes.location).toBe('/api/member/posts');
+      expect(memberPostsUpstreamUrls).toEqual([]);
+
+      const followRes = await sendRaw(slashRes.location!);
+      expect(followRes.status).toBe(200);
+      expect(memberPostsUpstreamUrls).toEqual(['/api/member/posts']);
     }, 30000);
   },
 );
