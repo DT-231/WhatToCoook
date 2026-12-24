@@ -22,7 +22,7 @@ function buildContentSecurityPolicy(isDev: boolean): string {
     "font-src 'self'",
     "connect-src 'self'",
     "object-src 'none'",
-    "frame-src 'none'",
+    "frame-src https://www.youtube-nocookie.com https://www.tiktok.com",
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",

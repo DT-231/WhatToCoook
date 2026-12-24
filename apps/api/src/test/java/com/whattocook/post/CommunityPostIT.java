@@ -1100,6 +1100,323 @@ class CommunityPostIT extends AbstractPostgresIT {
                 .isEqualTo("published");
     }
 
+    @Test
+    void t34VideoLifecycleVisibilityTamperingAndPostgresConstraints() throws Exception {
+        MemberSession author = createAndLoginMember("video.author@example.com", "VideoAuthor");
+        MemberSession friend = createAndLoginMember("video.friend@example.com", "VideoFriend");
+        MemberSession outsider = createAndLoginMember("video.outsider@example.com", "VideoOutsider");
+        memberFollowRepository.saveAndFlush(new MemberFollow(author.memberId(), friend.memberId(), Instant.now()));
+        memberFollowRepository.saveAndFlush(new MemberFollow(friend.memberId(), author.memberId(), Instant.now()));
+
+        // 1. Tạo bài thường có YouTube URL -> chuẩn hóa sourceUrl, server dựng provider+videoId+embeddable
+        String ytCreate = objectMapper.writeValueAsString(Map.of(
+                "body", "Canh chua cá lóc có video",
+                "visibility", "public",
+                "video", Map.of("url", "https://youtu.be/dQw4w9WgXcQ?si=shareToken1")));
+        MvcResult ytRes = mvc.perform(post("/api/member/posts")
+                        .cookie(author.sessionCookie(), author.xsrfCookie())
+                        .header("X-MEMBER-XSRF-TOKEN", author.xsrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ytCreate))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.video.provider").value("youtube"))
+                .andExpect(jsonPath("$.video.videoId").value("dQw4w9WgXcQ"))
+                .andExpect(jsonPath("$.video.sourceUrl").value("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+                .andExpect(jsonPath("$.video.embeddable").value(true))
+                .andReturn();
+        long ytPostId = objectMapper.readTree(ytRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mvc.perform(get("/api/public/posts/{id}", ytPostId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.video.provider").value("youtube"))
+                .andExpect(jsonPath("$.video.videoId").value("dQw4w9WgXcQ"))
+                .andExpect(jsonPath("$.video.sourceUrl").value("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+                .andExpect(jsonPath("$.video.embeddable").value(true));
+
+        // 2. Tạo bài kèm công thức + TikTok standard -> atomic & hợp lệ
+        String ttRecipeCreate = objectMapper.writeValueAsString(Map.of(
+                "body", "Món kèm TikTok",
+                "visibility", "friends",
+                "recipe", Map.of(
+                        "title", "Trứng chiên cà chua",
+                        "language", "vi",
+                        "cuisineId", "vietnamese",
+                        "servings", 2,
+                        "ingredients", List.of(Map.of(
+                                "ingredientId", "beef",
+                                "amountText", "100",
+                                "unitId", "g",
+                                "role", "main",
+                                "optional", false)),
+                        "steps", List.of("Chiên đều tay.")),
+                "video", Map.of("url", "https://www.tiktok.com/@chef.linh/video/7123456789012345678?is_from_webapp=1")));
+        MvcResult ttRes = mvc.perform(post("/api/member/posts")
+                        .cookie(author.sessionCookie(), author.xsrfCookie())
+                        .header("X-MEMBER-XSRF-TOKEN", author.xsrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ttRecipeCreate))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.video.provider").value("tiktok"))
+                .andExpect(jsonPath("$.video.videoId").value("7123456789012345678"))
+                .andExpect(jsonPath("$.video.sourceUrl").value("https://www.tiktok.com/@chef.linh/video/7123456789012345678"))
+                .andExpect(jsonPath("$.video.embeddable").value(true))
+                .andReturn();
+        long friendsPostId = objectMapper.readTree(ttRes.getResponse().getContentAsString()).get("id").asLong();
+
+        // 3. vm.tiktok.com -> lưu như link nguồn, embeddable=false, videoId=null, không gọi mạng
+        String vmCreate = objectMapper.writeValueAsString(Map.of(
+                "body", "Short link TikTok",
+                "visibility", "public",
+                "video", Map.of("url", "https://vm.tiktok.com/ZM8abcdef/")));
+        mvc.perform(post("/api/member/posts")
+                        .cookie(author.sessionCookie(), author.xsrfCookie())
+                        .header("X-MEMBER-XSRF-TOKEN", author.xsrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(vmCreate))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.video.provider").value("tiktok"))
+                .andExpect(jsonPath("$.video.videoId").isEmpty())
+                .andExpect(jsonPath("$.video.sourceUrl").value("https://vm.tiktok.com/ZM8abcdef"))
+                .andExpect(jsonPath("$.video.embeddable").value(false));
+
+        // 4. Từ chối URL tấn công ở backend (field video.url) & tampering thuộc tính video lạ (400), không trừ quota
+        for (String badUrl : List.of(
+                "http://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ",
+                "https://user@www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "javascript:alert(1)")) {
+            mvc.perform(post("/api/member/posts")
+                            .cookie(author.sessionCookie(), author.xsrfCookie())
+                            .header("X-MEMBER-XSRF-TOKEN", author.xsrfToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "body", "Bad video",
+                                    "visibility", "public",
+                                    "video", Map.of("url", badUrl)))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.errors[0].field").value("video.url"));
+        }
+
+        mvc.perform(post("/api/member/posts")
+                        .cookie(author.sessionCookie(), author.xsrfCookie())
+                        .header("X-MEMBER-XSRF-TOKEN", author.xsrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"Tamper\",\"visibility\":\"public\",\"video\":{\"url\":\"https://youtu.be/dQw4w9WgXcQ\",\"embedUrl\":\"https://evil.com/e\"}}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        // 5. Sửa bài: vắng video không xóa video cũ; removeVideo+video bị từ chối; stale version trả 409 kèm latest.video; removeVideo=true xóa sạch
+        String keepVideoPut = objectMapper.writeValueAsString(Map.of(
+                "body", "Cập nhật nội dung giữ nguyên video",
+                "visibility", "public",
+                "version", 0));
+        mvc.perform(put("/api/member/posts/{id}", ytPostId)
+                        .cookie(author.sessionCookie(), author.xsrfCookie())
+                        .header("X-MEMBER-XSRF-TOKEN", author.xsrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(keepVideoPut))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.video.videoId").value("dQw4w9WgXcQ"));
+
+        // Gửi version cũ -> 409 kèm latest.video
+        mvc.perform(put("/api/member/posts/{id}", ytPostId)
+                        .cookie(author.sessionCookie(), author.xsrfCookie())
+                        .header("X-MEMBER-XSRF-TOKEN", author.xsrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(keepVideoPut))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STALE_VERSION"))
+                .andExpect(jsonPath("$.latest.video.videoId").value("dQw4w9WgXcQ"));
+
+        // Conflict removeVideo + video
+        mvc.perform(put("/api/member/posts/{id}", ytPostId)
+                        .cookie(author.sessionCookie(), author.xsrfCookie())
+                        .header("X-MEMBER-XSRF-TOKEN", author.xsrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "body", "Xung đột cờ",
+                                "visibility", "public",
+                                "removeVideo", true,
+                                "video", Map.of("url", "https://youtu.be/dQw4w9WgXcQ"),
+                                "version", 1))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value("removeVideo"));
+
+        // Đổi sang video mới -> version 2
+        mvc.perform(put("/api/member/posts/{id}", ytPostId)
+                        .cookie(author.sessionCookie(), author.xsrfCookie())
+                        .header("X-MEMBER-XSRF-TOKEN", author.xsrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "body", "Đổi sang shorts",
+                                "visibility", "public",
+                                "video", Map.of("url", "https://www.youtube.com/shorts/aB_12-XYz90"),
+                                "version", 1))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2))
+                .andExpect(jsonPath("$.video.videoId").value("aB_12-XYz90"));
+
+        // Gỡ video -> DB NULL
+        mvc.perform(put("/api/member/posts/{id}", ytPostId)
+                        .cookie(author.sessionCookie(), author.xsrfCookie())
+                        .header("X-MEMBER-XSRF-TOKEN", author.xsrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "body", "Gỡ video",
+                                "visibility", "public",
+                                "removeVideo", true,
+                                "version", 2))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(3))
+                .andExpect(jsonPath("$.video").isEmpty());
+        assertThat(jdbc.queryForObject("SELECT video_provider FROM post WHERE id = ?", String.class, ytPostId)).isNull();
+        assertThat(jdbc.queryForObject("SELECT video_id FROM post WHERE id = ?", String.class, ytPostId)).isNull();
+        assertThat(jdbc.queryForObject("SELECT video_source_url FROM post WHERE id = ?", String.class, ytPostId)).isNull();
+
+        // 6. Quyền xem & bài hidden: bạn bè thấy, khách/ngoài 404, unfollow mất ngay, bài ẩn không lộ video
+        mvc.perform(get("/api/public/posts/{id}", friendsPostId)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/member/posts/{id}", friendsPostId).cookie(outsider.sessionCookie()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/member/posts/{id}", friendsPostId).cookie(friend.sessionCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.video.videoId").value("7123456789012345678"));
+
+        jdbc.update(
+                "DELETE FROM member_follow WHERE follower_id = ? AND followee_id = ?",
+                friend.memberId(),
+                author.memberId());
+        mvc.perform(get("/api/member/posts/{id}", friendsPostId).cookie(friend.sessionCookie()))
+                .andExpect(status().isNotFound());
+
+        // Ẩn bài friendsPostId -> tác giả xem detail, mine list và 409 latest đều không lộ video
+        jdbc.update("UPDATE post SET status = 'hidden', hidden_at = NOW(), hidden_reason = 'mod' WHERE id = ?", friendsPostId);
+        mvc.perform(get("/api/member/posts/{id}", friendsPostId).cookie(author.sessionCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("hidden"))
+                .andExpect(jsonPath("$.video").isEmpty());
+        mvc.perform(get("/api/member/posts?mine=true").cookie(author.sessionCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id==" + friendsPostId + ")].video").value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())));
+
+        // 7. CHECK constraint V9 ở Postgres từ chối trạng thái video không nhất quán (kể cả SQL 3-valued logic)
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                "UPDATE post SET video_provider = 'youtube', video_id = NULL, video_source_url = 'https://youtube.com/watch?v=x' WHERE id = ?",
+                ytPostId))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                "UPDATE post SET video_provider = NULL, video_id = 'dQw4w9WgXcQ', video_source_url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' WHERE id = ?",
+                ytPostId))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void t34PostgresCheckConstraintRejectsInvalidVideoStatesAndRoundTripsAllParserOutputs() throws Exception {
+        MemberSession author = createAndLoginMember("sqlcheck@example.com", "SqlCheck");
+        long postId = createPostViaApi(author, "Kiểm tra CHECK V9", "public", null);
+
+        // 3 ca QA34-01 + các ca âm SQL (scheme, độ dài id, lệch id-source, khoảng trắng/newline, provider lạ, >500, NULL 3-value)
+        List<String[]> invalidVideoTuples = List.of(
+                // 3 ca QA34-01 nêu
+                new String[] {"youtube", "Z9_a-B8cD07", "javascript:alert(1)"},
+                new String[] {"youtube", "Z9_a-B8cD07", "https://www.tiktok.com/@qa/video/1"},
+                new String[] {"tiktok", "1", "https://vm.tiktok.com/qa1234"},
+                // Scheme không hợp lệ
+                new String[] {"youtube", "Z9_a-B8cD07", "http://www.youtube.com/watch?v=Z9_a-B8cD07"},
+                new String[] {"tiktok", "123456", "http://www.tiktok.com/@chef/video/123456"},
+                new String[] {"youtube", "Z9_a-B8cD07", "data:text/html,<script>alert(1)</script>"},
+                // ID sai độ dài / sai ký tự
+                new String[] {"youtube", "Z9_a-B8cD0", "https://www.youtube.com/watch?v=Z9_a-B8cD0"},
+                new String[] {"youtube", "Z9_a-B8cD07x", "https://www.youtube.com/watch?v=Z9_a-B8cD07x"},
+                new String[] {"youtube", "Z9_a-B8cD0!", "https://www.youtube.com/watch?v=Z9_a-B8cD0!"},
+                new String[] {"tiktok", "1".repeat(26), "https://www.tiktok.com/@chef/video/" + "1".repeat(26)},
+                new String[] {"tiktok", "123abc", "https://www.tiktok.com/@chef/video/123abc"},
+                // ID không khớp source hoặc source chưa chuẩn hóa / host ngoài allowlist
+                new String[] {"youtube", "Z9_a-B8cD07", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+                new String[] {"youtube", "Z9_a-B8cD07", "https://youtu.be/Z9_a-B8cD07"},
+                new String[] {"youtube", "Z9_a-B8cD07", "https://youtube.com.evil.com/watch?v=Z9_a-B8cD07"},
+                new String[] {"tiktok", "123", "https://www.tiktok.com/@chef/video/9123"},
+                new String[] {"tiktok", "123", "https://www.tiktok.com/@a..b/video/123"},
+                new String[] {"tiktok", null, "https://vm.tiktok.com/ZM8abcdef?x=1"},
+                new String[] {"tiktok", null, "https://vm.tiktok.com/abc"},
+                // Khoảng trắng, ký tự điều khiển, backslash
+                new String[] {"youtube", "Z9_a-B8cD07", "https://www.youtube.com/watch?v=Z9_a-B8cD07 "},
+                new String[] {"tiktok", null, "https://vm.tiktok.com/ZM8abcdef\n"},
+                new String[] {"tiktok", null, "https://vm.tiktok.com/ZM8ab\\def"},
+                // Provider lạ & vượt độ dài 500 (nhưng lọt VARCHAR(512))
+                new String[] {"vimeo", "Z9_a-B8cD07", "https://www.youtube.com/watch?v=Z9_a-B8cD07"},
+                new String[] {"tiktok", null, "https://vm.tiktok.com/" + "a".repeat(479)},
+                // Tổ hợp NULL (kiểm tra logic ba giá trị SQL CHECK)
+                new String[] {"youtube", null, null},
+                new String[] {"tiktok", null, null},
+                new String[] {"youtube", "Z9_a-B8cD07", null},
+                new String[] {"tiktok", "123456", null},
+                new String[] {null, "Z9_a-B8cD07", null},
+                new String[] {null, null, "https://www.youtube.com/watch?v=Z9_a-B8cD07"});
+
+        for (String[] tuple : invalidVideoTuples) {
+            assertThat(tuple).hasSize(3);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                    "UPDATE post SET video_provider = ?, video_id = ?, video_source_url = ? WHERE id = ?",
+                    tuple[0],
+                    tuple[1],
+                    tuple[2],
+                    postId))
+                    .as("Expected CHECK violation for (%s, %s, %s)", tuple[0], tuple[1], tuple[2])
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        }
+
+        // Ca dương round-trip: parser -> lưu Postgres -> đọc lại
+        List<String> validInputs = List.of(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "https://youtube.com/watch?v=aB_12-XYz90",
+                "https://m.youtube.com/watch?v=0123456789A",
+                "HTTPS://WWW.YOUTUBE.COM/watch?v=dQw4w9WgXcQ&t=42s&si=abc_123",
+                "https://www.youtube.com:443/watch?feature=share&v=dQw4w9WgXcQ#t=10",
+                "https://www.youtube.com/shorts/aB_12-XYz90",
+                "https://www.youtube.com/embed/aB_12-XYz90",
+                "https://youtu.be/dQw4w9WgXcQ?si=shareToken-1_2",
+                "https://www.tiktok.com/@chef.linh_99/video/7123456789012345678",
+                "https://tiktok.com/@chef/video/1",
+                "https://www.tiktok.com/@chef_vn/video/1234567890123456789012345/?is_from_webapp=1&sender_device=pc",
+                "https://vm.tiktok.com/ZM8abcdef/",
+                "https://vm.tiktok.com/ZMj_1234-ab");
+
+        for (String rawUrl : validInputs) {
+            List<com.whattocook.common.ApiExceptionHandler.FieldError> parseErrors = new ArrayList<>();
+            PostVideoParser.ParsedVideo parsed = PostVideoParser.parseAndValidate(rawUrl, parseErrors);
+            assertThat(parseErrors).as("Parse errors for %s", rawUrl).isEmpty();
+            assertThat(parsed).isNotNull();
+
+            Post entity = postRepository.findById(postId).orElseThrow();
+            entity.applyVideo(parsed, clock.instant());
+            postRepository.saveAndFlush(entity);
+
+            Map<String, Object> row = jdbc.queryForMap(
+                    "SELECT video_provider, video_id, video_source_url FROM post WHERE id = ?", postId);
+            assertThat(row.get("video_provider")).isEqualTo(parsed.provider().dbValue());
+            assertThat(row.get("video_id")).isEqualTo(parsed.videoId());
+            assertThat(row.get("video_source_url")).isEqualTo(parsed.sourceUrl());
+
+            Post reloaded = postRepository.findById(postId).orElseThrow();
+            assertThat(reloaded.getVideoProvider()).isEqualTo(parsed.provider());
+            assertThat(reloaded.getVideoId()).isEqualTo(parsed.videoId());
+            assertThat(reloaded.getVideoSourceUrl()).isEqualTo(parsed.sourceUrl());
+        }
+
+        // Gỡ sạch về (NULL, NULL, NULL) cũng hợp lệ theo CHECK
+        Post entity = postRepository.findById(postId).orElseThrow();
+        entity.clearVideo(clock.instant());
+        postRepository.saveAndFlush(entity);
+        Map<String, Object> cleared = jdbc.queryForMap(
+                "SELECT video_provider, video_id, video_source_url FROM post WHERE id = ?", postId);
+        assertThat(cleared.get("video_provider")).isNull();
+        assertThat(cleared.get("video_id")).isNull();
+        assertThat(cleared.get("video_source_url")).isNull();
+    }
+
     private static int countSelectStatements(List<String> statements) {
         int count = 0;
         for (String sql : statements) {

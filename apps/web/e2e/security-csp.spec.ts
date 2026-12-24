@@ -106,6 +106,9 @@ function assertDocumentSecurityHeaders(headers: Record<string, string>, label: s
       : headers['content-security-policy-report-only'];
   expect(cspHeader, `${label}: CSP header`).toBeTruthy();
   expect(cspHeader).toContain("default-src 'self'");
+  expect(cspHeader).toContain("script-src 'self' 'unsafe-inline'");
+  expect(cspHeader).toContain("img-src 'self'");
+  expect(cspHeader).toContain('frame-src https://www.youtube-nocookie.com https://www.tiktok.com');
   expect(cspHeader).not.toContain('unsafe-eval');
 }
 

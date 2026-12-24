@@ -90,6 +90,7 @@ export default async function PostDetailPage({ params }: PageProps) {
         visibility={post.visibility}
         createdAt={post.createdAt}
         recipe={post.recipe}
+        video={post.video}
         backHref={`/${locale}`}
         backLabel={m.posts.detail.backToHome}
       />

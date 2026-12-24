@@ -30,6 +30,7 @@ public class PostPublicController {
             String body,
             String visibility,
             RecipeDetailDto recipe,
+            PostVideoDto video,
             Instant createdAt,
             Instant updatedAt) {}
 

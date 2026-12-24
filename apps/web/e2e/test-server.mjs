@@ -283,6 +283,89 @@ function validateMockPostInput(bodyInput, requireVersion, expectedVersion) {
   return errors;
 }
 
+const MOCK_YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com']);
+const MOCK_TIKTOK_HOSTS = new Set(['tiktok.com', 'www.tiktok.com']);
+
+function parseMockVideoUrl(rawInput) {
+  if (typeof rawInput !== 'string' || !rawInput || /[\u0000-\u0020\u007F\\]/.test(rawInput)) {
+    return null;
+  }
+  if (Array.from(rawInput).length > 500) return null;
+  let u;
+  try {
+    u = new URL(rawInput);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  const host = u.hostname.toLowerCase();
+  if (u.port && u.port !== '443') return null;
+  if (host.includes('xn--')) return null;
+  const segs = u.pathname.replace(/\/$/, '').split('/').filter(Boolean);
+  if (MOCK_YOUTUBE_HOSTS.has(host)) {
+    if (segs.length === 1 && segs[0] === 'watch') {
+      const vs = u.searchParams.getAll('v');
+      if (vs.length !== 1 || !/^[A-Za-z0-9_-]{11}$/.test(vs[0])) return null;
+      return {
+        provider: 'youtube',
+        videoId: vs[0],
+        sourceUrl: `https://www.youtube.com/watch?v=${vs[0]}`,
+        embeddable: true,
+      };
+    }
+    if (segs.length === 2 && (segs[0] === 'shorts' || segs[0] === 'embed') && /^[A-Za-z0-9_-]{11}$/.test(segs[1])) {
+      return {
+        provider: 'youtube',
+        videoId: segs[1],
+        sourceUrl: `https://www.youtube.com/watch?v=${segs[1]}`,
+        embeddable: true,
+      };
+    }
+    return null;
+  }
+  if (host === 'youtu.be' && segs.length === 1 && /^[A-Za-z0-9_-]{11}$/.test(segs[0])) {
+    return {
+      provider: 'youtube',
+      videoId: segs[0],
+      sourceUrl: `https://www.youtube.com/watch?v=${segs[0]}`,
+      embeddable: true,
+    };
+  }
+  if (MOCK_TIKTOK_HOSTS.has(host) && segs.length === 3 && segs[1] === 'video' && /^@[A-Za-z0-9_.]{1,64}$/.test(segs[0]) && /^[0-9]{1,25}$/.test(segs[2])) {
+    return {
+      provider: 'tiktok',
+      videoId: segs[2],
+      sourceUrl: `https://www.tiktok.com/${segs[0]}/video/${segs[2]}`,
+      embeddable: true,
+    };
+  }
+  if (host === 'vm.tiktok.com' && segs.length === 1 && /^[A-Za-z0-9_-]{4,32}$/.test(segs[0])) {
+    return {
+      provider: 'tiktok',
+      videoId: null,
+      sourceUrl: `https://vm.tiktok.com/${segs[0]}`,
+      embeddable: false,
+    };
+  }
+  return null;
+}
+
+function validateMockVideoInput(bodyInput, errors, isUpdate) {
+  if (isUpdate && bodyInput?.removeVideo && bodyInput?.video) {
+    errors.push({ field: 'removeVideo', code: 'INVALID_PARAMETER', message: 'removeVideo conflict' });
+    return null;
+  }
+  if (bodyInput?.video === undefined || bodyInput?.video === null) {
+    return null;
+  }
+  const parsed = parseMockVideoUrl(bodyInput.video?.url);
+  if (!parsed) {
+    errors.push({ field: 'video.url', code: 'INVALID_PARAMETER', message: 'Chỉ hỗ trợ link video YouTube hoặc TikTok hợp lệ qua HTTPS' });
+    return null;
+  }
+  return parsed;
+}
+
 function toMockMemberPostDto(post, viewerMemberId) {
   const isAuthor = post.authorMemberId === viewerMemberId;
   const isHidden = post.status === 'hidden';
@@ -295,6 +378,7 @@ function toMockMemberPostDto(post, viewerMemberId) {
     status: post.status,
     hiddenNotice: isHidden ? 'Bài viết đã bị ẩn.' : null,
     recipe: isHidden || post.recipeWithdrawn ? null : post.recipe,
+    video: isHidden ? null : (post.video ?? null),
     version: isAuthor ? post.version : null,
     createdAt: post.createdAt,
     updatedAt: post.updatedAt,
@@ -308,6 +392,7 @@ function toMockPublicPostDto(post) {
     body: post.body,
     visibility: 'public',
     recipe: post.recipeWithdrawn ? null : post.recipe,
+    video: post.video ?? null,
     createdAt: post.createdAt,
     updatedAt: post.updatedAt,
   };
@@ -575,6 +660,7 @@ const apiServer = http.createServer(async (req, res) => {
       status: body?.status ?? 'published',
       recipe: body?.recipe ? buildMockRecipeDetail(body.recipe, null, nowIso) : null,
       recipeWithdrawn: false,
+      video: body?.video ? parseMockVideoUrl(body.video.url) ?? body.video : null,
       version: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -995,6 +1081,7 @@ const apiServer = http.createServer(async (req, res) => {
     }
     const body = await readJsonBody(req);
     const errors = validateMockPostInput(body, false, null);
+    const parsedVideo = validateMockVideoInput(body, errors, false);
     if (errors.length > 0) {
       return sendJson(
         res,
@@ -1015,6 +1102,7 @@ const apiServer = http.createServer(async (req, res) => {
       status: 'published',
       recipe: body.recipe ? buildMockRecipeDetail(body.recipe, null, nowIso) : null,
       recipeWithdrawn: false,
+      video: parsedVideo,
       version: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -1117,6 +1205,7 @@ const apiServer = http.createServer(async (req, res) => {
       if (body?.removeRecipe && body?.recipe) {
         errors.push({ field: 'removeRecipe', code: 'INVALID_PARAMETER', message: 'removeRecipe conflict' });
       }
+      const parsedVideo = validateMockVideoInput(body, errors, true);
       if (errors.length > 0) {
         return sendJson(
           res,
@@ -1144,6 +1233,11 @@ const apiServer = http.createServer(async (req, res) => {
       } else if (body.recipe) {
         post.recipeWithdrawn = false;
         post.recipe = buildMockRecipeDetail(body.recipe, post.recipe?.id ?? null, nowIso);
+      }
+      if (body.removeVideo) {
+        post.video = null;
+      } else if (parsedVideo) {
+        post.video = parsedVideo;
       }
       post.body = body.body.normalize('NFC').trim();
       post.visibility = body.visibility;

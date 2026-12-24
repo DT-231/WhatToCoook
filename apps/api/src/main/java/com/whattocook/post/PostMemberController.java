@@ -87,10 +87,15 @@ public class PostMemberController {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = false)
+    public record PostVideoInput(
+            @JsonDeserialize(using = StrictJson.StrictString.class) String url) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
     public record CreatePostRequest(
             @JsonDeserialize(using = StrictJson.StrictString.class) String body,
             @JsonDeserialize(using = StrictJson.StrictString.class) String visibility,
-            PostRecipeInput recipe) {}
+            PostRecipeInput recipe,
+            PostVideoInput video) {}
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record UpdatePostRequest(
@@ -98,6 +103,8 @@ public class PostMemberController {
             @JsonDeserialize(using = StrictJson.StrictString.class) String visibility,
             PostRecipeInput recipe,
             @JsonDeserialize(using = StrictJson.StrictBoolean.class) Boolean removeRecipe,
+            PostVideoInput video,
+            @JsonDeserialize(using = StrictJson.StrictBoolean.class) Boolean removeVideo,
             @JsonDeserialize(using = StrictJson.StrictLong.class) Long version) {}
 
     @JsonIgnoreProperties(ignoreUnknown = false)
@@ -113,6 +120,7 @@ public class PostMemberController {
             String status,
             String hiddenNotice,
             RecipeDetailDto recipe,
+            PostVideoDto video,
             Long version,
             Instant createdAt,
             Instant updatedAt) {}

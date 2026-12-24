@@ -2,6 +2,18 @@ import type { PublicRecipeDetail } from '@/lib/recipe/detail';
 
 export type PostVisibility = 'public' | 'friends' | 'private';
 export type PostStatus = 'published' | 'hidden' | 'deleted';
+export type PostVideoProvider = 'youtube' | 'tiktok';
+
+export type PostVideoInput = {
+  url: string;
+};
+
+export type PostVideoDto = {
+  provider: PostVideoProvider;
+  videoId: string | null;
+  sourceUrl: string;
+  embeddable: boolean;
+};
 
 export type PostIngredientLineInput = {
   ingredientId: string;
@@ -24,6 +36,7 @@ export type CreatePostRequest = {
   body: string;
   visibility: PostVisibility;
   recipe: PostRecipeInput | null;
+  video?: PostVideoInput | null;
 };
 
 export type UpdatePostRequest = {
@@ -31,6 +44,8 @@ export type UpdatePostRequest = {
   visibility: PostVisibility;
   recipe: PostRecipeInput | null;
   removeRecipe: boolean;
+  video?: PostVideoInput | null;
+  removeVideo?: boolean;
   version: number;
 };
 
@@ -43,6 +58,7 @@ export type MemberPostDto = {
   status: PostStatus;
   hiddenNotice: string | null;
   recipe: PublicRecipeDetail | null;
+  video: PostVideoDto | null;
   version: number | null;
   createdAt: string;
   updatedAt: string;
@@ -60,6 +76,7 @@ export type PublicPostDto = {
   body: string;
   visibility: 'public';
   recipe: PublicRecipeDetail | null;
+  video: PostVideoDto | null;
   createdAt: string;
   updatedAt: string;
 };

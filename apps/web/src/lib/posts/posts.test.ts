@@ -7,6 +7,7 @@ import {
   MemberPostDetailView,
 } from '@/components/posts/MemberPostDetailClient';
 import { PostDetailView } from '@/components/posts/PostDetailView';
+import { PostVideoBlock } from '@/components/posts/PostVideoBlock';
 import { resolveEditPostLoadDecision } from '@/components/posts/PostEditorClient';
 import { resolveVisibilityRadioMove, VisibilitySelector } from '@/components/posts/PostUiParts';
 import { getMessages } from '@/lib/i18n';
@@ -16,11 +17,14 @@ import { createMemberPost, extractConflictLatestPost, getMemberPost, listMyPosts
 import type { MemberPostDto } from './types';
 import {
   buildPostRecipeInput,
+  buildPostVideoEmbedUrl,
   createEmptyPostEditorFields,
   hasEnteredRecipeContent,
   isPositivePostId,
   isValidMemberPostDto,
+  isValidPostVideoDto,
   isValidPublicPostDto,
+  parsePostVideoUrlPreview,
   postEditorFieldsFromMemberPost,
   validatePostEditorFields,
 } from './validation';
@@ -155,6 +159,12 @@ describe('posts validation and helpers', () => {
         source: null,
         updatedAt: '2026-12-23T08:00:00Z',
       },
+      video: {
+        provider: 'youtube',
+        videoId: 'dQw4w9WgXcQ',
+        sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        embeddable: true,
+      },
       version: 3,
       createdAt: '2026-12-23T07:00:00Z',
       updatedAt: '2026-12-23T08:00:00Z',
@@ -162,6 +172,7 @@ describe('posts validation and helpers', () => {
     const fields = postEditorFieldsFromMemberPost(post, 'vi', 'viet');
     expect(fields.recipeEnabled).toBe(true);
     expect(fields.visibility).toBe('friends');
+    expect(fields.videoUrl).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
     expect(fields.ingredients[0]?.ingredientId).toBe('trung-ga');
     expect(fields.steps[0]?.content).toBe('Đánh trứng rồi nấu sôi.');
   });
@@ -219,6 +230,7 @@ describe('PostDetailPage SSR privacy, noindex, and uniform 404', () => {
               body: 'Công khai mọi người xem',
               visibility: 'public',
               recipe: null,
+              video: null,
               createdAt: '2026-12-23T09:00:00Z',
               updatedAt: '2026-12-23T09:00:00Z',
             }),
@@ -239,6 +251,12 @@ describe('PostDetailPage SSR privacy, noindex, and uniform 404', () => {
               status: 'published',
               hiddenNotice: null,
               recipe: null,
+              video: {
+                provider: 'youtube',
+                videoId: 'SECRETVID11',
+                sourceUrl: 'https://www.youtube.com/watch?v=SECRETVID11',
+                embeddable: true,
+              },
               version: 0,
               createdAt: '2026-12-23T09:00:00Z',
               updatedAt: '2026-12-23T09:00:00Z',
@@ -257,20 +275,22 @@ describe('PostDetailPage SSR privacy, noindex, and uniform 404', () => {
     expect(publicMeta.alternates?.canonical).toBe('https://whattocook.example/vi/posts/1');
     expect(publicMeta.robots).toBeUndefined();
 
-    // 2. Non-public post even with member cookie -> metadata is noindex and has zero secret
+    // 2. Non-public post even with member cookie -> metadata is noindex and has zero secret or video
     mockCookieMap.set('WTC_MEMBER_SESSION', 'valid-member-cookie');
     const privateMeta = await generatePostMetadata({
       params: Promise.resolve({ locale: 'vi', id: '2' }),
     });
     expect(privateMeta.robots).toEqual({ index: false, follow: false });
     expect(JSON.stringify(privateMeta)).not.toContain(privateSecret);
+    expect(JSON.stringify(privateMeta)).not.toContain('SECRETVID11');
 
-    // 3. Authorized member SSR renders client shell WITHOUT leaking private body in SSR HTML
+    // 3. Authorized member SSR renders client shell WITHOUT leaking private body or video in SSR HTML
     const privateElement = await PostDetailPage({
       params: Promise.resolve({ locale: 'vi', id: '2' }),
     });
     const privateSsrHtml = renderToStaticMarkup(privateElement);
     expect(privateSsrHtml).not.toContain(privateSecret);
+    expect(privateSsrHtml).not.toContain('SECRETVID11');
 
     // 4. Unauthorized / guest or nonexistent ID -> both throw identical 404 notFound()
     mockCookieMap.clear();
@@ -309,6 +329,7 @@ describe('posts client CSRF and 409 latest extraction', () => {
               status: 'published',
               hiddenNotice: null,
               recipe: null,
+              video: null,
               version: 0,
               createdAt: '2026-12-23T09:00:00Z',
               updatedAt: '2026-12-23T09:00:00Z',
@@ -331,6 +352,7 @@ describe('posts client CSRF and 409 latest extraction', () => {
                 status: 'published',
                 hiddenNotice: null,
                 recipe: null,
+                video: null,
                 version: 2,
                 createdAt: '2026-12-23T09:00:00Z',
                 updatedAt: '2026-12-23T09:05:00Z',
@@ -455,6 +477,7 @@ describe('Trust boundary malformed post DTO rejection', () => {
     status: 'published',
     hiddenNotice: null,
     recipe: null,
+    video: null,
     version: 0,
     createdAt: '2026-12-23T09:00:00Z',
     updatedAt: '2026-12-23T09:00:00Z',
@@ -478,6 +501,13 @@ describe('Trust boundary malformed post DTO rejection', () => {
     expect(isValidMemberPostDto({ ...validMemberBase, recipe: undefined })).toBe(false);
     expect(isValidMemberPostDto({ ...validMemberBase, recipe: 'bad-recipe' })).toBe(false);
     expect(isValidMemberPostDto({ ...validMemberBase, recipe: { title: 'Missing fields' } })).toBe(false);
+    expect(isValidMemberPostDto({ ...validMemberBase, video: undefined })).toBe(false);
+    expect(
+      isValidMemberPostDto({
+        ...validMemberBase,
+        video: { provider: 'evil', videoId: '1', sourceUrl: 'https://evil.com', embeddable: true },
+      }),
+    ).toBe(false);
 
     expect(
       isValidPublicPostDto({
@@ -486,6 +516,7 @@ describe('Trust boundary malformed post DTO rejection', () => {
         body: 'Công khai',
         visibility: 'public',
         recipe: 'bad-recipe',
+        video: null,
         createdAt: '2026-12-23T09:00:00Z',
         updatedAt: '2026-12-23T09:00:00Z',
       }),
@@ -497,6 +528,7 @@ describe('Trust boundary malformed post DTO rejection', () => {
         body: 'Công khai',
         visibility: 'public',
         recipe: undefined,
+        video: null,
         createdAt: '2026-12-23T09:00:00Z',
         updatedAt: '2026-12-23T09:00:00Z',
       }),
@@ -541,5 +573,99 @@ describe('Trust boundary malformed post DTO rejection', () => {
       latest: { ...validMemberBase, version: null },
     });
     expect(extractConflictLatestPost(malformedConflict)).toBeNull();
+  });
+});
+
+describe('T34 video URL preview, embed builder, and click-to-load render', () => {
+  it('parses YouTube/TikTok/vm.tiktok.com and rejects attack URLs without regex tag filters', () => {
+    expect(parsePostVideoUrlPreview('https://youtu.be/dQw4w9WgXcQ?si=abc')).toEqual({
+      ok: true,
+      provider: 'youtube',
+      videoId: 'dQw4w9WgXcQ',
+      sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      embeddable: true,
+    });
+    expect(parsePostVideoUrlPreview('https://www.tiktok.com/@chef.linh/video/7123456789012345678')).toEqual({
+      ok: true,
+      provider: 'tiktok',
+      videoId: '7123456789012345678',
+      sourceUrl: 'https://www.tiktok.com/@chef.linh/video/7123456789012345678',
+      embeddable: true,
+    });
+    expect(parsePostVideoUrlPreview('https://vm.tiktok.com/ZM8abcdef/')).toEqual({
+      ok: true,
+      provider: 'tiktok',
+      videoId: null,
+      sourceUrl: 'https://vm.tiktok.com/ZM8abcdef',
+      embeddable: false,
+    });
+
+    for (const bad of [
+      'http://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ',
+      'https://user@youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://www.youtube.com:8443/watch?v=dQw4w9WgXcQ',
+      'javascript:alert(1)',
+      'https://www.youtube.com/watch?v=short',
+      `https://www.youtube.com/watch?v=dQw4w9WgXcQ&pad=${'a'.repeat(460)}`,
+    ]) {
+      expect(parsePostVideoUrlPreview(bad).ok, bad).toBe(false);
+    }
+
+    expect(
+      buildPostVideoEmbedUrl({ provider: 'youtube', videoId: 'dQw4w9WgXcQ', embeddable: true }),
+    ).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    expect(
+      buildPostVideoEmbedUrl({ provider: 'tiktok', videoId: '7123456789012345678', embeddable: true }),
+    ).toBe('https://www.tiktok.com/embed/v2/7123456789012345678');
+    expect(
+      buildPostVideoEmbedUrl({ provider: 'tiktok', videoId: null, embeddable: false }),
+    ).toBeNull();
+    expect(
+      buildPostVideoEmbedUrl({ provider: 'youtube', videoId: '../evil', embeddable: true }),
+    ).toBeNull();
+    expect(
+      isValidPostVideoDto({
+        provider: 'youtube',
+        videoId: 'dQw4w9WgXcQ',
+        sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        embeddable: true,
+      }),
+    ).toBe(true);
+  });
+
+  it('does not render iframe before click (privacy) and renders non-embeddable fallback for vm.tiktok.com', () => {
+    const m = getMessages('vi');
+    const ytHtml = renderToStaticMarkup(
+      createElement(PostVideoBlock, {
+        video: {
+          provider: 'youtube',
+          videoId: 'dQw4w9WgXcQ',
+          sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          embeddable: true,
+        },
+        m,
+      }),
+    );
+    expect(ytHtml).not.toContain('<iframe');
+    expect(ytHtml).toContain('data-testid="post-video-play-btn"');
+    expect(ytHtml).toContain(m.posts.detail.videoPlayButton);
+
+    const shortHtml = renderToStaticMarkup(
+      createElement(PostVideoBlock, {
+        video: {
+          provider: 'tiktok',
+          videoId: null,
+          sourceUrl: 'https://vm.tiktok.com/ZM8abcdef',
+          embeddable: false,
+        },
+        m,
+      }),
+    );
+    expect(shortHtml).not.toContain('<iframe');
+    expect(shortHtml).toContain('data-testid="post-video-fallback"');
+    expect(shortHtml).toContain('href="https://vm.tiktok.com/ZM8abcdef"');
+    expect(shortHtml).toContain('rel="noopener noreferrer nofollow"');
+    expect(shortHtml).toContain('referrerPolicy="no-referrer"');
   });
 });
