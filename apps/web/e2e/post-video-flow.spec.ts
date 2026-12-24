@@ -9,6 +9,17 @@ const SCREENSHOT_DIR =
   process.env.T34_SCREENSHOT_DIR ||
   path.resolve(__dirname, '..', '..', '..', 'specs', 'build', 'screenshots', 'T34');
 
+const VIDEO_EMBED_HOSTS = ['youtube-nocookie.com', 'tiktok.com'] as const;
+
+function isHostOrSubdomain(rawUrl: string, domains: readonly string[]): boolean {
+  try {
+    const hostname = new URL(rawUrl).hostname.toLowerCase();
+    return domains.some((d) => hostname === d || hostname.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
+}
+
 const VIEWPORTS = [
   { width: 375, height: 812, name: 'mobile-375' },
   { width: 768, height: 1024, name: 'tablet-768' },
@@ -115,6 +126,17 @@ test.beforeEach(async () => {
 });
 
 test.describe('T34 Video link in posts E2E', () => {
+  test('isHostOrSubdomain only matches exact host or dot-separated subdomain and handles invalid URLs', () => {
+    expect(isHostOrSubdomain('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', VIDEO_EMBED_HOSTS)).toBe(true);
+    expect(isHostOrSubdomain('https://youtube-nocookie.com/embed/dQw4w9WgXcQ', VIDEO_EMBED_HOSTS)).toBe(true);
+    expect(isHostOrSubdomain('https://www.tiktok.com/embed/v2/123', VIDEO_EMBED_HOSTS)).toBe(true);
+    expect(isHostOrSubdomain('https://youtube-nocookie.com.evil.com/embed/x', VIDEO_EMBED_HOSTS)).toBe(false);
+    expect(isHostOrSubdomain('https://evilyoutube-nocookie.com/embed/x', VIDEO_EMBED_HOSTS)).toBe(false);
+    expect(isHostOrSubdomain('https://not-tiktok.com/embed/v2/123', VIDEO_EMBED_HOSTS)).toBe(false);
+    expect(isHostOrSubdomain('https://evil.com/?next=https://tiktok.com', VIDEO_EMBED_HOSTS)).toBe(false);
+    expect(isHostOrSubdomain('not-a-valid-url', VIDEO_EMBED_HOSTS)).toBe(false);
+  });
+
   test('AC1-AC5, AC7-AC8: click-to-load YouTube/TikTok, server validation, vm.tiktok.com fallback, unavailable fallback, edit/removeVideo, CSP', async ({
     page,
   }) => {
@@ -155,7 +177,7 @@ test.describe('T34 Video link in posts E2E', () => {
     // 4. Privacy & CSP: before clicking "Xem video", 0 iframes and 0 third-party network requests
     const externalEmbedRequests: string[] = [];
     page.on('request', (req) => {
-      if (req.url().includes('youtube-nocookie.com') || req.url().includes('tiktok.com')) {
+      if (isHostOrSubdomain(req.url(), VIDEO_EMBED_HOSTS)) {
         externalEmbedRequests.push(req.url());
       }
     });
