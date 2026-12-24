@@ -3,6 +3,15 @@ import { expect, test, type Page } from '@playwright/test';
 const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3100);
 const EXPECTED_ORIGIN = `http://127.0.0.1:${WEB_PORT}`;
 
+function isAllowedLocalOrInlineRequest(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.origin === EXPECTED_ORIGIN || parsed.protocol === 'data:' || parsed.protocol === 'blob:';
+  } catch {
+    return false;
+  }
+}
+
 type CspViolationRecord = {
   blockedURI: string;
   violatedDirective: string;
@@ -60,7 +69,7 @@ async function attachGuards(page: Page) {
   });
   page.on('request', (req) => {
     const reqUrl = req.url();
-    if (!reqUrl.startsWith(EXPECTED_ORIGIN) && !reqUrl.startsWith('data:') && !reqUrl.startsWith('blob:')) {
+    if (!isAllowedLocalOrInlineRequest(reqUrl)) {
       externalRequests.push(reqUrl);
     }
   });
@@ -106,6 +115,9 @@ function assertDocumentSecurityHeaders(headers: Record<string, string>, label: s
       : headers['content-security-policy-report-only'];
   expect(cspHeader, `${label}: CSP header`).toBeTruthy();
   expect(cspHeader).toContain("default-src 'self'");
+  expect(cspHeader).toContain("script-src 'self' 'unsafe-inline'");
+  expect(cspHeader).toContain("img-src 'self'");
+  expect(cspHeader).toContain('frame-src https://www.youtube-nocookie.com https://www.tiktok.com');
   expect(cspHeader).not.toContain('unsafe-eval');
 }
 

@@ -45,7 +45,7 @@ describe('next.config.ts security headers and CSP switch (T23 SEC-03/SEC-04)', (
     expect(directives).toContain("font-src 'self'");
     expect(directives).toContain("connect-src 'self'");
     expect(directives).toContain("object-src 'none'");
-    expect(directives).toContain("frame-src 'none'");
+    expect(directives).toContain("frame-src https://www.youtube-nocookie.com https://www.tiktok.com");
     expect(directives).toContain("base-uri 'self'");
     expect(directives).toContain("form-action 'self'");
     expect(directives).toContain("frame-ancestors 'none'");

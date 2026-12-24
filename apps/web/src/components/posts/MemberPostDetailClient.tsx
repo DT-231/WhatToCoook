@@ -125,6 +125,7 @@ export function MemberPostDetailView({
       visibility={post.visibility}
       createdAt={post.createdAt}
       recipe={post.recipe}
+      video={post.video}
       backHref={post.isAuthor ? `/${locale}/my-posts` : `/${locale}`}
       backLabel={post.isAuthor ? pd.backToMyPosts : pd.backToHome}
       ownerPost={post}

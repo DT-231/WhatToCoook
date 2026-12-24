@@ -12,7 +12,7 @@ import { Toast } from '@/components/ui/Toast';
 import { formatMessage, type Locale, type Messages } from '@/lib/i18n';
 import { formatMemberErrorMessage, MemberApiError } from '@/lib/member/client';
 import { deleteMemberPost, getMemberPost, updateMemberPost } from '@/lib/posts/client';
-import type { MemberPostDto, PostVisibility } from '@/lib/posts/types';
+import type { MemberPostDto, PostVideoDto, PostVisibility } from '@/lib/posts/types';
 import {
   formatServingsLabel,
   pickLocalizedName,
@@ -26,6 +26,7 @@ import {
   getVisibilityLabel,
   PostVisibilityBadge,
 } from './PostUiParts';
+import { PostVideoBlock } from './PostVideoBlock';
 
 export function PostOwnerActionsBar({
   locale,
@@ -124,6 +125,8 @@ export function PostOwnerActionsBar({
           visibility: next,
           recipe: null,
           removeRecipe: false,
+          video: null,
+          removeVideo: false,
           version: ownerPost.version,
         },
         locale,
@@ -221,6 +224,7 @@ export function PostDetailView({
   visibility,
   createdAt,
   recipe,
+  video,
   backHref,
   backLabel,
   ownerPost,
@@ -234,6 +238,7 @@ export function PostDetailView({
   visibility: PostVisibility;
   createdAt: string;
   recipe: PublicRecipeDetail | null;
+  video?: PostVideoDto | null;
   backHref: string;
   backLabel: string;
   ownerPost?: MemberPostDto;
@@ -300,6 +305,8 @@ export function PostDetailView({
         >
           {body}
         </p>
+
+        <PostVideoBlock video={video} m={m} />
 
         {recipe && (
           <div

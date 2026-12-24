@@ -35,6 +35,7 @@ import {
   hasEnteredRecipeContent,
   isPostEditorDirty,
   isValidPostVersion,
+  parsePostVideoUrlPreview,
   POST_BODY_MAX_LENGTH,
   postEditorFieldsFromMemberPost,
   validatePostEditorFields,
@@ -73,6 +74,7 @@ function mapFieldErrors(errors: readonly FieldError[]): Record<string, string> {
 function resolveFocusTargetId(field: string): string | null {
   if (field === 'body') return 'post-body-input';
   if (field === 'visibility') return 'post-visibility-public';
+  if (field === 'video.url') return 'post-video-url';
   if (field === 'recipe.title') return 'post-recipe-title';
   if (field === 'recipe.language') return 'post-recipe-language';
   if (field === 'recipe.servings') return 'post-recipe-servings';
@@ -162,6 +164,7 @@ function PostEditorInner({ mode, postId, locale, m, catalog }: Props) {
   const [postVersion, setPostVersion] = useState<number | null>(null);
   const [postStatus, setPostStatus] = useState<string>('published');
   const [hadServerRecipe, setHadServerRecipe] = useState<boolean>(false);
+  const [hadServerVideo, setHadServerVideo] = useState<boolean>(false);
 
   const initialEmpty = useMemo(
     () => createEmptyPostEditorFields(locale, defaultCuisineId),
@@ -193,6 +196,7 @@ function PostEditorInner({ mode, postId, locale, m, catalog }: Props) {
       setPostVersion(decision.version);
       setPostStatus(post.status);
       setHadServerRecipe(Boolean(post.recipe));
+      setHadServerVideo(Boolean(post.video));
       setSavedSnapshot(nextFields);
       setForm(nextFields);
       setFieldErrors({});
@@ -256,6 +260,10 @@ function PostEditorInner({ mode, postId, locale, m, catalog }: Props) {
   useRegisterUnsavedChanges(dirty);
 
   const bodyCodePoints = useMemo(() => countCodePoints(form.body), [form.body]);
+  const videoPreview = useMemo(() => {
+    const trimmed = form.videoUrl.trim();
+    return trimmed ? parsePostVideoUrlPreview(trimmed) : null;
+  }, [form.videoUrl]);
 
   function updateIngredient(index: number, patch: Partial<PostIngredientDraftRow>) {
     setForm((prev) => ({
@@ -324,12 +332,14 @@ function PostEditorInner({ mode, postId, locale, m, catalog }: Props) {
     inFlightRef.current = true;
     setSubmitting(true);
     try {
+      const trimmedVideo = form.videoUrl.trim();
       if (mode === 'create') {
         const created = await createMemberPost(
           {
             body: form.body,
             visibility: form.visibility,
             recipe: buildPostRecipeInput(form),
+            video: trimmedVideo ? { url: trimmedVideo } : null,
           },
           locale,
         );
@@ -345,6 +355,9 @@ function PostEditorInner({ mode, postId, locale, m, catalog }: Props) {
         setSubmitError(m.msg.m03);
         return;
       }
+      const videoChanged = trimmedVideo !== savedSnapshot.videoUrl.trim();
+      const sendVideo = Boolean(trimmedVideo) && (videoChanged || overrideVersion !== undefined);
+      const removeVideo = !trimmedVideo && (hadServerVideo || Boolean(conflictLatest?.video));
       const updated = await updateMemberPost(
         postId,
         {
@@ -352,6 +365,8 @@ function PostEditorInner({ mode, postId, locale, m, catalog }: Props) {
           visibility: form.visibility,
           recipe: form.recipeEnabled ? buildPostRecipeInput(form) : null,
           removeRecipe: !form.recipeEnabled && hadServerRecipe,
+          video: sendVideo ? { url: trimmedVideo } : null,
+          removeVideo,
           version: effectiveVersion,
         },
         locale,
@@ -407,6 +422,7 @@ function PostEditorInner({ mode, postId, locale, m, catalog }: Props) {
     setPostVersion(conflictLatest.version);
     setPostStatus(conflictLatest.status);
     setHadServerRecipe(Boolean(conflictLatest.recipe));
+    setHadServerVideo(Boolean(conflictLatest.video));
     setForm(nextFields);
     setSavedSnapshot(nextFields);
     setConflictLatest(null);
@@ -526,6 +542,17 @@ function PostEditorInner({ mode, postId, locale, m, catalog }: Props) {
                         steps: conflictLatest.recipe.steps.length,
                       })
                     : pe.conflictLatestNoRecipe}
+                </p>
+                <p className="!m-0 font-mono text-xs break-all text-ink-muted">
+                  {conflictLatest.video
+                    ? formatMessage(pe.conflictLatestVideo, {
+                        provider:
+                          conflictLatest.video.provider === 'youtube'
+                            ? m.posts.detail.videoProviderYoutube
+                            : m.posts.detail.videoProviderTiktok,
+                        sourceUrl: conflictLatest.video.sourceUrl,
+                      })
+                    : pe.conflictLatestNoVideo}
                 </p>
               </>
             )}
@@ -655,6 +682,66 @@ function PostEditorInner({ mode, postId, locale, m, catalog }: Props) {
               </p>
             )}
           </div>
+        </Card>
+
+        {/* Link video YouTube/TikTok (tùy chọn) */}
+        <Card className="flex flex-col gap-3 shadow-nb">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="!m-0 font-display text-[22px] leading-[28px] font-bold text-black">
+              {pe.videoCardTitle}
+            </h2>
+            {form.videoUrl.length > 0 && (
+              <button
+                type="button"
+                disabled={submitting}
+                data-testid="clear-video-url-btn"
+                onClick={() => {
+                  setForm((prev) => ({ ...prev, videoUrl: '' }));
+                  setFieldErrors((prev) => clearFieldKeys(prev, ['video.url']));
+                  if (submitError) setSubmitError(null);
+                }}
+                className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-2 border-black bg-white px-3 font-mono text-xs font-bold text-ink hover:bg-error-bg disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-ink-muted"
+              >
+                {pe.videoClearButton}
+              </button>
+            )}
+          </div>
+
+          <Input
+            id="post-video-url"
+            name="video.url"
+            type="url"
+            label={pe.videoUrlLabel}
+            placeholder={pe.videoUrlPlaceholder}
+            value={form.videoUrl}
+            onChange={(e) => {
+              setForm((prev) => ({ ...prev, videoUrl: e.target.value }));
+              if (fieldErrors['video.url']) {
+                setFieldErrors((prev) => clearFieldKeys(prev, ['video.url']));
+              }
+              if (submitError) setSubmitError(null);
+            }}
+            error={fieldErrors['video.url']}
+            disabled={submitting}
+          />
+
+          <p className="!m-0 font-body text-sm text-ink-muted">{pe.videoUrlHint}</p>
+
+          {videoPreview?.ok && !fieldErrors['video.url'] && (
+            <p
+              data-testid="post-video-preview-badge"
+              data-video-provider={videoPreview.provider}
+              data-video-embeddable={videoPreview.embeddable ? 'true' : 'false'}
+              className="!m-0 inline-flex w-fit items-center rounded-nb border-2 border-black bg-yellow px-3 py-1 font-mono text-xs font-bold text-black"
+            >
+              ✓{' '}
+              {videoPreview.provider === 'youtube'
+                ? pe.videoPreviewYoutube
+                : videoPreview.embeddable
+                  ? pe.videoPreviewTiktok
+                  : pe.videoPreviewTiktokShort}
+            </p>
+          )}
         </Card>
 
         {/* Quyền hiển thị */}

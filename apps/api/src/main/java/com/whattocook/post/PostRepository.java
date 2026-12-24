@@ -33,6 +33,12 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
         String getRecipeId();
 
+        PostVideoProvider getVideoProvider();
+
+        String getVideoId();
+
+        String getVideoSourceUrl();
+
         Long getVersion();
 
         Instant getCreatedAt();
@@ -66,6 +72,9 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                    p.visibility as visibility,
                    p.status as status,
                    p.recipeId as recipeId,
+                   p.videoProvider as videoProvider,
+                   p.videoId as videoId,
+                   p.videoSourceUrl as videoSourceUrl,
                    p.version as version,
                    p.createdAt as createdAt,
                    p.updatedAt as updatedAt
@@ -83,6 +92,9 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                    p.visibility as visibility,
                    p.status as status,
                    p.recipeId as recipeId,
+                   p.videoProvider as videoProvider,
+                   p.videoId as videoId,
+                   p.videoSourceUrl as videoSourceUrl,
                    p.version as version,
                    p.createdAt as createdAt,
                    p.updatedAt as updatedAt
@@ -102,6 +114,9 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                    p.visibility as visibility,
                    p.status as status,
                    p.recipeId as recipeId,
+                   p.videoProvider as videoProvider,
+                   p.videoId as videoId,
+                   p.videoSourceUrl as videoSourceUrl,
                    p.version as version,
                    p.createdAt as createdAt,
                    p.updatedAt as updatedAt

@@ -27,6 +27,7 @@ import com.whattocook.post.PostRepository.BatchIngredientLineRow;
 import com.whattocook.post.PostRepository.BatchStepRow;
 import com.whattocook.post.PostRepository.PostHeaderRow;
 import com.whattocook.post.PostValidator.PostCursor;
+import com.whattocook.post.PostVideoParser.ParsedVideo;
 import com.whattocook.post.PostVisibilityPolicy.Access;
 import com.whattocook.post.PostVisibilityPolicy.Viewer;
 import com.whattocook.recipe.Recipe;
@@ -148,22 +149,34 @@ public class PostService {
         if (request.recipe() != null) {
             validateCommunityRecipe(toDraft(VALIDATION_PLACEHOLDER_SLUG, request.recipe()), errors);
         }
+        ParsedVideo parsedVideo = request.video() == null
+                ? null
+                : PostVideoParser.parseAndValidate(request.video().url(), errors);
         if (!errors.isEmpty()) {
             throw validationFailed(errors);
         }
 
         if (request.recipe() == null) {
-            return txTemplate.execute(status -> createPostInTransaction(memberId, body, visibility, null));
+            return txTemplate.execute(
+                    status -> createPostInTransaction(memberId, body, visibility, null, parsedVideo));
         }
         return executeWithRecipeSlugRetry(
-                () -> txTemplate.execute(status -> createPostInTransaction(memberId, body, visibility, request.recipe())));
+                () -> txTemplate.execute(status ->
+                        createPostInTransaction(memberId, body, visibility, request.recipe(), parsedVideo)));
     }
 
     private MemberPostDto createPostInTransaction(
-            long memberId, String body, PostVisibility visibility, PostRecipeInput recipeInput) {
+            long memberId,
+            String body,
+            PostVisibility visibility,
+            PostRecipeInput recipeInput,
+            ParsedVideo parsedVideo) {
         Instant now = clock.instant();
         String recipeId = recipeInput == null ? null : persistApprovedCommunityRecipe(memberId, recipeInput, now);
         Post post = new Post(memberId, body, visibility, recipeId, now);
+        if (parsedVideo != null) {
+            post.applyVideo(parsedVideo, now);
+        }
         posts.saveAndFlush(post);
         acquireRateLimitOrThrow(memberId, Action.CREATE);
         return loadMemberPostDto(post.getId(), memberId);
@@ -256,12 +269,21 @@ public class PostService {
         if (request.recipe() != null) {
             validateCommunityRecipe(toDraft(VALIDATION_PLACEHOLDER_SLUG, request.recipe()), errors);
         }
+        boolean removeVideo = Boolean.TRUE.equals(request.removeVideo());
+        if (removeVideo && request.video() != null) {
+            errors.add(new FieldError(
+                    "removeVideo", INVALID_PARAMETER, "Không thể vừa gửi video vừa đặt removeVideo=true"));
+        }
+        ParsedVideo parsedVideo = request.video() == null
+                ? null
+                : PostVideoParser.parseAndValidate(request.video().url(), errors);
         if (!errors.isEmpty()) {
             throw validationFailed(errors);
         }
 
         return executeWithRecipeSlugRetry(() -> txTemplate.execute(status ->
-                updatePostInTransaction(memberId, postId, request, body, visibility, removeRecipe)));
+                updatePostInTransaction(
+                        memberId, postId, request, body, visibility, removeRecipe, parsedVideo, removeVideo)));
     }
 
     private MemberPostDto updatePostInTransaction(
@@ -270,7 +292,9 @@ public class PostService {
             UpdatePostRequest request,
             String body,
             PostVisibility visibility,
-            boolean removeRecipe) {
+            boolean removeRecipe,
+            ParsedVideo parsedVideo,
+            boolean removeVideo) {
         Post post = lockOwnedPostOrThrow(memberId, postId, request.version());
         Instant now = clock.instant();
         if (removeRecipe) {
@@ -300,6 +324,12 @@ public class PostService {
                 String createdRecipeId = persistApprovedCommunityRecipe(memberId, request.recipe(), now);
                 post.attachRecipe(createdRecipeId, now);
             }
+        }
+
+        if (removeVideo) {
+            post.clearVideo(now);
+        } else if (parsedVideo != null) {
+            post.applyVideo(parsedVideo, now);
         }
 
         // Sửa bài đang hidden tuyệt đối không tự bỏ ẩn (Post.updateContent giữ nguyên status).
@@ -344,6 +374,7 @@ public class PostService {
                 row.getBody(),
                 row.getVisibility().dbValue(),
                 loadApprovedRecipe(row.getRecipeId()),
+                toVideoDto(row.getVideoProvider(), row.getVideoId(), row.getVideoSourceUrl()),
                 row.getCreatedAt(),
                 row.getUpdatedAt());
     }
@@ -371,6 +402,7 @@ public class PostService {
                 post.getStatus().dbValue(),
                 hidden ? HIDDEN_NOTICE_TEXT : null,
                 hidden ? null : loadApprovedRecipe(post.getRecipeId()),
+                hidden ? null : toVideoDto(post.getVideoProvider(), post.getVideoId(), post.getVideoSourceUrl()),
                 post.getVersion(),
                 post.getCreatedAt(),
                 post.getUpdatedAt());
@@ -565,11 +597,28 @@ public class PostService {
     }
 
     private static MemberPostDto hiddenMemberDto(PostHeaderRow row, boolean isAuthor) {
-        return buildMemberDto(row, isAuthor, null, HIDDEN_NOTICE_TEXT, null);
+        return buildMemberDto(row, isAuthor, null, HIDDEN_NOTICE_TEXT, null, null);
     }
 
     private static MemberPostDto toMemberDto(PostHeaderRow row, boolean isAuthor, RecipeDetailDto recipe) {
-        return buildMemberDto(row, isAuthor, row.getBody(), null, recipe);
+        return buildMemberDto(
+                row,
+                isAuthor,
+                row.getBody(),
+                null,
+                recipe,
+                toVideoDto(row.getVideoProvider(), row.getVideoId(), row.getVideoSourceUrl()));
+    }
+
+    private static PostVideoDto toVideoDto(PostVideoProvider provider, String videoId, String sourceUrl) {
+        if (provider == null || sourceUrl == null) {
+            return null;
+        }
+        return new PostVideoDto(
+                provider.dbValue(),
+                videoId,
+                sourceUrl,
+                PostVideoParser.isEmbeddable(provider, videoId));
     }
 
     private static MemberPostDto buildMemberDto(
@@ -577,7 +626,8 @@ public class PostService {
             boolean isAuthor,
             String body,
             String hiddenNotice,
-            RecipeDetailDto recipe) {
+            RecipeDetailDto recipe,
+            PostVideoDto video) {
         return new MemberPostDto(
                 row.getId(),
                 isAuthor,
@@ -587,6 +637,7 @@ public class PostService {
                 row.getStatus().dbValue(),
                 hiddenNotice,
                 recipe,
+                video,
                 isAuthor ? row.getVersion() : null,
                 row.getCreatedAt(),
                 row.getUpdatedAt());

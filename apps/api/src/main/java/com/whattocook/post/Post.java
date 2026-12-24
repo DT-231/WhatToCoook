@@ -35,6 +35,15 @@ public class Post {
     @Column(name = "recipe_id", unique = true, length = 64)
     private String recipeId;
 
+    @Column(name = "video_provider", length = 16)
+    private PostVideoProvider videoProvider;
+
+    @Column(name = "video_id", length = 32)
+    private String videoId;
+
+    @Column(name = "video_source_url", length = 512)
+    private String videoSourceUrl;
+
     @Version
     private long version;
 
@@ -103,6 +112,27 @@ public class Post {
         touchUpdatedAt(now);
     }
 
+    public void applyVideo(PostVideoParser.ParsedVideo video, Instant now) {
+        if (this.status == PostStatus.DELETED) {
+            throw new IllegalStateException("Cannot attach a video to a deleted post");
+        }
+        Objects.requireNonNull(video, "video");
+        this.videoProvider = Objects.requireNonNull(video.provider(), "provider");
+        this.videoId = video.videoId();
+        this.videoSourceUrl = Objects.requireNonNull(video.sourceUrl(), "sourceUrl");
+        touchUpdatedAt(now);
+    }
+
+    public void clearVideo(Instant now) {
+        if (this.status == PostStatus.DELETED) {
+            throw new IllegalStateException("Cannot clear video on a deleted post");
+        }
+        this.videoProvider = null;
+        this.videoId = null;
+        this.videoSourceUrl = null;
+        touchUpdatedAt(now);
+    }
+
     public PostVisibilityPolicy.PostView toPolicyView() {
         return new PostVisibilityPolicy.PostView(authorMemberId, visibility, status);
     }
@@ -121,6 +151,9 @@ public class Post {
     public PostVisibility getVisibility() { return visibility; }
     public PostStatus getStatus() { return status; }
     public String getRecipeId() { return recipeId; }
+    public PostVideoProvider getVideoProvider() { return videoProvider; }
+    public String getVideoId() { return videoId; }
+    public String getVideoSourceUrl() { return videoSourceUrl; }
     public long getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

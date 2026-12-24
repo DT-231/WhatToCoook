@@ -166,6 +166,8 @@ export function MyPostsClient({ locale, m, member }: Props) {
           visibility: nextVisibility,
           recipe: null,
           removeRecipe: false,
+          video: null,
+          removeVideo: false,
           version: visibilityTarget.version,
         },
         locale,
@@ -287,6 +289,15 @@ export function MyPostsClient({ locale, m, member }: Props) {
                   {!isHidden && (
                     <span className="inline-flex items-center rounded-nb border-2 border-black bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-black">
                       {post.recipe ? mp.badgeWithRecipe : mp.badgeShareOnly}
+                    </span>
+                  )}
+
+                  {!isHidden && post.video && (
+                    <span
+                      data-testid={`my-post-video-badge-${post.id}`}
+                      className="inline-flex items-center rounded-nb border-2 border-black bg-yellow px-2.5 py-0.5 font-mono text-xs font-bold text-black"
+                    >
+                      {mp.badgeWithVideo}
                     </span>
                   )}
 

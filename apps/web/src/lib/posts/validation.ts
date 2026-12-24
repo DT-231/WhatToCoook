@@ -7,6 +7,8 @@ import type {
   MemberPostListResponse,
   PostRecipeInput,
   PostStatus,
+  PostVideoDto,
+  PostVideoProvider,
   PostVisibility,
   PublicPostDto,
 } from './types';
@@ -16,6 +18,7 @@ export const POST_RECIPE_TITLE_MAX_LENGTH = 200;
 export const POST_AMOUNT_MAX_LENGTH = 100;
 export const POST_MAX_INGREDIENTS = 50;
 export const POST_MAX_STEPS = 30;
+export const POST_VIDEO_URL_MAX_LENGTH = 500;
 
 export type PostIngredientDraftRow = {
   rowKey: string;
@@ -36,6 +39,7 @@ export type PostStepDraftRow = {
 export type PostEditorFields = {
   body: string;
   visibility: PostVisibility;
+  videoUrl: string;
   recipeEnabled: boolean;
   recipeTitle: string;
   recipeLanguage: 'vi' | 'en';
@@ -48,6 +52,226 @@ export type PostEditorFields = {
 const MAX_LONG = 9_223_372_036_854_775_807n;
 const ALLOWED_VISIBILITIES = new Set<PostVisibility>(['public', 'friends', 'private']);
 const ALLOWED_POST_STATUSES = new Set<PostStatus>(['published', 'hidden', 'deleted']);
+const YOUTUBE_STANDARD_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com']);
+const TIKTOK_STANDARD_HOSTS = new Set(['tiktok.com', 'www.tiktok.com']);
+// Các regex sau chỉ kiểm toàn chuỗi ngắn đã giới hạn độ dài (ID, username, query key/value, fragment);
+// không dùng để lọc/thay thế HTML hay khớp host/URL.
+const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const TIKTOK_ID_RE = /^[0-9]{1,25}$/;
+const TIKTOK_USER_RE = /^@[A-Za-z0-9_.]{1,64}$/;
+const TIKTOK_SHORT_CODE_RE = /^[A-Za-z0-9_-]{4,32}$/;
+const VIDEO_QUERY_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const VIDEO_QUERY_VALUE_RE = /^[A-Za-z0-9_.~-]{0,500}$/;
+const VIDEO_FRAGMENT_RE = /^[A-Za-z0-9_=&.-]{0,128}$/;
+
+export type ParsedPostVideoPreview =
+  | {
+      ok: true;
+      provider: PostVideoProvider;
+      videoId: string | null;
+      sourceUrl: string;
+      embeddable: boolean;
+    }
+  | { ok: false; code: 'TOO_LONG' | 'INVALID_PARAMETER' };
+
+function hasUnsafeVideoChars(raw: string): boolean {
+  for (let i = 0; i < raw.length; ) {
+    const cp = raw.codePointAt(i);
+    if (cp === undefined) break;
+    if (cp <= 0x20 || cp >= 0x7f || cp === 0x5c) {
+      return true;
+    }
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return false;
+}
+
+export function parsePostVideoUrlPreview(rawInput: string): ParsedPostVideoPreview {
+  const rawUrl = rawInput.trim();
+  if (!rawUrl || hasUnsafeVideoChars(rawUrl)) {
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+  if (countCodePoints(rawUrl) > POST_VIDEO_URL_MAX_LENGTH) {
+    return { ok: false, code: 'TOO_LONG' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host.includes('xn--')) {
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+  if (parsed.port && parsed.port !== '443') {
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+
+  // Từ chối authority có userinfo hoặc dạng cổng lạ như ":" trống
+  const schemePrefix = 'https://';
+  if (!rawUrl.toLowerCase().startsWith(schemePrefix)) {
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+  const rest = rawUrl.slice(schemePrefix.length);
+  const authEnd = rest.search(/[/?#]/);
+  const rawAuth = authEnd === -1 ? rest : rest.slice(0, authEnd);
+  if (rawAuth.toLowerCase() !== host && rawAuth.toLowerCase() !== `${host}:443`) {
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+
+  if (rawUrl.includes('#')) {
+    const rawFrag = rawUrl.slice(rawUrl.indexOf('#') + 1);
+    if (!VIDEO_FRAGMENT_RE.test(rawFrag)) {
+      return { ok: false, code: 'INVALID_PARAMETER' };
+    }
+  }
+
+  const rawPath = parsed.pathname;
+  if (!rawPath.startsWith('/') || rawPath.includes('%') || rawPath.includes('//')) {
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+
+  const qStart = rawUrl.indexOf('?');
+  const fragStart = rawUrl.indexOf('#');
+  if (qStart >= 0 && (fragStart < 0 || qStart < fragStart)) {
+    const rawQuery = rawUrl.slice(qStart + 1, fragStart >= 0 ? fragStart : rawUrl.length);
+    if (!rawQuery) return { ok: false, code: 'INVALID_PARAMETER' };
+    for (const pair of rawQuery.split('&')) {
+      if (!pair) return { ok: false, code: 'INVALID_PARAMETER' };
+      const eq = pair.indexOf('=');
+      const key = eq < 0 ? pair : pair.slice(0, eq);
+      const val = eq < 0 ? '' : pair.slice(eq + 1);
+      if (!VIDEO_QUERY_KEY_RE.test(key) || !VIDEO_QUERY_VALUE_RE.test(val)) {
+        return { ok: false, code: 'INVALID_PARAMETER' };
+      }
+    }
+  }
+
+  const trimmedPath =
+    rawPath.endsWith('/') && rawPath.length > 1 ? rawPath.slice(1, -1) : rawPath.slice(1);
+  const segments = trimmedPath ? trimmedPath.split('/') : [];
+  if (segments.some((s) => !s || s === '.' || s === '..')) {
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+
+  if (YOUTUBE_STANDARD_HOSTS.has(host)) {
+    if (segments.length === 1 && segments[0] === 'watch') {
+      const vParams = parsed.searchParams.getAll('v');
+      if (vParams.length !== 1 || !YOUTUBE_ID_RE.test(vParams[0]!)) {
+        return { ok: false, code: 'INVALID_PARAMETER' };
+      }
+      const id = vParams[0]!;
+      return {
+        ok: true,
+        provider: 'youtube',
+        videoId: id,
+        sourceUrl: `https://www.youtube.com/watch?v=${id}`,
+        embeddable: true,
+      };
+    }
+    if (
+      segments.length === 2 &&
+      (segments[0] === 'shorts' || segments[0] === 'embed') &&
+      YOUTUBE_ID_RE.test(segments[1]!)
+    ) {
+      const id = segments[1]!;
+      return {
+        ok: true,
+        provider: 'youtube',
+        videoId: id,
+        sourceUrl: `https://www.youtube.com/watch?v=${id}`,
+        embeddable: true,
+      };
+    }
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+
+  if (host === 'youtu.be') {
+    if (segments.length === 1 && YOUTUBE_ID_RE.test(segments[0]!)) {
+      const id = segments[0]!;
+      return {
+        ok: true,
+        provider: 'youtube',
+        videoId: id,
+        sourceUrl: `https://www.youtube.com/watch?v=${id}`,
+        embeddable: true,
+      };
+    }
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+
+  if (TIKTOK_STANDARD_HOSTS.has(host)) {
+    if (
+      segments.length === 3 &&
+      segments[1] === 'video' &&
+      !segments[0]!.includes('..') &&
+      TIKTOK_USER_RE.test(segments[0]!) &&
+      TIKTOK_ID_RE.test(segments[2]!)
+    ) {
+      const user = segments[0]!;
+      const id = segments[2]!;
+      return {
+        ok: true,
+        provider: 'tiktok',
+        videoId: id,
+        sourceUrl: `https://www.tiktok.com/${user}/video/${id}`,
+        embeddable: true,
+      };
+    }
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+
+  if (host === 'vm.tiktok.com') {
+    if (segments.length === 1 && TIKTOK_SHORT_CODE_RE.test(segments[0]!)) {
+      const code = segments[0]!;
+      return {
+        ok: true,
+        provider: 'tiktok',
+        videoId: null,
+        sourceUrl: `https://vm.tiktok.com/${code}`,
+        embeddable: false,
+      };
+    }
+    return { ok: false, code: 'INVALID_PARAMETER' };
+  }
+
+  return { ok: false, code: 'INVALID_PARAMETER' };
+}
+
+export function buildPostVideoEmbedUrl(
+  video: Pick<PostVideoDto, 'provider' | 'videoId' | 'embeddable'> | null | undefined,
+): string | null {
+  if (!video || !video.embeddable || !video.videoId) return null;
+  if (video.provider === 'youtube' && YOUTUBE_ID_RE.test(video.videoId)) {
+    return `https://www.youtube-nocookie.com/embed/${video.videoId}`;
+  }
+  if (video.provider === 'tiktok' && TIKTOK_ID_RE.test(video.videoId)) {
+    return `https://www.tiktok.com/embed/v2/${video.videoId}`;
+  }
+  return null;
+}
+
+export function isValidPostVideoDto(raw: unknown): raw is PostVideoDto {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const v = raw as Partial<PostVideoDto>;
+  if (v.provider !== 'youtube' && v.provider !== 'tiktok') return false;
+  if (typeof v.embeddable !== 'boolean') return false;
+  if (typeof v.sourceUrl !== 'string') return false;
+  const parsedSource = parsePostVideoUrlPreview(v.sourceUrl);
+  if (!parsedSource.ok || parsedSource.provider !== v.provider) return false;
+  if (v.embeddable) {
+    if (typeof v.videoId !== 'string') return false;
+    return v.provider === 'youtube' ? YOUTUBE_ID_RE.test(v.videoId) : TIKTOK_ID_RE.test(v.videoId);
+  }
+  return v.videoId === null;
+}
 
 export function isPositivePostId(raw: unknown): raw is string {
   if (typeof raw !== 'string' || !/^[1-9]\d{0,18}$/.test(raw)) return false;
@@ -80,6 +304,9 @@ export function isValidPublicPostDto(raw: unknown): raw is PublicPostDto {
   if (p.recipe !== null && !isValidPublicRecipeDetail(p.recipe)) {
     return false;
   }
+  if (p.video !== null && !isValidPostVideoDto(p.video)) {
+    return false;
+  }
   return typeof p.createdAt === 'string' && typeof p.updatedAt === 'string';
 }
 
@@ -94,6 +321,9 @@ export function isValidMemberPostDto(raw: unknown): raw is MemberPostDto {
   if (p.hiddenNotice !== null && typeof p.hiddenNotice !== 'string') return false;
   if (p.authorDisplayName !== null && typeof p.authorDisplayName !== 'string') return false;
   if (p.recipe !== null && !isValidPublicRecipeDetail(p.recipe)) {
+    return false;
+  }
+  if (p.video !== null && !isValidPostVideoDto(p.video)) {
     return false;
   }
   if (p.isAuthor) {
@@ -198,6 +428,7 @@ export function createEmptyPostEditorFields(
   return {
     body: '',
     visibility: 'public',
+    videoUrl: '',
     recipeEnabled: false,
     recipeTitle: '',
     recipeLanguage: locale,
@@ -213,10 +444,12 @@ export function postEditorFieldsFromMemberPost(
   uiLocale: Locale,
   defaultCuisineId = '',
 ): PostEditorFields {
+  const videoUrl = post.video?.sourceUrl ?? '';
   if (!post.recipe) {
     return {
       body: post.body ?? '',
       visibility: post.visibility,
+      videoUrl,
       recipeEnabled: false,
       recipeTitle: '',
       recipeLanguage: uiLocale,
@@ -231,6 +464,7 @@ export function postEditorFieldsFromMemberPost(
   return {
     body: post.body ?? '',
     visibility: post.visibility,
+    videoUrl,
     recipeEnabled: true,
     recipeTitle: post.recipe.title,
     recipeLanguage: post.recipe.language === 'en' ? 'en' : 'vi',
@@ -263,6 +497,7 @@ export function isPostEditorDirty(a: PostEditorFields, b: PostEditorFields): boo
   if (
     a.body !== b.body ||
     a.visibility !== b.visibility ||
+    a.videoUrl !== b.videoUrl ||
     a.recipeEnabled !== b.recipeEnabled
   ) {
     return true;
@@ -327,6 +562,21 @@ export function validatePostEditorFields(
 
   if (!isPostVisibility(form.visibility)) {
     errors.push({ field: 'visibility', code: 'REQUIRED', message: pv.visibilityInvalid });
+  }
+
+  const trimmedVideoUrl = form.videoUrl.trim();
+  if (trimmedVideoUrl.length > 0) {
+    const parsedVideo = parsePostVideoUrlPreview(trimmedVideoUrl);
+    if (!parsedVideo.ok) {
+      errors.push({
+        field: 'video.url',
+        code: parsedVideo.code,
+        message:
+          parsedVideo.code === 'TOO_LONG'
+            ? formatMessage(pv.videoUrlTooLong, { max: POST_VIDEO_URL_MAX_LENGTH })
+            : pv.videoUrlInvalid,
+      });
+    }
   }
 
   if (!form.recipeEnabled) {

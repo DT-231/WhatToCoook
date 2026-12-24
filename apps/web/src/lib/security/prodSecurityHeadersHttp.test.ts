@@ -40,6 +40,11 @@ describe.skipIf(!runProdHttp)(
       expect(cspReportOnly, `${label}: csp-report-only`).toBeTruthy();
       expect(res.headers.get('content-security-policy'), `${label}: no enforcing csp`).toBeNull();
       expect(cspReportOnly).toContain("default-src 'self'");
+      expect(cspReportOnly).toContain("script-src 'self' 'unsafe-inline'");
+      expect(cspReportOnly).toContain("img-src 'self'");
+      expect(cspReportOnly).toContain(
+        'frame-src https://www.youtube-nocookie.com https://www.tiktok.com',
+      );
       expect(cspReportOnly).toContain("frame-ancestors 'none'");
       expect(cspReportOnly).not.toContain('unsafe-eval');
     }
