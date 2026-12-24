@@ -6,8 +6,6 @@ import java.net.URI;
 import java.time.Instant;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,7 +40,7 @@ public class PostPublicController {
 
     @GetMapping("/{id}")
     public ResponseEntity<PublicPostDto> getPublicPost(@PathVariable("id") String rawId) {
-        Long postId = PostMemberController.parsePositiveLongOrNull(rawId);
+        Long postId = PostQuerySupport.parsePositiveLongOrNull(rawId);
         if (postId == null) {
             throw postNotFound();
         }
@@ -52,11 +50,6 @@ public class PostPublicController {
     }
 
     static ErrorResponseException postNotFound() {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Nội dung không còn khả dụng.");
-        pd.setInstance(PUBLIC_POSTS_INSTANCE);
-        pd.setProperty("code", "NOT_FOUND");
-        ErrorResponseException ex = new ErrorResponseException(HttpStatus.NOT_FOUND, pd, null);
-        ex.getHeaders().set(HttpHeaders.CACHE_CONTROL, AdminQuerySupport.NO_STORE);
-        return ex;
+        return PostQuerySupport.notFound(PUBLIC_POSTS_INSTANCE, "Nội dung không còn khả dụng.");
     }
 }

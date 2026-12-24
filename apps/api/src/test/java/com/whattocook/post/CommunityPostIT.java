@@ -22,6 +22,7 @@ import com.whattocook.member.MemberFollowRepository;
 import com.whattocook.recipe.RecipeValidator;
 import jakarta.servlet.http.Cookie;
 import java.lang.reflect.Proxy;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.time.Clock;
@@ -963,6 +964,65 @@ class CommunityPostIT extends AbstractPostgresIT {
         mvc.perform(get("/api/member/posts?mine=true&cursor={c}", epochValid).cookie(author.sessionCookie()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(0));
+    }
+
+    @Test
+    void ac10RejectsEmptyCursorWhitespaceCursorAndEmptySizeOnMyPosts() throws Exception {
+        MemberSession author = createAndLoginMember("qa35mine@example.com", "Qa35Mine");
+        for (int i = 0; i < 3; i++) {
+            clock.advance(Duration.ofSeconds(1));
+            createPostViaApi(author, "Bài của tôi #" + i, "public", null);
+        }
+
+        // 1. Vắng key -> 200 trang đầu (cả khi có mine=true và bỏ mine)
+        mvc.perform(get("/api/member/posts?mine=true").cookie(author.sessionCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.hasMore").value(false));
+        mvc.perform(get("/api/member/posts").cookie(author.sessionCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.hasMore").value(false));
+
+        // 2. Trang đầu size=2 tạo cursor hợp lệ -> gọi với cursor do API tạo -> 200
+        MvcResult firstPage = mvc.perform(get("/api/member/posts?mine=true&size=2").cookie(author.sessionCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.hasMore").value(true))
+                .andReturn();
+        String validCursor = objectMapper.readTree(firstPage.getResponse().getContentAsString())
+                .get("nextCursor")
+                .asText();
+        mvc.perform(get("/api/member/posts?mine=true&size=2&cursor=" + validCursor).cookie(author.sessionCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.hasMore").value(false));
+
+        // 3. cursor= rỗng và cursor=%20 -> 400 ProblemDetail errors[].field=cursor
+        for (String path : List.of(
+                "/api/member/posts?mine=true&cursor=",
+                "/api/member/posts?mine=true&cursor",
+                "/api/member/posts?mine=true&cursor=%20",
+                "/api/member/posts?cursor=",
+                "/api/member/posts?cursor=%20")) {
+            mvc.perform(get(URI.create(path)).cookie(author.sessionCookie()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.errors[0].field").value("cursor"))
+                    .andExpect(jsonPath("$.errors[0].code").value("INVALID_PARAMETER"));
+        }
+
+        // 4. size= rỗng -> 400 ProblemDetail errors[].field=size
+        for (String path : List.of(
+                "/api/member/posts?mine=true&size=",
+                "/api/member/posts?mine=true&size",
+                "/api/member/posts?size=")) {
+            mvc.perform(get(URI.create(path)).cookie(author.sessionCookie()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.errors[0].field").value("size"))
+                    .andExpect(jsonPath("$.errors[0].code").value("INVALID_PARAMETER"));
+        }
     }
 
     @Test
