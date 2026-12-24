@@ -54,6 +54,38 @@ public interface PostRepository extends JpaRepository<Post, Long> {
         String getRecipeId();
     }
 
+    interface FeedPostRow {
+        Long getPostId();
+
+        Long getAuthorId();
+
+        String getAuthorDisplayName();
+
+        String getBody();
+
+        String getVisibility();
+
+        String getStatus();
+
+        String getRecipeId();
+
+        String getVideoProvider();
+
+        Instant getCreatedAt();
+    }
+
+    interface FeedRecipeSummaryRow {
+        String getId();
+
+        String getTitle();
+
+        String getCuisineId();
+
+        String getCuisineNameVi();
+
+        String getCuisineNameEn();
+    }
+
     Optional<Post> findByRecipeId(String recipeId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -186,4 +218,317 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             nativeQuery = true)
     List<BatchStepRow> findRecipeStepsByIdsAndStatus(
             @Param("ids") Collection<String> ids, @Param("status") String status);
+
+    @Query(
+            value = """
+                    SELECT p.id AS "postId",
+                           p.author_member_id AS "authorId",
+                           m.display_name AS "authorDisplayName",
+                           p.body AS "body",
+                           p.visibility AS "visibility",
+                           p.status AS "status",
+                           p.recipe_id AS "recipeId",
+                           p.video_provider AS "videoProvider",
+                           p.created_at AS "createdAt"
+                    FROM post p
+                    JOIN member_account m ON m.id = p.author_member_id
+                    WHERE p.status = 'published'
+                      AND p.visibility = 'public'
+                    ORDER BY p.created_at DESC, p.id DESC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<FeedPostRow> findPublicFeedFirstPage(@Param("limit") int limit);
+
+    @Query(
+            value = """
+                    SELECT p.id AS "postId",
+                           p.author_member_id AS "authorId",
+                           m.display_name AS "authorDisplayName",
+                           p.body AS "body",
+                           p.visibility AS "visibility",
+                           p.status AS "status",
+                           p.recipe_id AS "recipeId",
+                           p.video_provider AS "videoProvider",
+                           p.created_at AS "createdAt"
+                    FROM post p
+                    JOIN member_account m ON m.id = p.author_member_id
+                    WHERE p.status = 'published'
+                      AND p.visibility = 'public'
+                      AND (p.created_at, p.id) < (CAST(:cursorCreatedAt AS timestamptz), :cursorId)
+                    ORDER BY p.created_at DESC, p.id DESC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<FeedPostRow> findPublicFeedAfterCursor(
+            @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") long cursorId,
+            @Param("limit") int limit);
+
+    @Query(
+            value = """
+                    SELECT p.id AS "postId",
+                           p.author_member_id AS "authorId",
+                           m.display_name AS "authorDisplayName",
+                           p.body AS "body",
+                           p.visibility AS "visibility",
+                           p.status AS "status",
+                           p.recipe_id AS "recipeId",
+                           p.video_provider AS "videoProvider",
+                           p.created_at AS "createdAt"
+                    FROM post p
+                    JOIN member_account m ON m.id = p.author_member_id
+                    JOIN member_follow f
+                      ON f.follower_id = :viewerId
+                     AND f.followee_id = p.author_member_id
+                    WHERE p.status = 'published'
+                      AND p.author_member_id <> :viewerId
+                      AND (
+                          p.visibility = 'public'
+                          OR (
+                              p.visibility = 'friends'
+                              AND EXISTS (
+                                  SELECT 1 FROM member_follow f2
+                                  WHERE f2.follower_id = p.author_member_id
+                                    AND f2.followee_id = :viewerId
+                              )
+                          )
+                      )
+                    ORDER BY p.created_at DESC, p.id DESC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<FeedPostRow> findFollowingFeedFirstPage(
+            @Param("viewerId") long viewerId, @Param("limit") int limit);
+
+    @Query(
+            value = """
+                    SELECT p.id AS "postId",
+                           p.author_member_id AS "authorId",
+                           m.display_name AS "authorDisplayName",
+                           p.body AS "body",
+                           p.visibility AS "visibility",
+                           p.status AS "status",
+                           p.recipe_id AS "recipeId",
+                           p.video_provider AS "videoProvider",
+                           p.created_at AS "createdAt"
+                    FROM post p
+                    JOIN member_account m ON m.id = p.author_member_id
+                    JOIN member_follow f
+                      ON f.follower_id = :viewerId
+                     AND f.followee_id = p.author_member_id
+                    WHERE p.status = 'published'
+                      AND p.author_member_id <> :viewerId
+                      AND (
+                          p.visibility = 'public'
+                          OR (
+                              p.visibility = 'friends'
+                              AND EXISTS (
+                                  SELECT 1 FROM member_follow f2
+                                  WHERE f2.follower_id = p.author_member_id
+                                    AND f2.followee_id = :viewerId
+                              )
+                          )
+                      )
+                      AND (p.created_at, p.id) < (CAST(:cursorCreatedAt AS timestamptz), :cursorId)
+                    ORDER BY p.created_at DESC, p.id DESC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<FeedPostRow> findFollowingFeedAfterCursor(
+            @Param("viewerId") long viewerId,
+            @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") long cursorId,
+            @Param("limit") int limit);
+
+    @Query(
+            value = """
+                    SELECT p.id AS "postId",
+                           p.author_member_id AS "authorId",
+                           m.display_name AS "authorDisplayName",
+                           p.body AS "body",
+                           p.visibility AS "visibility",
+                           p.status AS "status",
+                           p.recipe_id AS "recipeId",
+                           p.video_provider AS "videoProvider",
+                           p.created_at AS "createdAt"
+                    FROM post p
+                    JOIN member_account m ON m.id = p.author_member_id
+                    WHERE p.author_member_id = :targetId
+                      AND p.status = 'published'
+                      AND p.visibility = 'public'
+                    ORDER BY p.created_at DESC, p.id DESC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<FeedPostRow> findPublicMemberPostsFirstPage(
+            @Param("targetId") long targetId, @Param("limit") int limit);
+
+    @Query(
+            value = """
+                    SELECT p.id AS "postId",
+                           p.author_member_id AS "authorId",
+                           m.display_name AS "authorDisplayName",
+                           p.body AS "body",
+                           p.visibility AS "visibility",
+                           p.status AS "status",
+                           p.recipe_id AS "recipeId",
+                           p.video_provider AS "videoProvider",
+                           p.created_at AS "createdAt"
+                    FROM post p
+                    JOIN member_account m ON m.id = p.author_member_id
+                    WHERE p.author_member_id = :targetId
+                      AND p.status = 'published'
+                      AND p.visibility = 'public'
+                      AND (p.created_at, p.id) < (CAST(:cursorCreatedAt AS timestamptz), :cursorId)
+                    ORDER BY p.created_at DESC, p.id DESC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<FeedPostRow> findPublicMemberPostsAfterCursor(
+            @Param("targetId") long targetId,
+            @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") long cursorId,
+            @Param("limit") int limit);
+
+    @Query(
+            value = """
+                    SELECT p.id AS "postId",
+                           p.author_member_id AS "authorId",
+                           m.display_name AS "authorDisplayName",
+                           p.body AS "body",
+                           p.visibility AS "visibility",
+                           p.status AS "status",
+                           p.recipe_id AS "recipeId",
+                           p.video_provider AS "videoProvider",
+                           p.created_at AS "createdAt"
+                    FROM post p
+                    JOIN member_account m ON m.id = p.author_member_id
+                    WHERE p.author_member_id = :targetId
+                      AND p.status IN ('published', 'hidden')
+                    ORDER BY p.created_at DESC, p.id DESC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<FeedPostRow> findOwnProfilePostsFirstPage(
+            @Param("targetId") long targetId, @Param("limit") int limit);
+
+    @Query(
+            value = """
+                    SELECT p.id AS "postId",
+                           p.author_member_id AS "authorId",
+                           m.display_name AS "authorDisplayName",
+                           p.body AS "body",
+                           p.visibility AS "visibility",
+                           p.status AS "status",
+                           p.recipe_id AS "recipeId",
+                           p.video_provider AS "videoProvider",
+                           p.created_at AS "createdAt"
+                    FROM post p
+                    JOIN member_account m ON m.id = p.author_member_id
+                    WHERE p.author_member_id = :targetId
+                      AND p.status IN ('published', 'hidden')
+                      AND (p.created_at, p.id) < (CAST(:cursorCreatedAt AS timestamptz), :cursorId)
+                    ORDER BY p.created_at DESC, p.id DESC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<FeedPostRow> findOwnProfilePostsAfterCursor(
+            @Param("targetId") long targetId,
+            @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") long cursorId,
+            @Param("limit") int limit);
+
+    @Query(
+            value = """
+                    SELECT p.id AS "postId",
+                           p.author_member_id AS "authorId",
+                           m.display_name AS "authorDisplayName",
+                           p.body AS "body",
+                           p.visibility AS "visibility",
+                           p.status AS "status",
+                           p.recipe_id AS "recipeId",
+                           p.video_provider AS "videoProvider",
+                           p.created_at AS "createdAt"
+                    FROM post p
+                    JOIN member_account m ON m.id = p.author_member_id
+                    WHERE p.author_member_id = :targetId
+                      AND p.status = 'published'
+                      AND (
+                          p.visibility = 'public'
+                          OR (
+                              p.visibility = 'friends'
+                              AND EXISTS (
+                                  SELECT 1
+                                  FROM member_follow f1
+                                  JOIN member_follow f2
+                                    ON f1.follower_id = f2.followee_id
+                                   AND f1.followee_id = f2.follower_id
+                                  WHERE f1.follower_id = :viewerId
+                                    AND f1.followee_id = :targetId
+                              )
+                          )
+                      )
+                    ORDER BY p.created_at DESC, p.id DESC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<FeedPostRow> findOtherMemberProfilePostsFirstPage(
+            @Param("viewerId") long viewerId, @Param("targetId") long targetId, @Param("limit") int limit);
+
+    @Query(
+            value = """
+                    SELECT p.id AS "postId",
+                           p.author_member_id AS "authorId",
+                           m.display_name AS "authorDisplayName",
+                           p.body AS "body",
+                           p.visibility AS "visibility",
+                           p.status AS "status",
+                           p.recipe_id AS "recipeId",
+                           p.video_provider AS "videoProvider",
+                           p.created_at AS "createdAt"
+                    FROM post p
+                    JOIN member_account m ON m.id = p.author_member_id
+                    WHERE p.author_member_id = :targetId
+                      AND p.status = 'published'
+                      AND (
+                          p.visibility = 'public'
+                          OR (
+                              p.visibility = 'friends'
+                              AND EXISTS (
+                                  SELECT 1
+                                  FROM member_follow f1
+                                  JOIN member_follow f2
+                                    ON f1.follower_id = f2.followee_id
+                                   AND f1.followee_id = f2.follower_id
+                                  WHERE f1.follower_id = :viewerId
+                                    AND f1.followee_id = :targetId
+                              )
+                          )
+                      )
+                      AND (p.created_at, p.id) < (CAST(:cursorCreatedAt AS timestamptz), :cursorId)
+                    ORDER BY p.created_at DESC, p.id DESC
+                    LIMIT :limit
+                    """,
+            nativeQuery = true)
+    List<FeedPostRow> findOtherMemberProfilePostsAfterCursor(
+            @Param("viewerId") long viewerId,
+            @Param("targetId") long targetId,
+            @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") long cursorId,
+            @Param("limit") int limit);
+
+    @Query(
+            value = """
+                    SELECT r.id AS "id",
+                           r.title AS "title",
+                           c.id AS "cuisineId",
+                           c.name_vi AS "cuisineNameVi",
+                           c.name_en AS "cuisineNameEn"
+                    FROM recipe r
+                    JOIN cuisine c ON c.id = r.cuisine_id
+                    WHERE r.id IN (:ids) AND r.status = 'approved'
+                    """,
+            nativeQuery = true)
+    List<FeedRecipeSummaryRow> findFeedRecipeSummariesByIds(@Param("ids") Collection<String> ids);
 }

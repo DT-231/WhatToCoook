@@ -112,10 +112,10 @@ public class PostValidator {
     }
 
     public PostCursor decodeCursor(String rawCursor, List<FieldError> errors) {
-        if (rawCursor == null || rawCursor.isEmpty()) {
+        if (rawCursor == null) {
             return null;
         }
-        if (rawCursor.length() > MAX_CURSOR_LENGTH) {
+        if (rawCursor.isEmpty() || rawCursor.length() > MAX_CURSOR_LENGTH) {
             errors.add(invalidCursorError());
             return null;
         }

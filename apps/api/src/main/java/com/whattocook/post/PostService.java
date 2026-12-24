@@ -685,12 +685,7 @@ public class PostService {
     }
 
     static ErrorResponseException validationFailed(List<FieldError> errors) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Dữ liệu không hợp lệ");
-        pd.setProperty("code", "VALIDATION_FAILED");
-        pd.setProperty("errors", List.copyOf(errors));
-        ErrorResponseException ex = new ErrorResponseException(HttpStatus.BAD_REQUEST, pd, null);
-        ex.getHeaders().set(HttpHeaders.CACHE_CONTROL, AdminQuerySupport.NO_STORE);
-        return ex;
+        return PostQuerySupport.validationFailed(errors);
     }
 
     static ErrorResponseException staleVersion(MemberPostDto latest) {
@@ -715,12 +710,6 @@ public class PostService {
     }
 
     static ErrorResponseException tooManyRequests(long retryAfterSeconds) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(
-                HttpStatus.TOO_MANY_REQUESTS, "Bạn thao tác quá nhiều lần. Vui lòng thử lại sau.");
-        pd.setProperty("code", "TOO_MANY_REQUESTS");
-        ErrorResponseException ex = new ErrorResponseException(HttpStatus.TOO_MANY_REQUESTS, pd, null);
-        ex.getHeaders().set(HttpHeaders.CACHE_CONTROL, AdminQuerySupport.NO_STORE);
-        ex.getHeaders().set(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(1L, retryAfterSeconds)));
-        return ex;
+        return PostQuerySupport.tooManyRequests(retryAfterSeconds);
     }
 }

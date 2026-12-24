@@ -143,6 +143,12 @@ whattocook:
       max-tracked-keys: ${MEMBER_LOGIN_MAX_TRACKED_KEYS:50000}
     rate-limit:
       hmac-secret: ${MEMBER_COUNTER_HMAC_SECRET:local-dev-member-counter-hmac-secret-do-not-use-in-prod}
+    follow:
+      rate-limit:
+        # OPEN: Q13 — giới hạn tốc độ follow/unfollow theo member (mặc định 60/giờ)
+        max-actions-per-member: ${MEMBER_FOLLOW_RATE_LIMIT_MAX:60}
+        window: ${MEMBER_FOLLOW_RATE_LIMIT_WINDOW:1h}
+        max-tracked-members: ${MEMBER_FOLLOW_RATE_LIMIT_MAX_KEYS:50000}
   post:
     # OPEN: Q04 — độ dài tối đa văn bản thuần bài đăng cộng đồng
     body-max-length: ${POST_BODY_MAX_LENGTH:5000}

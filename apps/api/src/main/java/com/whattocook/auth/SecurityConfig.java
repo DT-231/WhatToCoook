@@ -235,7 +235,14 @@ public class SecurityConfig {
                                     "/api/member/password/forgot",
                                     "/api/member/password/reset")
                             .permitAll()
-                            .requestMatchers(HttpMethod.GET, "/api/member/me", "/api/member/posts", "/api/member/posts/*")
+                            .requestMatchers(
+                                    HttpMethod.GET,
+                                    "/api/member/me",
+                                    "/api/member/posts",
+                                    "/api/member/posts/*",
+                                    "/api/member/feed",
+                                    "/api/member/members/*/relation",
+                                    "/api/member/members/*/posts")
                             .hasRole("MEMBER")
                             .requestMatchers(
                                     HttpMethod.POST,
@@ -243,8 +250,16 @@ public class SecurityConfig {
                                     "/api/member/account/delete",
                                     "/api/member/posts")
                             .hasRole("MEMBER")
-                            .requestMatchers(HttpMethod.PUT, "/api/member/posts/*").hasRole("MEMBER")
-                            .requestMatchers(HttpMethod.DELETE, "/api/member/posts/*").hasRole("MEMBER")
+                            .requestMatchers(
+                                    HttpMethod.PUT,
+                                    "/api/member/posts/*",
+                                    "/api/member/members/*/follow")
+                            .hasRole("MEMBER")
+                            .requestMatchers(
+                                    HttpMethod.DELETE,
+                                    "/api/member/posts/*",
+                                    "/api/member/members/*/follow")
+                            .hasRole("MEMBER")
                             .anyRequest().denyAll())
                     .addFilterBefore(memberSessionFilter, SecurityContextHolderFilter.class)
                     .addFilterBefore(memberValidationFilter, AuthorizationFilter.class)

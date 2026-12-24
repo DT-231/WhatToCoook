@@ -9,7 +9,6 @@ import com.whattocook.common.AdminQuerySupport;
 import com.whattocook.common.ApiExceptionHandler.FieldError;
 import com.whattocook.common.validation.StrictJson;
 import com.whattocook.common.validation.ValidationResult;
-import com.whattocook.member.MemberPrincipal;
 import com.whattocook.recipe.RecipePublicController.RecipeDetailDto;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -51,7 +50,6 @@ public class PostMemberController {
 
     public static final int DEFAULT_MAX_REQUEST_BODY_BYTES = 262_144;
     private static final URI MEMBER_POSTS_INSTANCE = URI.create("/api/member/posts");
-    private static final Pattern POSITIVE_INTEGER = Pattern.compile("^\\d+$");
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record PostSourceInput(
@@ -169,10 +167,10 @@ public class PostMemberController {
         List<FieldError> errors = new ArrayList<>();
 
         parseMineFlag(request.getParameterValues("mine"), errors);
-        String cursor = parseSingleString(request.getParameterValues("cursor"), "cursor", errors);
-        Integer size = parseOptionalSize(request.getParameterValues("size"), errors);
+        String cursor = PostQuerySupport.parseSingleString(request.getParameterValues("cursor"), "cursor", errors);
+        Integer size = PostQuerySupport.parseOptionalSize(request.getParameterValues("size"), errors);
         if (!errors.isEmpty()) {
-            throw PostService.validationFailed(errors);
+            throw PostQuerySupport.validationFailed(errors);
         }
 
         return ResponseEntity.ok()
@@ -287,30 +285,15 @@ public class PostMemberController {
     }
 
     private static long requireMemberId(Authentication authentication) {
-        if (authentication == null || !(authentication.getPrincipal() instanceof MemberPrincipal principal)) {
-            throw new IllegalStateException("Authenticated member principal is required");
-        }
-        return principal.getMemberId();
+        return PostQuerySupport.requireMemberId(authentication);
     }
 
     private static long parsePositivePostIdOrNotFound(String rawId) {
-        Long id = parsePositiveLongOrNull(rawId);
+        Long id = PostQuerySupport.parsePositiveLongOrNull(rawId);
         if (id == null) {
             throw postNotFound();
         }
         return id;
-    }
-
-    static Long parsePositiveLongOrNull(String rawId) {
-        if (rawId == null || !POSITIVE_INTEGER.matcher(rawId).matches()) {
-            return null;
-        }
-        try {
-            long value = Long.parseLong(rawId);
-            return value > 0 ? value : null;
-        } catch (NumberFormatException ex) {
-            return null;
-        }
     }
 
     private static void parseMineFlag(String[] values, List<FieldError> errors) {
@@ -323,49 +306,6 @@ public class PostMemberController {
         }
         if (!"true".equals(values[0])) {
             errors.add(new FieldError("mine", ValidationResult.INVALID_PARAMETER, "Hiện chỉ hỗ trợ mine=true"));
-        }
-    }
-
-    private static String parseSingleString(String[] values, String field, List<FieldError> errors) {
-        if (values == null || values.length == 0) {
-            return null;
-        }
-        if (values.length > 1) {
-            errors.add(new FieldError(field, ValidationResult.INVALID_PARAMETER, "Tham số " + field + " chỉ được truyền một lần"));
-            return null;
-        }
-        return values[0];
-    }
-
-    private static Integer parseOptionalSize(String[] values, List<FieldError> errors) {
-        if (values == null || values.length == 0) {
-            return null;
-        }
-        if (values.length > 1) {
-            errors.add(new FieldError("size", ValidationResult.INVALID_PARAMETER, "Tham số size chỉ được truyền một lần"));
-            return null;
-        }
-        String raw = values[0];
-        if (raw == null || raw.isEmpty()) {
-            return null;
-        }
-        if (!Pattern.matches("^[+-]?\\d+$", raw)) {
-            errors.add(new FieldError("size", ValidationResult.INVALID_PARAMETER, "size phải là số nguyên dương"));
-            return null;
-        }
-        try {
-            int parsed = Integer.parseInt(raw);
-            if (parsed <= 0) {
-                errors.add(new FieldError("size", ValidationResult.INVALID_PARAMETER, "size phải là số nguyên dương"));
-                return null;
-            }
-            return parsed;
-        } catch (NumberFormatException ex) {
-            errors.add(new FieldError(
-                    "size",
-                    raw.startsWith("-") ? ValidationResult.INVALID_PARAMETER : ValidationResult.LIMIT_EXCEEDED,
-                    "size không hợp lệ"));
-            return null;
         }
     }
 
@@ -399,11 +339,6 @@ public class PostMemberController {
     }
 
     static ErrorResponseException postNotFound() {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Nội dung không còn khả dụng.");
-        pd.setInstance(MEMBER_POSTS_INSTANCE);
-        pd.setProperty("code", "NOT_FOUND");
-        ErrorResponseException ex = new ErrorResponseException(HttpStatus.NOT_FOUND, pd, null);
-        ex.getHeaders().set(HttpHeaders.CACHE_CONTROL, AdminQuerySupport.NO_STORE);
-        return ex;
+        return PostQuerySupport.notFound(MEMBER_POSTS_INSTANCE, "Nội dung không còn khả dụng.");
     }
 }

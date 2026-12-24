@@ -108,7 +108,11 @@ class PostValidatorTest {
             assertThat(badErrors).extracting(FieldError::code).containsExactly(INVALID_PARAMETER);
         }
 
-        for (String badCursor : List.of("not-base64!", "   ", "YWJj", "eyJ0IjoxfQ", "a".repeat(129))) {
+        List<FieldError> nullErrors = new ArrayList<>();
+        assertThat(validator.decodeCursor(null, nullErrors)).isNull();
+        assertThat(nullErrors).isEmpty();
+
+        for (String badCursor : List.of("", " ", "not-base64!", "   ", "YWJj", "eyJ0IjoxfQ", "a".repeat(129))) {
             List<FieldError> badErrors = new ArrayList<>();
             assertThat(validator.decodeCursor(badCursor, badErrors)).isNull();
             assertThat(badErrors).extracting(FieldError::field).containsExactly("cursor");
