@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ReactionBar } from '@/components/community/ReactionBar';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { FollowButton } from '@/components/community/FollowButton';
@@ -332,6 +333,7 @@ export function PostDetailView({
         </p>
 
         <PostVideoBlock video={video} m={m} />
+        <ReactionBar postId={postId} locale={locale} m={m} />
 
         {recipe && (
           <div

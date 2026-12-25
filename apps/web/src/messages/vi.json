@@ -629,6 +629,14 @@
       "emptyDescription": "Quay lại cộng đồng để khám phá thêm nhiều bài viết khác.",
       "loadingAria": "Đang tải bài viết của người nấu",
       "backToCommunity": "← Cộng đồng"
+    },
+    "reactions": {
+      "label": "Cảm xúc",
+      "like": "Thích",
+      "love": "Yêu thích",
+      "yum": "Ngon quá",
+      "wow": "Ồ",
+      "login": "Đăng nhập để thả cảm xúc"
     }
   },
   "admin": {

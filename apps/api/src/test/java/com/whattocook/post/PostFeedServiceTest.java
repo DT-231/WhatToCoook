@@ -43,6 +43,7 @@ class PostFeedServiceTest {
                 mock(PostRepository.class),
                 mock(MemberFollowRepository.class),
                 new PostValidator(),
+                mock(PostReactionService.class),
                 20,
                 50);
 

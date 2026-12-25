@@ -629,6 +629,14 @@
       "emptyDescription": "Return to Community to discover more posts.",
       "loadingAria": "Loading cook posts",
       "backToCommunity": "← Community"
+    },
+    "reactions": {
+      "label": "Reactions",
+      "like": "Like",
+      "love": "Love",
+      "yum": "Yum",
+      "wow": "Wow",
+      "login": "Sign in to react"
     }
   },
   "admin": {

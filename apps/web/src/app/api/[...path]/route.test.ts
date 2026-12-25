@@ -27,6 +27,83 @@ describe('/api/[...path] narrow same-origin proxy', () => {
     }
   });
 
+  it.each([undefined, '1024'])('forwards a valid 1024-byte reaction (length %s)', async length => {
+    const upstream = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({}));
+    globalThis.fetch = upstream;
+    const headers = new Headers({ 'content-type': 'application/json' });
+    if (length !== undefined) headers.set('content-length', length);
+    const body = '{"kind":"like"}'.padEnd(1024);
+    const res = await PUT(new NextRequest('http://localhost:3000/api/member/posts/1/reaction', { method: 'PUT', headers, body }), { params: Promise.resolve({ path: ['member', 'posts', '1', 'reaction'] }) });
+    expect(res.status).toBe(200);
+    expect(Buffer.from(upstream.mock.calls[0][1]?.body as ArrayBuffer).toString()).toBe(body);
+  });
+
+  it.each([
+    [1025, '1025', 413], [1025, undefined, 413],
+    [2 * 1024 * 1024, '2097152', 413], [2 * 1024 * 1024, undefined, 413],
+    [1025, '1', 413], [14, 'garbage', 400], [14, '-1', 400],
+    [14, '1.5', 400], [14, '1e3', 400], [14, '1, 1', 400],
+  ])('rejects reaction size %s / length %s with %s', async (size, length, status) => {
+    const upstream = vi.fn();
+    globalThis.fetch = upstream;
+    const cancel = vi.fn();
+    let offset = 0;
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+      if (offset >= size) return controller.close();
+      const count = Math.min(512, size - offset);
+      controller.enqueue(new Uint8Array(count));
+      offset += count;
+    });
+    const stream = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+    const headers = new Headers();
+    if (length !== undefined) headers.set('content-length', length);
+    const request = new NextRequest('http://localhost:3000/api/member/posts/1/reaction', { method: 'PUT', headers, body: stream, duplex: 'half' } as ConstructorParameters<typeof NextRequest>[1]);
+    const res = await PUT(request, { params: Promise.resolve({ path: ['member', 'posts', '1', 'reaction'] }) });
+    expect(res.status).toBe(status);
+    expect(res.headers.get('content-type')).toContain('application/problem+json');
+    expect(await res.json()).toMatchObject({ type: 'about:blank', status, code: status === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST' });
+    expect(upstream).not.toHaveBeenCalled();
+    if (length !== undefined && length !== '1') expect(pull).not.toHaveBeenCalled();
+    else {
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(offset).toBeLessThanOrEqual(1536);
+    }
+  });
+
+  it.each([
+    ['POST', 'member/posts', 262144], ['PUT', 'member/posts/1', 262144],
+    ['POST', 'public/events/view', 4096],
+  ])('bounds %s %s at %s bytes', async (method, path, limit) => {
+    const upstream = vi.fn(async () => Response.json({}));
+    globalThis.fetch = upstream;
+    for (const size of [limit, limit + 1]) {
+      const request = new NextRequest(`http://localhost:3000/api/${path}`, { method, body: ' '.repeat(size) });
+      const response = await (method === 'POST' ? POST : PUT)(request, { params: Promise.resolve({ path: path.split('/') }) });
+      expect(response.status).toBe(size === limit ? 200 : 413);
+    }
+    expect(upstream).toHaveBeenCalledOnce();
+  });
+
+  it('allows only exact reaction routes and strips public credentials', async () => {
+    const upstream = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ counts: {}, total: 0 }));
+    globalThis.fetch = upstream;
+    for (const path of ['public/posts/1/reactions', 'member/posts/1/reactions']) {
+      const res = await GET(new NextRequest(`http://localhost:3000/api/${path}`, { headers: { cookie: 'WTC_MEMBER_SESSION=secret', authorization: 'Bearer secret' } }), { params: Promise.resolve({ path: path.split('/') }) });
+      expect(res.status).toBe(200);
+    }
+    const publicHeaders = new Headers(upstream.mock.calls[0]?.[1]?.headers);
+    expect(publicHeaders.has('cookie')).toBe(false);
+    expect(publicHeaders.has('authorization')).toBe(false);
+    for (const body of [{ kind: ['like'] }, { kind: 'bad' }, { kind: 'like', extra: true }, null]) {
+      const res = await PUT(new NextRequest('http://localhost:3000/api/member/posts/1/reaction', { method: 'PUT', headers: { origin: 'http://localhost:3000', 'content-type': 'application/json' }, body: JSON.stringify(body) }), { params: Promise.resolve({ path: ['member', 'posts', '1', 'reaction'] }) });
+      expect(res.status).toBe(400);
+    }
+    for (const path of ['member/posts/01/reaction', 'member/posts/1/reactions', 'public/posts/1/reaction', 'member/posts/1/reaction/extra']) {
+      const res = await PUT(new NextRequest(`http://localhost:3000/api/${path}`, { method: 'PUT', headers: { origin: 'http://localhost:3000', 'content-type': 'application/json' }, body: '{"kind":"like"}' }), { params: Promise.resolve({ path: path.split('/') }) });
+      expect(res.status).toBe(404);
+    }
+  });
+
   it('forwards /api/auth/* and /api/admin/* with cookies, CSRF, Set-Cookie, and strips X-Forwarded-*', async () => {
     let capturedUrl = '';
     let capturedHeaders = new Headers();

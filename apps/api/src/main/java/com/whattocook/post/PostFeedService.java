@@ -39,6 +39,7 @@ public class PostFeedService {
 
     public static final int MAX_EXCERPT_CODE_POINTS = 280;
 
+    private final PostReactionService reactions;
     private final PostRepository posts;
     private final MemberFollowRepository follows;
     private final PostValidator postValidator;
@@ -50,11 +51,13 @@ public class PostFeedService {
             PostRepository posts,
             MemberFollowRepository follows,
             PostValidator postValidator,
+            PostReactionService reactions,
             @Value("${whattocook.post.list.default-size:20}") int defaultListSize,
             @Value("${whattocook.post.list.max-size:50}") int maxListSize) {
         if (defaultListSize <= 0 || maxListSize < defaultListSize) {
             throw new IllegalArgumentException("Cấu hình kích thước trang dòng bài không hợp lệ");
         }
+        this.reactions = reactions;
         this.posts = posts;
         this.follows = follows;
         this.postValidator = postValidator;
@@ -169,22 +172,25 @@ public class PostFeedService {
         }
         Map<String, FeedRecipeDto> recipeMap = loadRecipeSummaries(recipeIds);
 
+        Map<Long, ReactionSummaryDto> reactionMap = reactions.batch(pageRows.stream()
+                .filter(r -> PostStatus.PUBLISHED.dbValue().equals(r.getStatus()))
+                .map(FeedPostRow::getPostId).toList());
         List<T> items = new ArrayList<>(pageRows.size());
         for (FeedPostRow row : pageRows) {
             FeedRecipeDto recipe = PostStatus.PUBLISHED.dbValue().equals(row.getStatus()) && row.getRecipeId() != null
                     ? recipeMap.get(row.getRecipeId())
                     : null;
-            items.add(mapper.map(row, recipe));
+            items.add(mapper.map(row, recipe, reactionMap.get(row.getPostId())));
         }
         return new FeedPageResponse<>(items, nextCursor, hasMore);
     }
 
     @FunctionalInterface
     private interface RowMapper<T> {
-        T map(FeedPostRow row, FeedRecipeDto recipe);
+        T map(FeedPostRow row, FeedRecipeDto recipe, ReactionSummaryDto reactions);
     }
 
-    private PublicFeedItemDto toPublicItem(FeedPostRow row, FeedRecipeDto recipe) {
+    private PublicFeedItemDto toPublicItem(FeedPostRow row, FeedRecipeDto recipe, ReactionSummaryDto reactions) {
         return new PublicFeedItemDto(
                 row.getPostId(),
                 new FeedAuthorDto(row.getAuthorId(), row.getAuthorDisplayName()),
@@ -192,10 +198,10 @@ public class PostFeedService {
                 row.getCreatedAt(),
                 recipe != null,
                 recipe,
-                toVideoFlag(row.getVideoProvider()));
+                toVideoFlag(row.getVideoProvider()), reactions == null ? null : reactions.publicSummary());
     }
 
-    private MemberFeedItemDto toMemberItem(FeedPostRow row, FeedRecipeDto recipe) {
+    private MemberFeedItemDto toMemberItem(FeedPostRow row, FeedRecipeDto recipe, ReactionSummaryDto reactions) {
         boolean hidden = PostStatus.HIDDEN.dbValue().equals(row.getStatus());
         return new MemberFeedItemDto(
                 row.getPostId(),
@@ -207,7 +213,7 @@ public class PostFeedService {
                 row.getCreatedAt(),
                 !hidden && recipe != null,
                 hidden ? null : recipe,
-                hidden ? null : toVideoFlag(row.getVideoProvider()));
+                hidden ? null : toVideoFlag(row.getVideoProvider()), reactions == null ? null : reactions.publicSummary());
     }
 
     private static FeedVideoDto toVideoFlag(String rawProvider) {

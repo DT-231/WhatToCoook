@@ -240,6 +240,7 @@ public class SecurityConfig {
                                     "/api/member/me",
                                     "/api/member/posts",
                                     "/api/member/posts/*",
+                                    "/api/member/posts/*/reactions",
                                     "/api/member/feed",
                                     "/api/member/members/*/relation",
                                     "/api/member/members/*/posts")
@@ -253,12 +254,14 @@ public class SecurityConfig {
                             .requestMatchers(
                                     HttpMethod.PUT,
                                     "/api/member/posts/*",
-                                    "/api/member/members/*/follow")
+                                    "/api/member/members/*/follow",
+                                    "/api/member/posts/*/reaction")
                             .hasRole("MEMBER")
                             .requestMatchers(
                                     HttpMethod.DELETE,
                                     "/api/member/posts/*",
-                                    "/api/member/members/*/follow")
+                                    "/api/member/members/*/follow",
+                                    "/api/member/posts/*/reaction")
                             .hasRole("MEMBER")
                             .anyRequest().denyAll())
                     .addFilterBefore(memberSessionFilter, SecurityContextHolderFilter.class)
