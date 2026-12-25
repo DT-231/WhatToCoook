@@ -52,7 +52,7 @@ class PostMemberControllerTest {
         exactReq.setContent(exact128);
 
         MemberPostDto dto = new MemberPostDto(
-                10L, true, "Chef", "ok", "public", "published", null, null, null, 0L, Instant.now(), Instant.now());
+                10L, true, 1L, "Chef", "ok", "public", "published", null, null, null, 0L, Instant.now(), Instant.now());
         when(postService.createPost(eq(1L), any())).thenReturn(dto);
 
         var response = controller.createPost(exactReq, auth);

@@ -52,6 +52,7 @@ export type UpdatePostRequest = {
 export type MemberPostDto = {
   id: number;
   isAuthor: boolean;
+  authorId: number;
   authorDisplayName: string | null;
   body: string | null;
   visibility: PostVisibility;
@@ -72,6 +73,7 @@ export type MemberPostListResponse = {
 
 export type PublicPostDto = {
   id: number;
+  authorId: number;
   authorDisplayName: string | null;
   body: string;
   visibility: 'public';

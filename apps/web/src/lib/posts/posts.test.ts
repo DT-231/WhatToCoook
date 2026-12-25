@@ -134,6 +134,7 @@ describe('posts validation and helpers', () => {
     const post: MemberPostDto = {
       id: 7,
       isAuthor: true,
+      authorId: 101,
       authorDisplayName: 'Linh',
       body: 'Bữa tối nhanh gọn',
       visibility: 'friends',
@@ -192,6 +193,7 @@ describe('PostDetailView plain-text XSS safety', () => {
           locale: 'vi',
           m,
           postId: 10,
+          authorId: 101,
           authorDisplayName: 'Linh <script>x</script>',
           body: maliciousBody,
           visibility: 'public',
@@ -226,6 +228,7 @@ describe('PostDetailPage SSR privacy, noindex, and uniform 404', () => {
           return new Response(
             JSON.stringify({
               id: 1,
+              authorId: 101,
               authorDisplayName: 'Linh',
               body: 'Công khai mọi người xem',
               visibility: 'public',
@@ -245,6 +248,7 @@ describe('PostDetailPage SSR privacy, noindex, and uniform 404', () => {
             JSON.stringify({
               id: 2,
               isAuthor: true,
+              authorId: 101,
               authorDisplayName: 'Linh',
               body: privateSecret,
               visibility: 'private',
@@ -323,6 +327,7 @@ describe('posts client CSRF and 409 latest extraction', () => {
             JSON.stringify({
               id: 55,
               isAuthor: true,
+              authorId: 101,
               authorDisplayName: 'Linh',
               body: 'Bài mới',
               visibility: 'public',
@@ -346,6 +351,7 @@ describe('posts client CSRF and 409 latest extraction', () => {
               latest: {
                 id: 55,
                 isAuthor: true,
+                authorId: 101,
                 authorDisplayName: 'Linh',
                 body: 'Bản mới từ tab khác',
                 visibility: 'friends',
@@ -471,6 +477,7 @@ describe('Trust boundary malformed post DTO rejection', () => {
   const validMemberBase: MemberPostDto = {
     id: 12,
     isAuthor: true,
+    authorId: 101,
     authorDisplayName: 'Linh',
     body: 'Nội dung hợp lệ',
     visibility: 'public',
@@ -512,6 +519,7 @@ describe('Trust boundary malformed post DTO rejection', () => {
     expect(
       isValidPublicPostDto({
         id: 1,
+        authorId: 101,
         authorDisplayName: 'Linh',
         body: 'Công khai',
         visibility: 'public',
@@ -524,6 +532,20 @@ describe('Trust boundary malformed post DTO rejection', () => {
     expect(
       isValidPublicPostDto({
         id: 1,
+        authorDisplayName: 'Linh',
+        body: 'Công khai',
+        visibility: 'public',
+        recipe: null,
+        video: null,
+        createdAt: '2026-12-23T09:00:00Z',
+        updatedAt: '2026-12-23T09:00:00Z',
+      }),
+    ).toBe(false);
+    expect(isValidMemberPostDto({ ...validMemberBase, authorId: 0 })).toBe(false);
+    expect(
+      isValidPublicPostDto({
+        id: 1,
+        authorId: 101,
         authorDisplayName: 'Linh',
         body: 'Công khai',
         visibility: 'public',
@@ -603,6 +625,8 @@ describe('T34 video URL preview, embed builder, and click-to-load render', () =>
     for (const bad of [
       'http://www.youtube.com/watch?v=dQw4w9WgXcQ',
       'https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ',
+      'https://xn--yutube-9za.com/watch?v=dQw4w9WgXcQ',
+      'https://www.xn--yutube-9za.com/watch?v=dQw4w9WgXcQ',
       'https://user@youtube.com/watch?v=dQw4w9WgXcQ',
       'https://www.youtube.com:8443/watch?v=dQw4w9WgXcQ',
       'javascript:alert(1)',

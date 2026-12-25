@@ -43,6 +43,7 @@ const MEMBER_COOKIE_NAMES = new Set(['WTC_MEMBER_SESSION', 'WTC_MEMBER_XSRF']);
 type QueryParamSpec = readonly [key: string, validate: (value: string) => boolean];
 
 const ALLOWED_MEMBER_POST_ID_METHODS = new Set(['GET', 'PUT', 'DELETE']);
+const ALLOWED_MEMBER_FOLLOW_METHODS = new Set(['PUT', 'DELETE']);
 const EMPTY_QUERY_CONTRACT: readonly QueryParamSpec[] = [];
 const MEMBER_POSTS_LIST_QUERY_CONTRACT: readonly QueryParamSpec[] = [
   ['mine', (value) => value === 'true'],
@@ -50,6 +51,12 @@ const MEMBER_POSTS_LIST_QUERY_CONTRACT: readonly QueryParamSpec[] = [
   // Base64url không đệm khớp PostValidator.encodeCursor trong T32
   ['cursor', (value) => /^[A-Za-z0-9_-]{1,256}$/.test(value)],
 ];
+const FEED_QUERY_CONTRACT: readonly QueryParamSpec[] = [
+  ['size', (value) => /^[1-9][0-9]{0,2}$/.test(value) && Number(value) <= 100],
+  // Base64url không đệm khớp PostValidator.encodeCursor trong T32/T35
+  ['cursor', (value) => /^[A-Za-z0-9_-]{1,256}$/.test(value)],
+];
+const PUBLIC_FEED_FORWARDED_REQ_HEADERS = ['accept', 'accept-language', 'user-agent'] as const;
 const MAX_EXACT_QUERY_LENGTH = 512;
 const MAX_EXACT_QUERY_KEY_LENGTH = 64;
 const MAX_EXACT_QUERY_VALUE_LENGTH = 256;
@@ -76,8 +83,38 @@ function isExactAllowedMemberEndpoint(method: string, segments: string[]): boole
     }
     return false;
   }
+  if (segments[1] === 'feed') {
+    return segments.length === 2 && method === 'GET';
+  }
+  if (segments[1] === 'members') {
+    if (segments.length !== 4 || !isPositiveIntegerSegment(segments[2])) {
+      return false;
+    }
+    if (segments[3] === 'posts' || segments[3] === 'relation') {
+      return method === 'GET';
+    }
+    if (segments[3] === 'follow') {
+      return ALLOWED_MEMBER_FOLLOW_METHODS.has(method);
+    }
+    return false;
+  }
   const subPath = segments.slice(1).join('/');
   return ALLOWED_MEMBER_ENDPOINTS.has(`${method}:${subPath}`);
+}
+
+function isExactPublicFeedEndpoint(method: string, segments: string[]): boolean {
+  if (method !== 'GET' || segments[0] !== 'public') {
+    return false;
+  }
+  if (segments.length === 2 && segments[1] === 'feed') {
+    return true;
+  }
+  return (
+    segments.length === 4 &&
+    segments[1] === 'members' &&
+    isPositiveIntegerSegment(segments[2]) &&
+    segments[3] === 'posts'
+  );
 }
 
 function filterMemberCookieHeader(rawCookie: string | null): string | null {
@@ -457,24 +494,34 @@ async function handleProxy(
   }
 
   const exactPublicViewEvent = isExactPublicViewEvent(method, segments);
+  const exactPublicFeed = isExactPublicFeedEndpoint(method, segments);
   const exactMemberEndpoint = isExactAllowedMemberEndpoint(method, segments);
   const isAuthPrefix = segments.length >= 2 && segments[0] === 'auth';
   const isAdminPrefix = segments.length >= 2 && segments[0] === 'admin';
-  const isAllowedRoute = isAuthPrefix || isAdminPrefix || exactPublicViewEvent || exactMemberEndpoint;
+  const isAllowedRoute =
+    isAuthPrefix || isAdminPrefix || exactPublicViewEvent || exactPublicFeed || exactMemberEndpoint;
   if (!isAllowedRoute) {
     return problemResponse(404, 'Not Found', 'NOT_FOUND', 'Không tìm thấy endpoint.');
   }
 
   let forwardSearch = '';
-  if (exactMemberEndpoint || exactPublicViewEvent || isAuthPrefix) {
+  if (exactMemberEndpoint || exactPublicViewEvent || exactPublicFeed || isAuthPrefix) {
     const isMemberPostsList =
       exactMemberEndpoint &&
       method === 'GET' &&
       segments.length === 2 &&
       segments[1] === 'posts';
+    const isCursorFeedList =
+      exactPublicFeed ||
+      (exactMemberEndpoint &&
+        method === 'GET' &&
+        ((segments.length === 2 && segments[1] === 'feed') ||
+          (segments.length === 4 && segments[1] === 'members' && segments[3] === 'posts')));
     const queryContract = isMemberPostsList
       ? MEMBER_POSTS_LIST_QUERY_CONTRACT
-      : EMPTY_QUERY_CONTRACT;
+      : isCursorFeedList
+        ? FEED_QUERY_CONTRACT
+        : EMPTY_QUERY_CONTRACT;
     const queryCheck = validateExactRouteQuery(request, queryContract);
     if (!queryCheck.ok) {
       return queryCheck.response;
@@ -510,14 +557,25 @@ async function handleProxy(
     upstreamUrl.pathname.startsWith('/api/auth/') ||
     upstreamUrl.pathname.startsWith('/api/admin/') ||
     (exactMemberEndpoint && upstreamUrl.pathname.startsWith('/api/member/')) ||
+    (exactPublicFeed &&
+      (upstreamUrl.pathname === '/api/public/feed' ||
+        /^\/api\/public\/members\/[1-9]\d{0,18}\/posts$/.test(upstreamUrl.pathname))) ||
     (method === 'POST' && upstreamUrl.pathname === '/api/public/events/view');
   if (upstreamUrl.origin !== upstreamBase.origin || !isAllowedUpstreamPath) {
     return problemResponse(400, 'Bad Request', 'BAD_REQUEST', 'Đích proxy không hợp lệ.');
   }
 
   // SEC-31 & SEC-55: chỉ chuyển allowlist header cần thiết; KHÔNG chuyển Host hay X-Forwarded-* do client đặt
+  // Route public GET tuyệt đối không chuyển cookie hay Authorization.
   const upstreamHeaders = new Headers();
-  if (exactMemberEndpoint) {
+  if (exactPublicFeed) {
+    for (const name of PUBLIC_FEED_FORWARDED_REQ_HEADERS) {
+      const val = request.headers.get(name);
+      if (val !== null) {
+        upstreamHeaders.set(name, val);
+      }
+    }
+  } else if (exactMemberEndpoint) {
     for (const name of MEMBER_FORWARDED_REQ_HEADERS) {
       const val = request.headers.get(name);
       if (val !== null) {
@@ -592,20 +650,22 @@ async function handleProxy(
       responseHeaders.set(name, val);
     }
   }
-  const setCookies =
-    typeof upstreamRes.headers.getSetCookie === 'function'
-      ? upstreamRes.headers.getSetCookie()
-      : [];
-  if (setCookies.length > 0) {
-    for (const cookie of setCookies) {
-      if (!exactMemberEndpoint || isMemberSetCookie(cookie)) {
-        responseHeaders.append('Set-Cookie', cookie);
+  if (!exactPublicFeed) {
+    const setCookies =
+      typeof upstreamRes.headers.getSetCookie === 'function'
+        ? upstreamRes.headers.getSetCookie()
+        : [];
+    if (setCookies.length > 0) {
+      for (const cookie of setCookies) {
+        if (!exactMemberEndpoint || isMemberSetCookie(cookie)) {
+          responseHeaders.append('Set-Cookie', cookie);
+        }
       }
-    }
-  } else {
-    const rawSetCookie = upstreamRes.headers.get('set-cookie');
-    if (rawSetCookie && (!exactMemberEndpoint || isMemberSetCookie(rawSetCookie))) {
-      responseHeaders.append('Set-Cookie', rawSetCookie);
+    } else {
+      const rawSetCookie = upstreamRes.headers.get('set-cookie');
+      if (rawSetCookie && (!exactMemberEndpoint || isMemberSetCookie(rawSetCookie))) {
+        responseHeaders.append('Set-Cookie', rawSetCookie);
+      }
     }
   }
   responseHeaders.set('Cache-Control', 'no-store');

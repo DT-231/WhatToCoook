@@ -174,12 +174,17 @@ export function extractStable404Headers(headers: Record<string, string>): Record
   return normalized;
 }
 
-export function normalizeRscRecords(rscStream: string, postId: string | number): string[] {
+export function normalizeRscRecords(
+  rscStream: string,
+  postId: string | number,
+  segment: 'posts' | 'members' = 'posts',
+): string[] {
   const idStr = String(postId);
   const routeNormalized = rscStream
     .replaceAll(`{"n":"id","t":"d","k":"${idStr}","s":["new"]}`, '{"n":"id","t":"d","k":"_ID_","s":["new"]}')
-    .replaceAll(`["","vi","posts","${idStr}"]`, '["","vi","posts","_ID_"]')
-    .replaceAll(`["","en","posts","${idStr}"]`, '["","en","posts","_ID_"]');
+    .replaceAll(`{"n":"id","t":"d","k":"${idStr}","s":[]}`, '{"n":"id","t":"d","k":"_ID_","s":[]}')
+    .replaceAll(`["","vi","${segment}","${idStr}"]`, `["","vi","${segment}","_ID_"]`)
+    .replaceAll(`["","en","${segment}","${idStr}"]`, `["","en","${segment}","_ID_"]`);
 
   const lines = routeNormalized.split('\n').filter((line) => line.length > 0);
   const definedChunkIds = new Set<string>();
@@ -209,6 +214,7 @@ export function normalize404Response(input: {
   headers: Record<string, string>;
   html: string;
   postId: string | number;
+  segment?: 'posts' | 'members';
 }): Normalized404Response {
   const { staticHtml, rscPayloads } = splitFlightScripts(input.html);
 
@@ -216,7 +222,7 @@ export function normalize404Response(input: {
     status: input.status,
     headers: extractStable404Headers(input.headers),
     staticHtml,
-    rscRecords: normalizeRscRecords(rscPayloads.join(''), input.postId),
+    rscRecords: normalizeRscRecords(rscPayloads.join(''), input.postId, input.segment ?? 'posts'),
   };
 }
 

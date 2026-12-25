@@ -24,6 +24,8 @@ describe('Header and Footer member entrypoints and omission of unimplemented ite
 
       expect(headerHtml).toContain(`href="/${locale}"`);
       expect(headerHtml).toContain(`✓ ${m.nav.findRecipes}`);
+      expect(headerHtml).toContain(`href="/${locale}/community"`);
+      expect(headerHtml).toContain(m.nav.community);
       expect(headerHtml).toContain(`href="/${locale}/my-posts"`);
       expect(headerHtml).toContain(`href="/${locale}/posts/new"`);
       expect(headerHtml).toContain(`href="/${locale}/login"`);
@@ -32,12 +34,14 @@ describe('Header and Footer member entrypoints and omission of unimplemented ite
       expect(headerHtml).not.toContain('aria-disabled');
       expect(headerHtml).not.toContain('disabled=');
       expect(headerHtml).not.toContain('/admin');
-      expect(headerHtml).not.toMatch(/Khám phá|Discover|Thông báo|Notifications|Đăng công thức/i);
+      expect(headerHtml).not.toMatch(/Thông báo|Notifications|Đăng công thức/i);
 
       expect(footerHtml).toContain(`href="/${locale}"`);
       expect(footerHtml).toContain(m.app.footerRecipesHeading);
       expect(footerHtml).toContain(m.app.footerFindRecipes);
       expect(footerHtml).toContain(m.app.footerCommunityHeading);
+      expect(footerHtml).toContain(`href="/${locale}/community"`);
+      expect(footerHtml).toContain(m.app.footerCommunityFeed);
       expect(footerHtml).toContain(`href="/${locale}/my-posts"`);
       expect(footerHtml).toContain(`href="/${locale}/posts/new"`);
       expect(footerHtml).toContain(m.app.footerAccountHeading);
@@ -49,7 +53,7 @@ describe('Header and Footer member entrypoints and omission of unimplemented ite
       expect(footerHtml).not.toContain('disabled=');
       expect(footerHtml).not.toContain('/admin');
       expect(footerHtml).not.toMatch(
-        /Khám phá|Discover|Góp ý|Feedback|Chính sách|Content policy|Điều khoản|Terms|Quyền riêng tư|Privacy|Đăng công thức/i,
+        /Góp ý|Feedback|Chính sách|Content policy|Điều khoản|Terms|Quyền riêng tư|Privacy|Đăng công thức/i,
       );
     },
   );

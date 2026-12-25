@@ -1054,4 +1054,203 @@ describe('/api/[...path] narrow same-origin proxy', () => {
       'http://127.0.0.1:18080/api/member/posts?mine=true&size=3',
     ]);
   });
+
+  it('T35b: opens exactly 5 member + 2 public routes, strips Cookie/Authorization on public GETs, and rejects bad IDs/queries/methods before upstream', async () => {
+    const captured: Array<{ method: string; url: string; headers: Headers }> = [];
+    const spyFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      captured.push({
+        method: init?.method ?? 'GET',
+        url: String(input),
+        headers: new Headers(init?.headers),
+      });
+      const resHeaders = new Headers({ 'Content-Type': 'application/json' });
+      resHeaders.append('Set-Cookie', 'WTC_MEMBER_SESSION=keep-for-member; Path=/');
+      return new Response(init?.method === 'PUT' || init?.method === 'DELETE' ? null : JSON.stringify({ items: [], nextCursor: null, hasMore: false }), {
+        status: init?.method === 'PUT' || init?.method === 'DELETE' ? 204 : 200,
+        headers: resHeaders,
+      });
+    });
+    globalThis.fetch = spyFetch as unknown as typeof fetch;
+
+    const memberHeaders = {
+      host: 'localhost:3000',
+      origin: 'http://localhost:3000',
+      cookie: 'JSESSIONID=admin; WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=xsrf1',
+      authorization: 'Bearer secret-auth',
+      'x-member-xsrf-token': 'xsrf1',
+      'x-xsrf-token': 'admin-xsrf',
+    };
+
+    // 1. Public GET routes: open + canonicalized query + ZERO cookie/Authorization/CSRF/Set-Cookie forwarding
+    const pubFeedRes = await GET(
+      new NextRequest('http://localhost:3000/api/public/feed?cursor=cur_1&size=20', {
+        headers: memberHeaders,
+      }),
+      { params: Promise.resolve({ path: ['public', 'feed'] }) },
+    );
+    expect(pubFeedRes.status).toBe(200);
+    expect(pubFeedRes.headers.getSetCookie()).toEqual([]);
+    expect(captured[0]?.url).toBe('http://127.0.0.1:18080/api/public/feed?size=20&cursor=cur_1');
+    expect(captured[0]?.headers.get('cookie')).toBeNull();
+    expect(captured[0]?.headers.get('authorization')).toBeNull();
+    expect(captured[0]?.headers.get('x-member-xsrf-token')).toBeNull();
+    expect(captured[0]?.headers.get('x-xsrf-token')).toBeNull();
+
+    const pubMemberPostsRes = await GET(
+      new NextRequest('http://localhost:3000/api/public/members/42/posts?size=10', {
+        headers: memberHeaders,
+      }),
+      { params: Promise.resolve({ path: ['public', 'members', '42', 'posts'] }) },
+    );
+    expect(pubMemberPostsRes.status).toBe(200);
+    expect(pubMemberPostsRes.headers.getSetCookie()).toEqual([]);
+    expect(captured[1]?.url).toBe('http://127.0.0.1:18080/api/public/members/42/posts?size=10');
+    expect(captured[1]?.headers.get('cookie')).toBeNull();
+    expect(captured[1]?.headers.get('authorization')).toBeNull();
+
+    // 2. Five member routes: allowed with member-only cookie isolation
+    const memberFeedRes = await GET(
+      new NextRequest('http://localhost:3000/api/member/feed?cursor=abc&size=15', {
+        headers: memberHeaders,
+      }),
+      { params: Promise.resolve({ path: ['member', 'feed'] }) },
+    );
+    expect(memberFeedRes.status).toBe(200);
+    expect(captured[2]?.url).toBe('http://127.0.0.1:18080/api/member/feed?size=15&cursor=abc');
+    expect(captured[2]?.headers.get('cookie')).toBe('WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=xsrf1');
+
+    const memberPostsRes = await GET(
+      new NextRequest('http://localhost:3000/api/member/members/42/posts?size=5', {
+        headers: memberHeaders,
+      }),
+      { params: Promise.resolve({ path: ['member', 'members', '42', 'posts'] }) },
+    );
+    expect(memberPostsRes.status).toBe(200);
+    expect(captured[3]?.url).toBe('http://127.0.0.1:18080/api/member/members/42/posts?size=5');
+
+    const relRes = await GET(
+      new NextRequest('http://localhost:3000/api/member/members/42/relation', {
+        headers: memberHeaders,
+      }),
+      { params: Promise.resolve({ path: ['member', 'members', '42', 'relation'] }) },
+    );
+    expect(relRes.status).toBe(200);
+    expect(captured[4]?.url).toBe('http://127.0.0.1:18080/api/member/members/42/relation');
+
+    const putFollowRes = await PUT(
+      new NextRequest('http://localhost:3000/api/member/members/42/follow', {
+        method: 'PUT',
+        headers: memberHeaders,
+      }),
+      { params: Promise.resolve({ path: ['member', 'members', '42', 'follow'] }) },
+    );
+    expect(putFollowRes.status).toBe(204);
+    expect(captured[5]?.method).toBe('PUT');
+
+    const delFollowRes = await DELETE(
+      new NextRequest('http://localhost:3000/api/member/members/42/follow', {
+        method: 'DELETE',
+        headers: memberHeaders,
+      }),
+      { params: Promise.resolve({ path: ['member', 'members', '42', 'follow'] }) },
+    );
+    expect(delFollowRes.status).toBe(204);
+    expect(captured[6]?.method).toBe('DELETE');
+
+    // 3. Rejections BEFORE upstream: bad query edges, disallowed public profile route, bad IDs, wrong methods
+    spyFetch.mockClear();
+    const badQueryCases = [
+      GET(
+        new NextRequest('http://localhost:3000/api/public/feed?cursor=', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'feed'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/public/feed?size=', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'feed'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/public/feed?&&', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'feed'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/public/feed?mine=true', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'feed'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/public/feed?size=101', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'feed'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/public/members/42/posts?cursor=', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'members', '42', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/feed?size=0', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['member', 'feed'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/members/42/posts?unknown=1', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['member', 'members', '42', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/members/42/relation?foo=1', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['member', 'members', '42', 'relation'] }) },
+      ),
+      PUT(
+        new NextRequest('http://localhost:3000/api/member/members/42/follow?foo=1', {
+          method: 'PUT',
+          headers: memberHeaders,
+        }),
+        { params: Promise.resolve({ path: ['member', 'members', '42', 'follow'] }) },
+      ),
+    ];
+    for (const r of await Promise.all(badQueryCases)) {
+      expect(r.status).toBe(400);
+      expect(((await r.json()) as { code?: string }).code).toBe('INVALID_QUERY');
+    }
+
+    const badRouteOrMethodCases = [
+      GET(
+        new NextRequest('http://localhost:3000/api/public/members/42', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'members', '42'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/public/members/0/posts', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'members', '0', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/public/members/01/posts', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'members', '01', 'posts'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/public/members/abc/posts', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'members', 'abc', 'posts'] }) },
+      ),
+      POST(
+        new NextRequest('http://localhost:3000/api/public/feed', { method: 'POST', headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['public', 'feed'] }) },
+      ),
+      POST(
+        new NextRequest('http://localhost:3000/api/member/feed', { method: 'POST', headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['member', 'feed'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/members/42/follow', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['member', 'members', '42', 'follow'] }) },
+      ),
+      POST(
+        new NextRequest('http://localhost:3000/api/member/members/42/follow', { method: 'POST', headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['member', 'members', '42', 'follow'] }) },
+      ),
+      GET(
+        new NextRequest('http://localhost:3000/api/member/members/9223372036854775808/relation', { headers: memberHeaders }),
+        { params: Promise.resolve({ path: ['member', 'members', '9223372036854775808', 'relation'] }) },
+      ),
+    ];
+    for (const r of await Promise.all(badRouteOrMethodCases)) {
+      expect([400, 404]).toContain(r.status);
+    }
+
+    expect(spyFetch).not.toHaveBeenCalled();
+  });
 });

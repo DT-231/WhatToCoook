@@ -331,6 +331,7 @@ class CommunityPostIT extends AbstractPostgresIT {
                 .andExpect(status().isCreated())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.isAuthor").value(true))
+                .andExpect(jsonPath("$.authorId").value(savedSession.memberId()))
                 .andExpect(jsonPath("$.authorDisplayName").value("Đầu Bếp A"))
                 .andExpect(jsonPath("$.visibility").value("public"))
                 .andExpect(jsonPath("$.status").value("published"))
@@ -461,15 +462,17 @@ class CommunityPostIT extends AbstractPostgresIT {
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.id").value(publicId))
+                .andExpect(jsonPath("$.authorId").value(author.memberId()))
                 .andExpect(jsonPath("$.authorMemberId").doesNotExist())
                 .andExpect(jsonPath("$.email").doesNotExist())
                 .andExpect(jsonPath("$.hiddenReason").doesNotExist())
                 .andExpect(jsonPath("$.version").doesNotExist());
 
         for (long blockedPublic : List.of(friendsId, privateId, hiddenId, deletedId)) {
-            assertThat(mvc.perform(get("/api/public/posts/{id}", blockedPublic))
-                    .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString())
-                    .isEqualTo(publicUnknown404);
+            String blockedBody = mvc.perform(get("/api/public/posts/{id}", blockedPublic))
+                    .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+            assertThat(blockedBody).isEqualTo(publicUnknown404);
+            assertThat(blockedBody).doesNotContain("authorId");
         }
 
         // 404 đồng nhất trên /api/member/posts/{id}
@@ -483,6 +486,7 @@ class CommunityPostIT extends AbstractPostgresIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.body").value("Bài friends"))
                 .andExpect(jsonPath("$.isAuthor").value(false))
+                .andExpect(jsonPath("$.authorId").value(author.memberId()))
                 .andExpect(jsonPath("$.version").doesNotExist());
 
         // Bỏ follow 1 chiều mất quyền ngay
@@ -505,6 +509,7 @@ class CommunityPostIT extends AbstractPostgresIT {
         mvc.perform(get("/api/member/posts/{id}", hiddenId).cookie(author.sessionCookie()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("hidden"))
+                .andExpect(jsonPath("$.authorId").value(author.memberId()))
                 .andExpect(jsonPath("$.hiddenNotice").value(PostService.HIDDEN_NOTICE_TEXT))
                 .andExpect(jsonPath("$.body").isEmpty())
                 .andExpect(jsonPath("$.hiddenReason").doesNotExist());

@@ -27,15 +27,30 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
     pathname === `/${locale}/` ||
     pathname.startsWith(`/${locale}/results`) ||
     pathname.startsWith(`/${locale}/recipes/`);
+  const isCommunityActive =
+    pathname === `/${locale}/community` ||
+    pathname.startsWith(`/${locale}/members/`);
   const isMyPostsActive =
     pathname === `/${locale}/my-posts` ||
     pathname.startsWith(`/${locale}/posts/`);
   const isLoginActive = pathname === `/${locale}/login`;
   const isAccountActive = pathname === `/${locale}/account`;
 
-  const menuButtonLabel = isMyPostsActive ? m.nav.menuMyPosts : m.nav.menu;
-  const openMenuAria = isMyPostsActive ? m.nav.openMenuMyPosts : m.nav.openMenu;
-  const closeMenuAria = isMyPostsActive ? m.nav.closeMenuMyPosts : m.nav.closeMenu;
+  const menuButtonLabel = isMyPostsActive
+    ? m.nav.menuMyPosts
+    : isCommunityActive
+      ? m.nav.menuCommunity
+      : m.nav.menu;
+  const openMenuAria = isMyPostsActive
+    ? m.nav.openMenuMyPosts
+    : isCommunityActive
+      ? m.nav.openMenuCommunity
+      : m.nav.openMenu;
+  const closeMenuAria = isMyPostsActive
+    ? m.nav.closeMenuMyPosts
+    : isCommunityActive
+      ? m.nav.closeMenuCommunity
+      : m.nav.closeMenu;
 
   function closeMenu() {
     setLogoutError(null);
@@ -61,16 +76,16 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
 
   return (
     <header className="border-b-3 border-black bg-paper">
-      <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-2 px-4 py-3 md:gap-2 md:px-4 md:py-4 lg:gap-4 lg:px-8">
-        <div className="flex shrink-0 items-center gap-2 lg:gap-8">
+      <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-2 px-4 py-3 md:gap-1.5 md:px-3 md:py-3.5 lg:gap-4 lg:px-8 lg:py-4">
+        <div className="flex shrink-0 items-center gap-1.5 lg:gap-8">
           <Link
             href={`/${locale}`}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-nb border-3 border-black bg-orange px-2.5 py-1.5 font-body text-[15px] leading-[20px] font-bold whitespace-nowrap text-ink no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none md:px-3 md:py-1.5 md:text-[18px] md:leading-[24px] md:shadow-nb lg:px-4 lg:py-2 lg:text-[22px] lg:leading-[28px]"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-nb border-3 border-black bg-orange px-2.5 py-1.5 font-body text-[15px] leading-[20px] font-bold whitespace-nowrap text-ink no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none md:px-2.5 md:py-1.5 md:text-[17px] md:leading-[22px] md:shadow-nb lg:px-4 lg:py-2 lg:text-[22px] lg:leading-[28px]"
           >
             {m.app.logoBadge}
           </Link>
 
-          <nav aria-label={m.nav.findRecipes} className="hidden shrink-0 items-center gap-1.5 md:flex lg:gap-5">
+          <nav aria-label={m.nav.findRecipes} className="hidden shrink-0 items-center gap-1 md:flex lg:gap-5">
             <Link
               href={`/${locale}`}
               aria-current={isFindRecipesActive ? 'page' : undefined}
@@ -81,6 +96,18 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
               }`}
             >
               {isFindRecipesActive ? `✓ ${m.nav.findRecipes}` : m.nav.findRecipes}
+            </Link>
+            <Link
+              href={`/${locale}/community`}
+              aria-current={isCommunityActive ? 'page' : undefined}
+              data-testid="header-community"
+              className={`inline-flex min-h-11 items-center rounded-nb border-3 px-1.5 py-1.5 font-mono text-xs leading-5 whitespace-nowrap text-black no-underline lg:px-3 lg:text-sm ${
+                isCommunityActive
+                  ? 'border-ink bg-yellow font-bold'
+                  : 'border-transparent bg-transparent font-medium hover:border-ink'
+              }`}
+            >
+              {isCommunityActive ? `✓ ${m.nav.community}` : m.nav.community}
             </Link>
             <Link
               href={`/${locale}/my-posts`}
@@ -97,11 +124,11 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
           </nav>
         </div>
 
-        <div className="hidden shrink-0 items-center gap-1.5 md:flex lg:gap-3">
+        <div className="hidden shrink-0 items-center gap-1 md:flex lg:gap-3">
           <Link
             href={`/${locale}/posts/new`}
             data-testid="header-create-post"
-            className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-orange px-2.5 py-1.5 font-mono text-xs leading-[18px] font-bold whitespace-nowrap text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none lg:px-4 lg:text-[13px]"
+            className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-orange px-2 py-1.5 font-mono text-xs leading-[18px] font-bold whitespace-nowrap text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none lg:px-4 lg:text-[13px]"
           >
             {m.nav.createPostCta}
           </Link>
@@ -119,7 +146,9 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
                 {initialLetter(member.displayName)}
               </span>
               <span className="sr-only">{m.nav.account} </span>
-              <span className="max-w-[60px] truncate lg:max-w-[140px]">{member.displayName}</span>
+              <span className="sr-only lg:not-sr-only lg:max-w-[140px] lg:truncate">
+                {member.displayName}
+              </span>
             </Link>
           ) : (
             <Link
@@ -178,6 +207,17 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
               }`}
             >
               {isFindRecipesActive ? `✓ ${m.nav.findRecipes}` : m.nav.findRecipes}
+            </Link>
+            <Link
+              href={`/${locale}/community`}
+              aria-current={isCommunityActive ? 'page' : undefined}
+              onClick={closeMenu}
+              data-testid="mobile-header-community"
+              className={`inline-flex min-h-11 items-center rounded-nb border-3 border-black px-3 py-2 font-mono text-sm font-bold text-black no-underline ${
+                isCommunityActive ? 'bg-yellow' : 'bg-white'
+              }`}
+            >
+              {isCommunityActive ? `✓ ${m.nav.community}` : m.nav.community}
             </Link>
             <Link
               href={`/${locale}/my-posts`}

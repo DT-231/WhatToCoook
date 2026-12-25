@@ -120,6 +120,7 @@ export function MemberPostDetailView({
       locale={locale}
       m={m}
       postId={post.id}
+      authorId={post.authorId}
       authorDisplayName={post.authorDisplayName}
       body={post.body ?? ''}
       visibility={post.visibility}
