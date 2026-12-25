@@ -250,10 +250,17 @@ function toMockFeedRecipe(recipe, withdrawn) {
   };
 }
 
+function mockReactionSummary(post) {
+  const counts = { like: 0, love: 0, yum: 0, wow: 0 };
+  for (const kind of post.reactions?.values() ?? []) counts[kind]++;
+  return { counts, total: post.reactions?.size ?? 0 };
+}
+
 function toMockPublicFeedItem(post) {
   const recipe = toMockFeedRecipe(post.recipe, post.recipeWithdrawn);
   return {
     postId: post.id,
+    reactions: post.status === 'hidden' ? null : mockReactionSummary(post),
     author: { id: post.authorMemberId, displayName: post.authorDisplayName },
     excerpt: buildExcerpt(post.body),
     createdAt: post.createdAt,
@@ -268,6 +275,7 @@ function toMockMemberFeedItem(post) {
   const recipe = isHidden ? null : toMockFeedRecipe(post.recipe, post.recipeWithdrawn);
   return {
     postId: post.id,
+    reactions: post.status === 'hidden' ? null : mockReactionSummary(post),
     author: { id: post.authorMemberId, displayName: post.authorDisplayName },
     excerpt: isHidden ? null : buildExcerpt(post.body),
     visibility: post.visibility,
@@ -1448,6 +1456,26 @@ const apiServer = http.createServer(async (req, res) => {
       );
     }
     return sendJson(res, 200, toMockPublicPostDto(post));
+  }
+
+  const reactionMatch = /^\/api\/(public|member)\/posts\/([1-9]\d*)\/(reactions|reaction)$/.exec(url.pathname);
+  if (reactionMatch) {
+    const allowed = reactionMatch[3] === 'reactions' ? method === 'GET' : reactionMatch[1] === 'member' && (method === 'PUT' || method === 'DELETE');
+    if (!allowed) return sendJson(res, 404, { code: 'NOT_FOUND' });
+    const authed = reactionMatch[1] === 'member' ? getAuthenticatedMockMember(req) : null;
+    if (reactionMatch[1] === 'member' && !authed) return sendJson(res, 401, { code: 'UNAUTHORIZED' });
+    const post = mockPosts.get(Number(reactionMatch[2]));
+    if (!post || post.status !== 'published' || (post.visibility !== 'public' && post.authorMemberId !== authed?.acc.id && !(post.visibility === 'friends' && authed && isMutualFriends(authed.acc.id, post.authorMemberId)))) return sendJson(res, 404, { code: 'NOT_FOUND' });
+    post.reactions ??= new Map();
+    if (method === 'PUT' || method === 'DELETE') {
+      if (!requireMockMemberCsrf(req, res)) return;
+      if (consumeOneShot('reaction-429')) { res.setHeader('Retry-After', '60'); return sendJson(res, 429, { code: 'TOO_MANY_REQUESTS' }); }
+      if (method === 'DELETE') { post.reactions.delete(authed.acc.id); res.writeHead(204); return res.end(); }
+      const body = await readJsonBody(req);
+      if (!['like', 'love', 'yum', 'wow'].includes(body?.kind)) return sendJson(res, 400, { code: 'INVALID_PARAMETER' });
+      post.reactions.set(authed.acc.id, body.kind);
+    }
+    return sendJson(res, 200, { ...mockReactionSummary(post), ...(authed ? { mine: post.reactions.get(authed.acc.id) ?? null } : {}) });
   }
 
   // MOCK T35: /api/public/feed, /api/member/feed, /api/public/members/{id}*, /api/member/members/{id}*

@@ -207,7 +207,7 @@ test.describe('T34 Video link in posts E2E', () => {
     await expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer');
     await expect(iframe).toHaveAttribute('loading', 'lazy');
     await expect(iframe).toHaveAttribute('title', /YouTube/);
-    expect(externalEmbedRequests).toContain('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    await expect.poll(() => externalEmbedRequests).toContain('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
 
     // 6. AC5 Unavailable fallback: clicking "Không xem được video?" shows MSG-07 + original link
     const unavailableBtn = page.getByTestId('post-video-unavailable-btn');

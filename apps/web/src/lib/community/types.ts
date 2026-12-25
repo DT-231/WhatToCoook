@@ -20,6 +20,7 @@ export type FeedVideoDto = {
 
 export type PublicFeedItemDto = {
   postId: number;
+  reactions?: { counts: Record<'like' | 'love' | 'yum' | 'wow', number>; total: number };
   author: FeedAuthorDto;
   excerpt: string;
   createdAt: string;
@@ -30,6 +31,7 @@ export type PublicFeedItemDto = {
 
 export type MemberFeedItemDto = {
   postId: number;
+  reactions?: { counts: Record<'like' | 'love' | 'yum' | 'wow', number>; total: number };
   author: FeedAuthorDto;
   excerpt: string | null;
   visibility: PostVisibility;

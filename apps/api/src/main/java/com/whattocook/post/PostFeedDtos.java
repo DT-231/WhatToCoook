@@ -23,7 +23,7 @@ public final class PostFeedDtos {
             Instant createdAt,
             boolean hasRecipe,
             FeedRecipeDto recipe,
-            FeedVideoDto video) {}
+            FeedVideoDto video, ReactionSummaryDto.PublicSummary reactions) {}
 
     /** Phần tử dòng bài cho thành viên: thêm visibility (và status/hiddenNotice khi chính chủ xem bài hidden). */
     public record MemberFeedItemDto(
@@ -36,7 +36,7 @@ public final class PostFeedDtos {
             Instant createdAt,
             boolean hasRecipe,
             FeedRecipeDto recipe,
-            FeedVideoDto video) {}
+            FeedVideoDto video, ReactionSummaryDto.PublicSummary reactions) {}
 
     public record FeedPageResponse<T>(
             List<T> items,

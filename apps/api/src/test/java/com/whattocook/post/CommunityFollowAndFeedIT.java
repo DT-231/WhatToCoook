@@ -71,6 +71,8 @@ class CommunityFollowAndFeedIT extends AbstractPostgresIT {
     @Autowired MemberFollowRateLimiter followRateLimiter;
     @Autowired PostValidator postValidator;
     @Autowired SqlRecorder sqlRecorder;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate reactionJdbc;
 
     @MockitoBean JavaMailSender javaMailSender;
 
@@ -943,29 +945,35 @@ class CommunityFollowAndFeedIT extends AbstractPostgresIT {
         sqlRecorder.clear();
         mvc.perform(get("/api/public/members/{id}/posts?size=2", author.memberId())).andExpect(status().isOk());
         int publicSelectsFor2 = countSelectStatements(sqlRecorder.statements());
+        org.mockito.Mockito.clearInvocations(reactionJdbc);
 
         sqlRecorder.clear();
         mvc.perform(get("/api/public/members/{id}/posts?size=20", author.memberId()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(20));
         int publicSelectsFor20 = countSelectStatements(sqlRecorder.statements());
-        assertThat(publicSelectsFor20).isEqualTo(publicSelectsFor2).isLessThanOrEqualTo(3);
+        assertThat(org.mockito.Mockito.mockingDetails(reactionJdbc).getInvocations().stream()
+                .filter(call -> call.getMethod().getName().equals("query")
+                        && call.getArgument(0) instanceof String sql && sql.contains("FROM post_reaction")
+                        && call.getArgument(1) instanceof Map))
+                .hasSize(1);
+        assertThat(publicSelectsFor20).isEqualTo(publicSelectsFor2).isLessThanOrEqualTo(4);
 
         sqlRecorder.clear();
         mvc.perform(get("/api/public/feed?size=20")).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(20));
-        assertThat(countSelectStatements(sqlRecorder.statements())).isLessThanOrEqualTo(2);
+        assertThat(countSelectStatements(sqlRecorder.statements())).isLessThanOrEqualTo(3);
 
         sqlRecorder.clear();
         mvc.perform(get("/api/member/feed?size=20").cookie(viewer.sessionCookie()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(20));
-        assertThat(countSelectStatements(sqlRecorder.statements())).isLessThanOrEqualTo(3);
+        assertThat(countSelectStatements(sqlRecorder.statements())).isLessThanOrEqualTo(4);
 
         sqlRecorder.clear();
         mvc.perform(get("/api/member/members/{id}/posts?size=20", author.memberId()).cookie(viewer.sessionCookie()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(20));
-        assertThat(countSelectStatements(sqlRecorder.statements())).isLessThanOrEqualTo(4);
+        assertThat(countSelectStatements(sqlRecorder.statements())).isLessThanOrEqualTo(5);
 
         // 2. Bằng chứng EXPLAIN (KHÔNG ép planner: enable_seqscan mặc định ON)
         String publicFeedPlan = String.join("\n", jdbc.queryForList(
@@ -1099,6 +1107,35 @@ class CommunityFollowAndFeedIT extends AbstractPostgresIT {
             }
         }
         throw new AssertionError("Missing postId " + postId + " in " + items);
+    }
+
+    @Test
+    void reactionHttpSecurityCountsAndVisibility() throws Exception {
+        MemberSession author = createAndLoginMember("react-author@example.test", "Author");
+        MemberSession viewer = createAndLoginMember("react-viewer@example.test", "Viewer");
+        long id = createPost(author, "Meal", "public", null, null);
+        mvc.perform(get("/api/member/posts/{id}/reactions", id)).andExpect(status().isUnauthorized());
+        mvc.perform(put("/api/member/posts/{id}/reaction", id).cookie(viewer.sessionCookie())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"like\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/member/posts/{id}/reaction", id).cookie(viewer.sessionCookie(), viewer.xsrfCookie())
+                .header("X-MEMBER-XSRF-TOKEN", viewer.xsrfToken())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"like\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mine").value("like"));
+        mvc.perform(get("/api/public/posts/{id}/reactions", id).cookie(viewer.sessionCookie()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mine").doesNotExist())
+                .andExpect(jsonPath("$.counts.like").value(1));
+        mvc.perform(get("/api/public/feed")).andExpect(jsonPath("$.items[0].reactions.total").value(1));
+        jdbc.update("UPDATE post SET visibility='friends' WHERE id=?", id);
+        mvc.perform(get("/api/member/posts/{id}/reactions", id).cookie(viewer.sessionCookie())).andExpect(status().isNotFound());
+        jdbc.update("INSERT INTO member_follow(follower_id,followee_id,created_at) VALUES(?,?,CURRENT_TIMESTAMP),(?,?,CURRENT_TIMESTAMP)", author.memberId(), viewer.memberId(), viewer.memberId(), author.memberId());
+        mvc.perform(get("/api/member/posts/{id}/reactions", id).cookie(viewer.sessionCookie())).andExpect(status().isOk());
+        jdbc.update("DELETE FROM member_follow WHERE follower_id=?", viewer.memberId());
+        mvc.perform(get("/api/member/posts/{id}/reactions", id).cookie(viewer.sessionCookie())).andExpect(status().isNotFound());
+        jdbc.update("UPDATE post SET visibility='private' WHERE id=?", id);
+        mvc.perform(get("/api/public/posts/{id}/reactions", id)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/member/posts/{id}/reactions", id).cookie(viewer.sessionCookie())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/member/posts/{id}/reactions", id).cookie(author.sessionCookie())).andExpect(status().isOk());
     }
 
     private static int countSelectStatements(List<String> statements) {

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ReactionBar } from '@/components/community/ReactionBar';
 import { PostVisibilityBadge } from '@/components/posts/PostUiParts';
 import type { MemberFeedItemDto, PublicFeedItemDto } from '@/lib/community/types';
 import { formatFeedTimestamp } from '@/lib/community/validation';
@@ -111,6 +112,7 @@ export function FeedPostCard({
         </>
       )}
 
+      {!isHidden && <ReactionBar postId={item.postId} locale={locale} m={m} initial={item.reactions} />}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <Link
           href={`/${locale}/posts/${item.postId}`}

@@ -75,6 +75,9 @@ function isExactAllowedMemberEndpoint(method: string, segments: string[]): boole
     return false;
   }
   if (segments[1] === 'posts') {
+    if (segments.length === 4 && isPositiveIntegerSegment(segments[2])) {
+      return segments[3] === 'reactions' ? method === 'GET' : segments[3] === 'reaction' && (method === 'PUT' || method === 'DELETE');
+    }
     if (segments.length === 2) {
       return method === 'GET' || method === 'POST';
     }
@@ -106,6 +109,7 @@ function isExactPublicFeedEndpoint(method: string, segments: string[]): boolean 
   if (method !== 'GET' || segments[0] !== 'public') {
     return false;
   }
+  if (segments.length === 4 && segments[1] === 'posts' && isPositiveIntegerSegment(segments[2]) && segments[3] === 'reactions') return true;
   if (segments.length === 2 && segments[1] === 'feed') {
     return true;
   }
@@ -191,6 +195,39 @@ function problemResponse(
     }),
     { status, headers },
   );
+}
+
+async function readBoundedBody(request: NextRequest, maxBytes: number): Promise<ArrayBuffer | Response> {
+  const tooLarge = () => problemResponse(413, 'Payload Too Large', 'PAYLOAD_TOO_LARGE', 'Request body exceeds the byte limit.');
+  const length = request.headers.get('content-length');
+  if (length !== null) {
+    if (!/^[0-9]+$/.test(length)) {
+      return problemResponse(400, 'Bad Request', 'BAD_REQUEST', 'Invalid Content-Length.');
+    }
+    if (BigInt(length) > BigInt(maxBytes)) return tooLarge();
+  }
+  const reader = request.body?.getReader();
+  const buffer = new Uint8Array(maxBytes);
+  let size = 0;
+  if (reader) {
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value.byteLength > maxBytes - size) {
+          void reader.cancel().catch(() => {});
+          return tooLarge();
+        }
+        buffer.set(value, size);
+        size += value.byteLength;
+      }
+    } catch {
+      return problemResponse(400, 'Bad Request', 'BAD_REQUEST', 'Unable to read request body.');
+    } finally {
+      reader.releaseLock();
+    }
+  }
+  return buffer.buffer.slice(0, size);
 }
 
 function buildAllowedWebOriginsAndHosts(listenPort?: string): {
@@ -512,7 +549,7 @@ async function handleProxy(
       segments.length === 2 &&
       segments[1] === 'posts';
     const isCursorFeedList =
-      exactPublicFeed ||
+      (exactPublicFeed && segments[3] !== 'reactions') ||
       (exactMemberEndpoint &&
         method === 'GET' &&
         ((segments.length === 2 && segments[1] === 'feed') ||
@@ -558,7 +595,7 @@ async function handleProxy(
     upstreamUrl.pathname.startsWith('/api/admin/') ||
     (exactMemberEndpoint && upstreamUrl.pathname.startsWith('/api/member/')) ||
     (exactPublicFeed &&
-      (upstreamUrl.pathname === '/api/public/feed' ||
+      (segments[3] === 'reactions' || upstreamUrl.pathname === '/api/public/feed' ||
         /^\/api\/public\/members\/[1-9]\d{0,18}\/posts$/.test(upstreamUrl.pathname))) ||
     (method === 'POST' && upstreamUrl.pathname === '/api/public/events/view');
   if (upstreamUrl.origin !== upstreamBase.origin || !isAllowedUpstreamPath) {
@@ -608,12 +645,25 @@ async function handleProxy(
 
   let bodyBuffer: ArrayBuffer | undefined;
   if (MUTATING_METHODS.has(method)) {
-    const buf = await request.arrayBuffer();
+    // Byte limits mirror PostReactionController, PostMemberController and ViewEventController.
+    const maxBytes = exactMemberEndpoint && segments[1] === 'posts'
+      ? segments[3] === 'reaction' ? 1024 : 262144
+      : exactPublicViewEvent ? 4096 : undefined;
+    const buf = maxBytes === undefined ? await request.arrayBuffer() : await readBoundedBody(request, maxBytes);
+    if (buf instanceof Response) return buf;
     if (buf.byteLength > 0) {
       bodyBuffer = buf;
     }
   }
 
+  if (segments[1] === 'posts' && segments[3] === 'reaction' && method === 'PUT') {
+    try {
+      const value: unknown = JSON.parse(new TextDecoder().decode(bodyBuffer));
+      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 1 || !('kind' in value) || typeof value.kind !== 'string' || !['like', 'love', 'yum', 'wow'].includes(value.kind)) throw new Error();
+    } catch {
+      return problemResponse(400, 'Bad Request', 'INVALID_PARAMETER', 'Invalid reaction kind');
+    }
+  }
   let upstreamRes: Response;
   try {
     upstreamRes = await fetch(upstreamUrl, {
