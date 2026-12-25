@@ -334,13 +334,30 @@ class CommunityFollowAndFeedIT extends AbstractPostgresIT {
                 alice.memberId(),
                 bob.memberId())).isEqualTo(1);
 
+        // Relation: chính chủ (chỉ có private) -> vẫn 404 đồng nhất, không đổi quy tắc 404
+        assertThat(mvc.perform(get("/api/member/members/{id}/relation", privateOnly.memberId())
+                        .cookie(privateOnly.sessionCookie()))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse().getContentAsByteArray())
+                .isEqualTo(member404Bytes);
+
+        // Relation: chính chủ (đã có bài public) -> self=true, các cờ khác false
+        mvc.perform(get("/api/member/members/{id}/relation", bob.memberId()).cookie(bob.sessionCookie()))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.following").value(false))
+                .andExpect(jsonPath("$.followedBy").value(false))
+                .andExpect(jsonPath("$.mutual").value(false))
+                .andExpect(jsonPath("$.self").value(true));
+
         // Relation: Alice -> Bob (1 chiều)
         mvc.perform(get("/api/member/members/{id}/relation", bob.memberId()).cookie(alice.sessionCookie()))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.following").value(true))
                 .andExpect(jsonPath("$.followedBy").value(false))
-                .andExpect(jsonPath("$.mutual").value(false));
+                .andExpect(jsonPath("$.mutual").value(false))
+                .andExpect(jsonPath("$.self").value(false));
 
         // Bob -> Alice (thành mutual) -> Bob thấy alice có bài public trước để follow lại
         createPost(alice, "Alice public post", "public", null, null);
@@ -353,7 +370,8 @@ class CommunityFollowAndFeedIT extends AbstractPostgresIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.following").value(true))
                 .andExpect(jsonPath("$.followedBy").value(true))
-                .andExpect(jsonPath("$.mutual").value(true));
+                .andExpect(jsonPath("$.mutual").value(true))
+                .andExpect(jsonPath("$.self").value(false));
 
         // Unfollow 1 chiều -> mất mutual NGAY lập tức; unfollow lặp/không tồn tại vẫn 204
         mvc.perform(delete("/api/member/members/{id}/follow", alice.memberId())

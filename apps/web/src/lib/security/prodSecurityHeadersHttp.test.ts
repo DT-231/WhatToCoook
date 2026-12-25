@@ -15,6 +15,7 @@ describe.skipIf(!runProdHttp)(
     let webServer: Server;
     let baseUrl = '';
     const memberPostsUpstreamUrls: string[] = [];
+    const t35UpstreamLog: Array<{ url: string; cookie: string | null; auth: string | null }> = [];
     let nextApp: {
       prepare(): Promise<void>;
       getRequestHandler(): (req: unknown, res: unknown) => void;
@@ -137,6 +138,46 @@ describe.skipIf(!runProdHttp)(
           memberPostsUpstreamUrls.push(req.url ?? '');
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ items: [], nextCursor: null, hasMore: false }));
+          return;
+        }
+
+        if (
+          url.pathname === '/api/public/feed' ||
+          url.pathname === '/api/member/feed' ||
+          /^\/api\/(?:public|member)\/members\/\d+\/posts$/.test(url.pathname)
+        ) {
+          t35UpstreamLog.push({
+            url: req.url ?? '',
+            cookie: typeof req.headers.cookie === 'string' ? req.headers.cookie : null,
+            auth: typeof req.headers.authorization === 'string' ? req.headers.authorization : null,
+          });
+          res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Set-Cookie': 'LEAK=should-not-forward; Path=/',
+          });
+          res.end(JSON.stringify({ items: [], nextCursor: null, hasMore: false }));
+          return;
+        }
+
+        if (/^\/api\/member\/members\/\d+\/relation$/.test(url.pathname)) {
+          t35UpstreamLog.push({
+            url: req.url ?? '',
+            cookie: typeof req.headers.cookie === 'string' ? req.headers.cookie : null,
+            auth: typeof req.headers.authorization === 'string' ? req.headers.authorization : null,
+          });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ following: false, followedBy: false, mutual: false, self: false }));
+          return;
+        }
+
+        if (/^\/api\/member\/members\/\d+\/follow$/.test(url.pathname)) {
+          t35UpstreamLog.push({
+            url: req.url ?? '',
+            cookie: typeof req.headers.cookie === 'string' ? req.headers.cookie : null,
+            auth: typeof req.headers.authorization === 'string' ? req.headers.authorization : null,
+          });
+          res.writeHead(204);
+          res.end();
           return;
         }
 
@@ -317,6 +358,47 @@ describe.skipIf(!runProdHttp)(
       const followRes = await sendRaw(slashRes.location!);
       expect(followRes.status).toBe(200);
       expect(memberPostsUpstreamUrls).toEqual(['/api/member/posts']);
+
+      // 4. T35b 7 new routes in Next production HTTP runtime: canonicalized query, edge rejects, public cookie/Authorization stripped
+      t35UpstreamLog.length = 0;
+      const pubFeedRes = await sendRaw('/api/public/feed?cursor=abc_1&size=10', {
+        Cookie: 'WTC_MEMBER_SESSION=secret-sess; JSESSIONID=admin-sess',
+        Authorization: 'Bearer secret-token',
+      });
+      expect(pubFeedRes.status).toBe(200);
+      expect(t35UpstreamLog[0]).toEqual({
+        url: '/api/public/feed?size=10&cursor=abc_1',
+        cookie: null,
+        auth: null,
+      });
+
+      const pubMemberPostsRes = await sendRaw('/api/public/members/7/posts?size=5', {
+        Cookie: 'WTC_MEMBER_SESSION=secret-sess',
+        Authorization: 'Basic secret',
+      });
+      expect(pubMemberPostsRes.status).toBe(200);
+      expect(t35UpstreamLog[1]).toEqual({
+        url: '/api/public/members/7/posts?size=5',
+        cookie: null,
+        auth: null,
+      });
+
+      for (const badT35Path of [
+        '/api/public/feed?cursor=',
+        '/api/public/feed?size=',
+        '/api/public/feed?&&',
+        '/api/public/members/7/posts?cursor=',
+        '/api/member/feed?cursor=',
+        '/api/member/feed?size=',
+        '/api/member/feed?&&',
+        '/api/member/members/7/posts?cursor=',
+        '/api/member/members/7/relation?foo=1',
+      ]) {
+        const res = await sendRaw(badT35Path);
+        expect(res.status, badT35Path).toBe(400);
+        expect((JSON.parse(res.body) as { code?: string }).code, badT35Path).toBe('INVALID_QUERY');
+      }
+      expect(t35UpstreamLog).toHaveLength(2);
     }, 30000);
   },
 );

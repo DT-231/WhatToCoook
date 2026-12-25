@@ -1,0 +1,61 @@
+import type { PostStatus, PostVideoProvider, PostVisibility } from '@/lib/posts/types';
+
+export type FeedAuthorDto = {
+  id: number;
+  displayName: string;
+};
+
+export type FeedRecipeDto = {
+  id: string;
+  title: string;
+  cuisine: {
+    id: string;
+    name: { vi: string; en: string };
+  };
+};
+
+export type FeedVideoDto = {
+  provider: PostVideoProvider;
+};
+
+export type PublicFeedItemDto = {
+  postId: number;
+  author: FeedAuthorDto;
+  excerpt: string;
+  createdAt: string;
+  hasRecipe: boolean;
+  recipe: FeedRecipeDto | null;
+  video: FeedVideoDto | null;
+};
+
+export type MemberFeedItemDto = {
+  postId: number;
+  author: FeedAuthorDto;
+  excerpt: string | null;
+  visibility: PostVisibility;
+  status: PostStatus;
+  hiddenNotice: string | null;
+  createdAt: string;
+  hasRecipe: boolean;
+  recipe: FeedRecipeDto | null;
+  video: FeedVideoDto | null;
+};
+
+export type FeedPageResponse<T> = {
+  items: T[];
+  nextCursor: string | null;
+  hasMore: boolean;
+};
+
+export type PublicMemberProfileDto = {
+  id: number;
+  displayName: string;
+  publicPostCount: number;
+};
+
+export type MemberRelationDto = {
+  following: boolean;
+  followedBy: boolean;
+  mutual: boolean;
+  self: boolean;
+};

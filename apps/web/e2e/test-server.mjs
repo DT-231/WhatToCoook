@@ -180,14 +180,16 @@ const memberOutbox = [];
 
 let postNextId = 1;
 let postClockMs = Date.UTC(2026, 11, 23, 8, 0, 0);
+let mockFeedDefaultSize = 20;
 const mockPosts = new Map();
-const mockMutualFriends = new Set();
+const mockFollowEdges = new Set();
 
 function resetMockPosts() {
   postNextId = 1;
   postClockMs = Date.UTC(2026, 11, 23, 8, 0, 0);
+  mockFeedDefaultSize = 20;
   mockPosts.clear();
-  mockMutualFriends.clear();
+  mockFollowEdges.clear();
 }
 
 function resetMockMembers() {
@@ -200,8 +202,119 @@ function resetMockMembers() {
   resetMockPosts();
 }
 
-function mutualPairKey(idA, idB) {
-  return idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`;
+function isMutualFriends(idA, idB) {
+  return (
+    idA !== idB &&
+    mockFollowEdges.has(`${idA}:${idB}`) &&
+    mockFollowEdges.has(`${idB}:${idA}`)
+  );
+}
+
+function findAccountById(memberId) {
+  for (const acc of memberAccounts.values()) {
+    if (acc.id === memberId) return acc;
+  }
+  return null;
+}
+
+function hasPublicPublishedPost(memberId) {
+  for (const post of mockPosts.values()) {
+    if (post.authorMemberId === memberId && post.status === 'published' && post.visibility === 'public') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function countPublicPublishedPosts(memberId) {
+  let count = 0;
+  for (const post of mockPosts.values()) {
+    if (post.authorMemberId === memberId && post.status === 'published' && post.visibility === 'public') {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function buildExcerpt(body) {
+  const chars = Array.from(String(body ?? ''));
+  return chars.length <= 280 ? chars.join('') : chars.slice(0, 280).join('');
+}
+
+function toMockFeedRecipe(recipe, withdrawn) {
+  if (!recipe || withdrawn) return null;
+  return {
+    id: recipe.id,
+    title: recipe.title,
+    cuisine: recipe.cuisine ?? { id: 'viet', name: { vi: 'Món Việt', en: 'Vietnamese' } },
+  };
+}
+
+function toMockPublicFeedItem(post) {
+  const recipe = toMockFeedRecipe(post.recipe, post.recipeWithdrawn);
+  return {
+    postId: post.id,
+    author: { id: post.authorMemberId, displayName: post.authorDisplayName },
+    excerpt: buildExcerpt(post.body),
+    createdAt: post.createdAt,
+    hasRecipe: recipe !== null,
+    recipe,
+    video: post.video ? { provider: post.video.provider } : null,
+  };
+}
+
+function toMockMemberFeedItem(post) {
+  const isHidden = post.status === 'hidden';
+  const recipe = isHidden ? null : toMockFeedRecipe(post.recipe, post.recipeWithdrawn);
+  return {
+    postId: post.id,
+    author: { id: post.authorMemberId, displayName: post.authorDisplayName },
+    excerpt: isHidden ? null : buildExcerpt(post.body),
+    visibility: post.visibility,
+    status: post.status,
+    hiddenNotice: isHidden ? 'Bài viết đã bị ẩn.' : null,
+    createdAt: post.createdAt,
+    hasRecipe: !isHidden && recipe !== null,
+    recipe,
+    video: isHidden || !post.video ? null : { provider: post.video.provider },
+  };
+}
+
+function paginateMockFeed(postsList, url, mapper) {
+  const sorted = [...postsList].sort((a, b) => {
+    if (a.createdAt !== b.createdAt) return a.createdAt > b.createdAt ? -1 : 1;
+    return b.id - a.id;
+  });
+  const sizeParam = url.searchParams.get('size');
+  const size = sizeParam
+    ? Math.min(50, Math.max(1, Number.parseInt(sizeParam, 10) || mockFeedDefaultSize))
+    : mockFeedDefaultSize;
+  const rawCursor = url.searchParams.get('cursor');
+  let startIdx = 0;
+  if (rawCursor) {
+    let cursorId = null;
+    try {
+      const decoded = Buffer.from(rawCursor, 'base64url').toString('utf8');
+      const parts = decoded.split(':');
+      cursorId = Number.parseInt(parts[1] ?? '', 10);
+    } catch {
+      cursorId = null;
+    }
+    const foundIdx = cursorId ? sorted.findIndex((p) => p.id === cursorId) : -1;
+    startIdx = foundIdx >= 0 ? foundIdx + 1 : sorted.length;
+  }
+  const slice = sorted.slice(startIdx, startIdx + size);
+  const hasMore = startIdx + size < sorted.length;
+  const last = slice[slice.length - 1];
+  const nextCursor =
+    hasMore && last
+      ? Buffer.from(`${Date.parse(last.createdAt)}:${last.id}`, 'utf8').toString('base64url')
+      : null;
+  return {
+    items: slice.map(mapper),
+    nextCursor,
+    hasMore,
+  };
 }
 
 function buildMockRecipeDetail(recipeInput, existingId, nowIso) {
@@ -300,7 +413,7 @@ function parseMockVideoUrl(rawInput) {
   if (u.protocol !== 'https:' || u.username || u.password) return null;
   const host = u.hostname.toLowerCase();
   if (u.port && u.port !== '443') return null;
-  if (host.includes('xn--')) return null;
+  if (host.split('.').some((label) => label.startsWith('xn--'))) return null;
   const segs = u.pathname.replace(/\/$/, '').split('/').filter(Boolean);
   if (MOCK_YOUTUBE_HOSTS.has(host)) {
     if (segs.length === 1 && segs[0] === 'watch') {
@@ -372,6 +485,7 @@ function toMockMemberPostDto(post, viewerMemberId) {
   return {
     id: post.id,
     isAuthor,
+    authorId: post.authorMemberId,
     authorDisplayName: post.authorDisplayName,
     body: isHidden ? null : post.body,
     visibility: post.visibility,
@@ -388,6 +502,7 @@ function toMockMemberPostDto(post, viewerMemberId) {
 function toMockPublicPostDto(post) {
   return {
     id: post.id,
+    authorId: post.authorMemberId,
     authorDisplayName: post.authorDisplayName,
     body: post.body,
     visibility: 'public',
@@ -609,18 +724,26 @@ const apiServer = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true });
   }
 
+  if (method === 'POST' && url.pathname === '/__e2e/feed-page-size') {
+    const body = await readJsonBody(req);
+    const nextSize = Number.parseInt(String(body?.size ?? '20'), 10);
+    mockFeedDefaultSize = Number.isInteger(nextSize) && nextSize >= 1 && nextSize <= 50 ? nextSize : 20;
+    return sendJson(res, 200, { size: mockFeedDefaultSize });
+  }
+
   if (method === 'POST' && url.pathname === '/__e2e/seed-member') {
     const body = await readJsonBody(req);
     const email = String(body?.email ?? '').trim().toLowerCase();
     const displayName = String(body?.displayName ?? 'Member').trim();
     const password = String(body?.password ?? 'com-nha-nong-hoi-15-chars');
+    const verified = body?.verified !== false;
     if (!memberAccounts.has(email)) {
       memberAccounts.set(email, {
         id: memberNextId++,
         email,
         displayName,
         password,
-        verified: true,
+        verified,
         locale: body?.locale === 'en' ? 'en' : 'vi',
       });
     }
@@ -635,11 +758,27 @@ const apiServer = http.createServer(async (req, res) => {
     if (!a || !b) {
       return sendJson(res, 404, { code: 'NOT_FOUND' });
     }
-    const key = mutualPairKey(a.id, b.id);
     if (body?.remove) {
-      mockMutualFriends.delete(key);
+      mockFollowEdges.delete(`${a.id}:${b.id}`);
+      mockFollowEdges.delete(`${b.id}:${a.id}`);
     } else {
-      mockMutualFriends.add(key);
+      mockFollowEdges.add(`${a.id}:${b.id}`);
+      mockFollowEdges.add(`${b.id}:${a.id}`);
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/seed-follow') {
+    const body = await readJsonBody(req);
+    const follower = memberAccounts.get(String(body?.followerEmail ?? '').trim().toLowerCase());
+    const followee = memberAccounts.get(String(body?.followeeEmail ?? '').trim().toLowerCase());
+    if (!follower || !followee) {
+      return sendJson(res, 404, { code: 'NOT_FOUND' });
+    }
+    if (body?.remove) {
+      mockFollowEdges.delete(`${follower.id}:${followee.id}`);
+    } else {
+      mockFollowEdges.add(`${follower.id}:${followee.id}`);
     }
     return sendJson(res, 200, { ok: true });
   }
@@ -1162,7 +1301,7 @@ const apiServer = http.createServer(async (req, res) => {
       if (
         post.visibility === 'friends' &&
         !isAuthor &&
-        !mockMutualFriends.has(mutualPairKey(authed.acc.id, post.authorMemberId))
+        !isMutualFriends(authed.acc.id, post.authorMemberId)
       ) {
         return sendJson(
           res,
@@ -1309,6 +1448,227 @@ const apiServer = http.createServer(async (req, res) => {
       );
     }
     return sendJson(res, 200, toMockPublicPostDto(post));
+  }
+
+  // MOCK T35: /api/public/feed, /api/member/feed, /api/public/members/{id}*, /api/member/members/{id}*
+  if (method === 'GET' && url.pathname === '/api/public/feed') {
+    if (consumeOneShot('feed-503')) {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock public feed unavailable' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const items = Array.from(mockPosts.values()).filter((p) => {
+      const author = findAccountById(p.authorMemberId);
+      return author?.verified && p.status === 'published' && p.visibility === 'public';
+    });
+    return sendJson(res, 200, paginateMockFeed(items, url, toMockPublicFeedItem));
+  }
+
+  if (method === 'GET' && url.pathname === '/api/member/feed') {
+    if (consumeOneShot('following-503')) {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock following feed unavailable' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const items = Array.from(mockPosts.values()).filter((p) => {
+      if (p.authorMemberId === authed.acc.id) return false;
+      if (p.status !== 'published') return false;
+      if (!mockFollowEdges.has(`${authed.acc.id}:${p.authorMemberId}`)) return false;
+      if (p.visibility === 'public') return true;
+      if (p.visibility === 'friends') return isMutualFriends(authed.acc.id, p.authorMemberId);
+      return false;
+    });
+    return sendJson(res, 200, paginateMockFeed(items, url, toMockMemberFeedItem));
+  }
+
+  const publicMemberProfileMatch = /^\/api\/public\/members\/([1-9]\d*)(?:\/(posts))?$/.exec(url.pathname);
+  if (method === 'GET' && publicMemberProfileMatch) {
+    const targetId = Number.parseInt(publicMemberProfileMatch[1], 10);
+    const sub = publicMemberProfileMatch[2] ?? '';
+    const targetAcc = findAccountById(targetId);
+    const publicCount = targetAcc && targetAcc.verified ? countPublicPublishedPosts(targetId) : 0;
+    if (!targetAcc || !targetAcc.verified || publicCount === 0) {
+      return sendJson(
+        res,
+        404,
+        { status: 404, code: 'NOT_FOUND', detail: 'Thành viên không tồn tại hoặc không khả dụng.' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    if (!sub) {
+      return sendJson(res, 200, {
+        id: targetAcc.id,
+        displayName: targetAcc.displayName,
+        publicPostCount: publicCount,
+      });
+    }
+    if (consumeOneShot('profile-posts-503')) {
+      return sendJson(
+        res,
+        503,
+        { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock profile posts unavailable' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+    const items = Array.from(mockPosts.values()).filter(
+      (p) => p.authorMemberId === targetId && p.status === 'published' && p.visibility === 'public',
+    );
+    return sendJson(res, 200, paginateMockFeed(items, url, toMockPublicFeedItem));
+  }
+
+  const memberTargetMatch = /^\/api\/member\/members\/([1-9]\d*)\/(posts|relation|follow)$/.exec(url.pathname);
+  if (memberTargetMatch) {
+    const targetId = Number.parseInt(memberTargetMatch[1], 10);
+    const action = memberTargetMatch[2];
+    const authed = getAuthenticatedMockMember(req);
+
+    if ((action === 'follow') && (method === 'PUT' || method === 'DELETE')) {
+      if (!requireMockMemberCsrf(req, res)) return;
+      if (consumeOneShot('follow-401')) {
+        if (authed) {
+          memberSessions.delete(authed.sid);
+        }
+        return sendJson(
+          res,
+          401,
+          { status: 401, code: 'UNAUTHORIZED', detail: 'Session expired' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (!authed) {
+        return sendJson(
+          res,
+          401,
+          { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (consumeOneShot('follow-429')) {
+        res.writeHead(429, {
+          'Content-Type': 'application/problem+json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Retry-After': '30',
+        });
+        res.end(JSON.stringify({ status: 429, code: 'TOO_MANY_REQUESTS', detail: 'Rate limit' }));
+        return;
+      }
+      if (consumeOneShot('follow-503')) {
+        return sendJson(
+          res,
+          503,
+          { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock follow unavailable' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (method === 'PUT') {
+        if (authed.acc.id === targetId) {
+          return sendJson(
+            res,
+            400,
+            { status: 400, code: 'CANNOT_FOLLOW_SELF', detail: 'Không thể tự theo dõi chính mình.' },
+            'application/problem+json; charset=utf-8',
+          );
+        }
+        const targetAcc = findAccountById(targetId);
+        if (!targetAcc || !targetAcc.verified || !hasPublicPublishedPost(targetId)) {
+          return sendJson(
+            res,
+            404,
+            { status: 404, code: 'NOT_FOUND', detail: 'Thành viên không tồn tại hoặc không khả dụng.' },
+            'application/problem+json; charset=utf-8',
+          );
+        }
+        mockFollowEdges.add(`${authed.acc.id}:${targetId}`);
+        res.writeHead(204, { 'Cache-Control': 'no-store' });
+        res.end();
+        return;
+      }
+      mockFollowEdges.delete(`${authed.acc.id}:${targetId}`);
+      res.writeHead(204, { 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+
+    if (!authed) {
+      return sendJson(
+        res,
+        401,
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' },
+        'application/problem+json; charset=utf-8',
+      );
+    }
+
+    if (action === 'relation' && method === 'GET') {
+      const targetAcc = findAccountById(targetId);
+      if (!targetAcc || !targetAcc.verified || !hasPublicPublishedPost(targetId)) {
+        return sendJson(
+          res,
+          404,
+          { status: 404, code: 'NOT_FOUND', detail: 'Thành viên không tồn tại hoặc không khả dụng.' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      if (authed.acc.id === targetId) {
+        return sendJson(res, 200, { following: false, followedBy: false, mutual: false, self: true });
+      }
+      const following = mockFollowEdges.has(`${authed.acc.id}:${targetId}`);
+      const followedBy = mockFollowEdges.has(`${targetId}:${authed.acc.id}`);
+      return sendJson(res, 200, {
+        following,
+        followedBy,
+        mutual: following && followedBy,
+        self: false,
+      });
+    }
+
+    if (action === 'posts' && method === 'GET') {
+      if (consumeOneShot('profile-posts-503')) {
+        return sendJson(
+          res,
+          503,
+          { status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Mock member profile posts unavailable' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      const targetAcc = findAccountById(targetId);
+      const isSelf = authed.acc.id === targetId;
+      const canView =
+        targetAcc &&
+        targetAcc.verified &&
+        (isSelf || hasPublicPublishedPost(targetId) || isMutualFriends(authed.acc.id, targetId));
+      if (!canView) {
+        return sendJson(
+          res,
+          404,
+          { status: 404, code: 'NOT_FOUND', detail: 'Thành viên không tồn tại hoặc không khả dụng.' },
+          'application/problem+json; charset=utf-8',
+        );
+      }
+      const items = Array.from(mockPosts.values()).filter((p) => {
+        if (p.authorMemberId !== targetId) return false;
+        if (isSelf) return p.status === 'published' || p.status === 'hidden';
+        if (p.status !== 'published') return false;
+        if (p.visibility === 'public') return true;
+        if (p.visibility === 'friends') return isMutualFriends(authed.acc.id, targetId);
+        return false;
+      });
+      return sendJson(res, 200, paginateMockFeed(items, url, toMockMemberFeedItem));
+    }
   }
 
   if (method === 'GET' && url.pathname === '/api/auth/csrf') {

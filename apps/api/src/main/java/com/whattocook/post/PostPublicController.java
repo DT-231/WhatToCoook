@@ -21,9 +21,10 @@ public class PostPublicController {
 
     private static final URI PUBLIC_POSTS_INSTANCE = URI.create("/api/public/posts");
 
-    /** DTO allowlist công khai: không lộ hidden_reason, author_member_id thô, email hay version nội bộ. */
+    /** DTO allowlist công khai: không lộ hidden_reason, email hay version nội bộ; authorId chỉ trả khi bài được phép xem. */
     public record PublicPostDto(
             long id,
+            long authorId,
             String authorDisplayName,
             String body,
             String visibility,

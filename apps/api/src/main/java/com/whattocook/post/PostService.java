@@ -370,6 +370,7 @@ public class PostService {
         }
         return new PublicPostDto(
                 row.getId(),
+                row.getAuthorMemberId(),
                 row.getAuthorDisplayName(),
                 row.getBody(),
                 row.getVisibility().dbValue(),
@@ -396,6 +397,7 @@ public class PostService {
         return new MemberPostDto(
                 post.getId(),
                 true,
+                post.getAuthorMemberId(),
                 authorName,
                 hidden ? null : post.getBody(),
                 post.getVisibility().dbValue(),
@@ -631,6 +633,7 @@ public class PostService {
         return new MemberPostDto(
                 row.getId(),
                 isAuthor,
+                row.getAuthorMemberId(),
                 row.getAuthorDisplayName(),
                 body,
                 row.getVisibility().dbValue(),

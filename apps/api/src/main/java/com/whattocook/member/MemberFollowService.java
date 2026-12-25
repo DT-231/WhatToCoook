@@ -33,7 +33,7 @@ public class MemberFollowService {
 
     public record PublicMemberProfileDto(long id, String displayName, long publicPostCount) {}
 
-    public record MemberRelationDto(boolean following, boolean followedBy, boolean mutual) {}
+    public record MemberRelationDto(boolean following, boolean followedBy, boolean mutual, boolean self) {}
 
     private final MemberFollowRepository follows;
     private final MemberFollowRateLimiter rateLimiter;
@@ -80,12 +80,12 @@ public class MemberFollowService {
             throw memberNotFound();
         }
         if (viewerId == targetId) {
-            return new MemberRelationDto(false, false, false);
+            return new MemberRelationDto(false, false, false, true);
         }
         MemberRelationRow row = follows.findRelation(viewerId, targetId);
         boolean following = row != null && row.getFollowing();
         boolean followedBy = row != null && row.getFollowedBy();
-        return new MemberRelationDto(following, followedBy, following && followedBy);
+        return new MemberRelationDto(following, followedBy, following && followedBy, false);
     }
 
     @Transactional(readOnly = true)

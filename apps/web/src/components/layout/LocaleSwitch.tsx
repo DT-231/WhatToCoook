@@ -48,7 +48,7 @@ export function LocaleSwitch({
       data-locale-switch={nextLocale}
       aria-label={ariaLabel ?? label}
       onClick={() => go(nextLocale)}
-      className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-2 font-mono text-xs leading-4 font-medium tracking-[0.02em] whitespace-nowrap text-black shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-1px,-1px)] motion-safe:active:[transform:translate(2px,2px)] motion-reduce:transition-none"
+      className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-nb border-3 border-black bg-white px-2.5 py-2 font-mono text-xs leading-4 font-medium tracking-[0.02em] whitespace-nowrap text-black shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb active:shadow-nb-none motion-safe:hover:[transform:translate(-1px,-1px)] motion-safe:active:[transform:translate(2px,2px)] motion-reduce:transition-none lg:px-4"
     >
       {text}
     </button>

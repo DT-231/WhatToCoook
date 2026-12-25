@@ -112,6 +112,7 @@ public class PostMemberController {
     public record MemberPostDto(
             long id,
             boolean isAuthor,
+            long authorId,
             String authorDisplayName,
             String body,
             String visibility,

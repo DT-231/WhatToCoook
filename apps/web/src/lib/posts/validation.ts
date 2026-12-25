@@ -107,7 +107,7 @@ export function parsePostVideoUrlPreview(rawInput: string): ParsedPostVideoPrevi
   }
 
   const host = parsed.hostname.toLowerCase();
-  if (!host || host.includes('xn--')) {
+  if (!host || host.split('.').some((label) => label.startsWith('xn--'))) {
     return { ok: false, code: 'INVALID_PARAMETER' };
   }
   if (parsed.port && parsed.port !== '443') {
@@ -298,6 +298,7 @@ export function isValidPublicPostDto(raw: unknown): raw is PublicPostDto {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const p = raw as Partial<PublicPostDto>;
   if (typeof p.id !== 'number' || !Number.isSafeInteger(p.id) || p.id <= 0) return false;
+  if (typeof p.authorId !== 'number' || !Number.isSafeInteger(p.authorId) || p.authorId <= 0) return false;
   if (typeof p.body !== 'string') return false;
   if (p.visibility !== 'public') return false;
   if (p.authorDisplayName !== null && typeof p.authorDisplayName !== 'string') return false;
@@ -315,6 +316,7 @@ export function isValidMemberPostDto(raw: unknown): raw is MemberPostDto {
   const p = raw as Partial<MemberPostDto>;
   if (typeof p.id !== 'number' || !Number.isSafeInteger(p.id) || p.id <= 0) return false;
   if (typeof p.isAuthor !== 'boolean') return false;
+  if (typeof p.authorId !== 'number' || !Number.isSafeInteger(p.authorId) || p.authorId <= 0) return false;
   if (!isPostVisibility(p.visibility)) return false;
   if (!isPostStatus(p.status)) return false;
   if (p.body !== null && typeof p.body !== 'string') return false;

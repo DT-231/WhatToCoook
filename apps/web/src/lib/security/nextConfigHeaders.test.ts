@@ -104,6 +104,7 @@ describe('next.config.ts security headers and CSP switch (T23 SEC-03/SEC-04)', (
       '/:locale/forgot-password',
       '/:locale/account',
       '/:locale/my-posts',
+      '/:locale/members/:path*',
       '/:locale/posts/new',
       '/:locale/posts/:id/edit',
     ]) {

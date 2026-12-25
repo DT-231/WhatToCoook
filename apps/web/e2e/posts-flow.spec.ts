@@ -270,6 +270,9 @@ test.describe('T33 Community Posts UI E2E', () => {
 
     // Also test "Tải bản mới nhất" on conflict + AC3 removeRecipe=true on edit
     await page.goto('/vi/posts/2/edit');
+    await expect(page.locator('#post-body-input')).toHaveValue('Bản của tôi muốn giữ lại');
+    await expect(page.locator('#post-body-input')).toBeVisible();
+    await expect(page.locator('#post-body-input')).toBeEnabled();
     await bumpPost(2, 'Bản mới nhất từ tab B', 'public');
     await page.locator('#post-body-input').fill('Sửa cũ tab A');
     await page.getByTestId('submit-post-btn').click();

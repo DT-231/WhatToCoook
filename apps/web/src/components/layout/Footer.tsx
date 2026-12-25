@@ -60,6 +60,13 @@ export function Footer({
               {m.app.footerCommunityHeading}
             </p>
             <Link
+              href={`/${locale}/community`}
+              data-testid="footer-community"
+              className="inline-flex min-h-11 items-center py-2.5 font-body text-[15px] leading-[22px] text-black no-underline hover:underline"
+            >
+              {m.app.footerCommunityFeed}
+            </Link>
+            <Link
               href={`/${locale}/my-posts`}
               className="inline-flex min-h-11 items-center py-2.5 font-body text-[15px] leading-[22px] text-black no-underline hover:underline"
             >

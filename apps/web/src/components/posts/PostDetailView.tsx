@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { FollowButton } from '@/components/community/FollowButton';
 import { useMemberSession } from '@/components/member/MemberSessionProvider';
 import { IngredientTable } from '@/components/recipe/IngredientTable';
 import { SourceNote } from '@/components/recipe/SourceNote';
@@ -219,6 +220,7 @@ export function PostDetailView({
   locale,
   m,
   postId,
+  authorId,
   authorDisplayName,
   body,
   visibility,
@@ -233,6 +235,7 @@ export function PostDetailView({
   locale: Locale;
   m: Messages;
   postId: number;
+  authorId?: number;
   authorDisplayName: string | null;
   body: string;
   visibility: PostVisibility;
@@ -282,14 +285,36 @@ export function PostDetailView({
             {authorInitial}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="!m-0 font-body text-[17px] leading-snug font-bold break-words text-black">
-              {authorName}
-            </p>
+            {typeof authorId === 'number' && authorId > 0 ? (
+              <Link
+                href={`/${locale}/members/${authorId}`}
+                data-testid="post-author-link"
+                aria-label={formatMessage(pd.authorProfileAria, { name: authorName })}
+                className="inline-flex min-h-11 items-center py-1 font-body text-[17px] leading-snug font-bold break-words text-black no-underline hover:underline"
+              >
+                {authorName}
+              </Link>
+            ) : (
+              <p className="!m-0 font-body text-[17px] leading-snug font-bold break-words text-black">
+                {authorName}
+              </p>
+            )}
             <p className="!m-0 mt-0.5 font-mono text-xs font-medium text-ink-muted">
               {formatPostTimestamp(createdAt, locale)}
             </p>
           </div>
-          <PostVisibilityBadge visibility={visibility} m={m} />
+          <div className="flex flex-wrap items-center gap-2">
+            {typeof authorId === 'number' && authorId > 0 && (
+              <FollowButton
+                locale={locale}
+                m={m}
+                targetMemberId={authorId}
+                targetDisplayName={authorName}
+                knownSelf={Boolean(ownerPost?.isAuthor)}
+              />
+            )}
+            <PostVisibilityBadge visibility={visibility} m={m} />
+          </div>
         </header>
 
         {!recipe && (
