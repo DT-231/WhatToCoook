@@ -6,6 +6,7 @@
 
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -260,6 +261,7 @@ function toMockPublicFeedItem(post) {
   const recipe = toMockFeedRecipe(post.recipe, post.recipeWithdrawn);
   return {
     postId: post.id,
+    commentCount: post.status === 'published' ? post.comments?.filter(c => c.status === 'visible').length ?? 0 : 0,
     reactions: post.status === 'hidden' ? null : mockReactionSummary(post),
     author: { id: post.authorMemberId, displayName: post.authorDisplayName },
     excerpt: buildExcerpt(post.body),
@@ -275,6 +277,7 @@ function toMockMemberFeedItem(post) {
   const recipe = isHidden ? null : toMockFeedRecipe(post.recipe, post.recipeWithdrawn);
   return {
     postId: post.id,
+    commentCount: post.status === 'published' ? post.comments?.filter(c => c.status === 'visible').length ?? 0 : 0,
     reactions: post.status === 'hidden' ? null : mockReactionSummary(post),
     author: { id: post.authorMemberId, displayName: post.authorDisplayName },
     excerpt: isHidden ? null : buildExcerpt(post.body),
@@ -504,6 +507,7 @@ function toMockMemberPostDto(post, viewerMemberId) {
     version: isAuthor ? post.version : null,
     createdAt: post.createdAt,
     updatedAt: post.updatedAt,
+    commentCount: post.status === 'published' ? post.comments?.filter(c => c.status === 'visible').length ?? 0 : 0,
   };
 }
 
@@ -518,6 +522,7 @@ function toMockPublicPostDto(post) {
     video: post.video ?? null,
     createdAt: post.createdAt,
     updatedAt: post.updatedAt,
+    commentCount: post.status === 'published' ? post.comments?.filter(c => c.status === 'visible').length ?? 0 : 0,
   };
 }
 
@@ -1456,6 +1461,74 @@ const apiServer = http.createServer(async (req, res) => {
       );
     }
     return sendJson(res, 200, toMockPublicPostDto(post));
+  }
+
+  const commentMatch = /^\/api\/(public|member)\/posts\/([1-9]\d*)\/(comments(?:\/changes)?|typing)$/.exec(url.pathname);
+  const commentEdit = /^\/api\/member\/comments\/([1-9]\d*)$/.exec(url.pathname);
+  if (commentMatch || commentEdit) {
+    const memberRoute = commentEdit || commentMatch[1] === 'member';
+    const authed = memberRoute ? getAuthenticatedMockMember(req) : null;
+    if (memberRoute && !authed) return sendJson(res, 401, { code: 'UNAUTHORIZED' });
+    const all = [...mockPosts.values()];
+    const commentId = commentEdit ? Number(commentEdit[1]) : null;
+    const post = commentEdit ? all.find(p => p.comments?.some(c => c.id === commentId)) : mockPosts.get(Number(commentMatch[2]));
+    if (!post || post.status !== 'published' || (post.visibility !== 'public' && post.authorMemberId !== authed?.acc.id && !(post.visibility === 'friends' && authed && isMutualFriends(authed.acc.id, post.authorMemberId)))) return sendJson(res, 404, { code: 'NOT_FOUND' });
+    post.comments ??= [];
+    post.typing ??= new Map();
+    const dto = c => ({ id: c.id, author: c.author, body: c.body, createdAt: c.createdAt, updatedAt: c.updatedAt, editedAt: c.editedAt, ...(authed ? { mine: c.author.id === authed.acc.id } : {}) });
+    const token = () => Buffer.from(`${Date.now()}:0`).toString('base64url');
+    for (const [id, e] of post.typing) if (Date.now() - e.sent >= 8000) post.typing.delete(id);
+    if (method !== 'GET') {
+      if (!requireMockMemberCsrf(req, res)) return;
+      if (consumeOneShot('comment-429')) { res.setHeader('Retry-After', '60'); return sendJson(res, 429, { code: 'TOO_MANY_REQUESTS' }); }
+      if (commentMatch?.[3] === 'typing' && method === 'POST') {
+        const entry = post.typing.get(authed.acc.id);
+        if (!entry || Date.now() - entry.sent >= 3000) post.typing.set(authed.acc.id, { sent: Date.now(), name: authed.acc.displayName });
+        res.writeHead(204); return res.end();
+      }
+      let comment = commentEdit ? post.comments.find(c => c.id === commentId) : null;
+      if (commentEdit && (!comment || comment.author.id !== authed.acc.id || comment.status === 'hidden' || (method !== 'DELETE' && comment.status === 'deleted'))) return sendJson(res, 404, { code: 'NOT_FOUND' });
+      if (commentEdit && method === 'DELETE') { comment.status = 'deleted'; comment.updatedAt = new Date().toISOString(); res.writeHead(204); return res.end(); }
+      if (!(commentEdit ? method === 'PATCH' : method === 'POST' && commentMatch[3] === 'comments')) return sendJson(res, 404, { code: 'NOT_FOUND' });
+      const input = await readJsonBody(req);
+      if (!input || Object.keys(input).length !== 1 || typeof input.body !== 'string') return sendJson(res, 400, { code: 'INVALID_PARAMETER' });
+      const body = input.body.replaceAll('\r\n', '\n').trim();
+      if (!body) return sendJson(res, 400, { code: 'COMMENT_EMPTY' });
+      if ([...body].length > 1000) return sendJson(res, 400, { code: 'COMMENT_TOO_LONG' });
+      if ([...body].some(c => (c.charCodeAt(0) < 32 && c !== '\n' && c !== '\t') || c === '<' || c === '>')) return sendJson(res, 400, { code: 'INVALID_PARAMETER' });
+      const now = new Date().toISOString();
+      if (comment) { comment.body = body; comment.updatedAt = now; comment.editedAt = now; }
+      else {
+        comment = { id: Math.max(0, ...all.flatMap(p => p.comments?.map(c => c.id) ?? [])) + 1, author: { id: authed.acc.id, displayName: authed.acc.displayName }, body, status: 'visible', createdAt: now, updatedAt: now, editedAt: null };
+        post.comments.push(comment); post.typing.delete(authed.acc.id);
+      }
+      return sendJson(res, commentEdit ? 200 : 201, dto(comment));
+    }
+    if (commentEdit || commentMatch[3] === 'typing') return sendJson(res, 404, { code: 'NOT_FOUND' });
+    if (commentMatch[3] === 'comments/changes') {
+      const since = url.searchParams.get('since');
+      if (!since || !/^[A-Za-z0-9_-]{1,256}$/.test(since)) return sendJson(res, 400, { code: 'INVALID_PARAMETER' });
+      const time = Number(Buffer.from(since, 'base64url').toString().split(':')[0]);
+      if (!Number.isFinite(time)) return sendJson(res, 400, { code: 'INVALID_PARAMETER' });
+      const active = [...post.typing].filter(([id]) => id !== authed?.acc.id);
+      const typing = { count: active.length, names: active.slice(0, 3).map(([, e]) => e.name) };
+      const changed = post.comments.filter(c => Date.parse(c.updatedAt) > time - 5000);
+      const resync = Date.now() - time > 86400000 || changed.length > 100;
+      const etag = `W/"${createHash('sha256').update(JSON.stringify([post.comments, active])).digest('hex')}"`;
+      res.setHeader('ETag', etag); res.setHeader('Cache-Control', 'no-store');
+      if (req.headers['if-none-match'] === etag) { res.writeHead(304); return res.end(); }
+      return sendJson(res, 200, { changes: resync ? [] : changed.map(c => c.status === 'visible' ? dto(c) : { id: c.id, status: 'removed' }), syncToken: token(), resync, typing });
+    }
+    const sizeRaw = url.searchParams.get('size');
+    const cursor = url.searchParams.get('cursor');
+    const size = sizeRaw === null ? 20 : Number(sizeRaw);
+    if ((sizeRaw !== null && !/^[1-9][0-9]{0,2}$/.test(sizeRaw)) || size > 50 || (cursor !== null && !/^[A-Za-z0-9_-]{1,256}$/.test(cursor))) return sendJson(res, 400, { code: 'INVALID_PARAMETER' });
+    const after = cursor === null ? 0 : Number(Buffer.from(cursor, 'base64url').toString());
+    if (!Number.isSafeInteger(after)) return sendJson(res, 400, { code: 'INVALID_PARAMETER' });
+    const visible = post.comments.filter(c => c.status === 'visible');
+    const remaining = visible.filter(c => c.id > after);
+    const items = remaining.slice(0, size);
+    return sendJson(res, 200, { items: items.map(dto), total: visible.length, hasMore: remaining.length > size, nextCursor: remaining.length > size ? Buffer.from(String(items.at(-1).id)).toString('base64url') : null, syncToken: token() });
   }
 
   const reactionMatch = /^\/api\/(public|member)\/posts\/([1-9]\d*)\/(reactions|reaction)$/.exec(url.pathname);

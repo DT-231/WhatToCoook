@@ -198,7 +198,7 @@ public class PostFeedService {
                 row.getCreatedAt(),
                 recipe != null,
                 recipe,
-                toVideoFlag(row.getVideoProvider()), reactions == null ? null : reactions.publicSummary());
+                toVideoFlag(row.getVideoProvider()), reactions == null ? null : reactions.publicSummary(), PostStatus.PUBLISHED.dbValue().equals(row.getStatus()) ? row.getCommentCount() : 0);
     }
 
     private MemberFeedItemDto toMemberItem(FeedPostRow row, FeedRecipeDto recipe, ReactionSummaryDto reactions) {
@@ -213,7 +213,7 @@ public class PostFeedService {
                 row.getCreatedAt(),
                 !hidden && recipe != null,
                 hidden ? null : recipe,
-                hidden ? null : toVideoFlag(row.getVideoProvider()), reactions == null ? null : reactions.publicSummary());
+                hidden ? null : toVideoFlag(row.getVideoProvider()), reactions == null ? null : reactions.publicSummary(), PostStatus.PUBLISHED.dbValue().equals(row.getStatus()) ? row.getCommentCount() : 0);
     }
 
     private static FeedVideoDto toVideoFlag(String rawProvider) {

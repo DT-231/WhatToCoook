@@ -166,6 +166,17 @@ whattocook:
       edit-window: ${POST_RATE_LIMIT_EDIT_WINDOW:1h}
       max-tracked-members: ${POST_RATE_LIMIT_MAX_TRACKED_MEMBERS:50000}
 
+# OPEN: Q13 — proposed comment rate limits, pending PO
+whattocook.post.comment:
+  create-per-minute: 10
+  create-per-day: 100
+  edit-per-minute: 30
+  changes-per-minute: 30
+
+  # OPEN: T37 public load protection, not per-reader fairness
+  public-global-per-minute: ${COMMENT_PUBLIC_GLOBAL_PER_MINUTE:3000}
+  public-post-per-minute: ${COMMENT_PUBLIC_POST_PER_MINUTE:600}
+
 ---
 spring:
   config:

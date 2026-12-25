@@ -14,10 +14,12 @@ const FORWARDED_REQ_HEADERS = [
   'accept',
   'accept-language',
   'if-match',
+  'if-none-match',
   'user-agent',
 ] as const;
 
 const MEMBER_FORWARDED_REQ_HEADERS = [
+  'if-none-match',
   'x-member-xsrf-token',
   'content-type',
   'accept',
@@ -56,7 +58,7 @@ const FEED_QUERY_CONTRACT: readonly QueryParamSpec[] = [
   // Base64url không đệm khớp PostValidator.encodeCursor trong T32/T35
   ['cursor', (value) => /^[A-Za-z0-9_-]{1,256}$/.test(value)],
 ];
-const PUBLIC_FEED_FORWARDED_REQ_HEADERS = ['accept', 'accept-language', 'user-agent'] as const;
+const PUBLIC_FEED_FORWARDED_REQ_HEADERS = ['accept', 'accept-language', 'user-agent', 'if-none-match'] as const;
 const MAX_EXACT_QUERY_LENGTH = 512;
 const MAX_EXACT_QUERY_KEY_LENGTH = 64;
 const MAX_EXACT_QUERY_VALUE_LENGTH = 256;
@@ -70,7 +72,23 @@ function isPositiveIntegerSegment(seg: string): boolean {
   }
 }
 
+function isCommentRoute(method: string, s: string[]): boolean {
+  if (s[0] !== 'public' && s[0] !== 'member') return false;
+  if (s[0] === 'member' && s.length === 3 && s[1] === 'comments' && isPositiveIntegerSegment(s[2])) return method === 'PATCH' || method === 'DELETE';
+  if (s[1] !== 'posts' || !isPositiveIntegerSegment(s[2] ?? '')) return false;
+  if (s.length === 5 && s[3] === 'comments' && s[4] === 'changes') return method === 'GET';
+  if (s.length !== 4) return false;
+  if (s[3] === 'comments') return method === 'GET' || (s[0] === 'member' && method === 'POST');
+  return s[0] === 'member' && s[3] === 'typing' && method === 'POST';
+}
+const COMMENT_QUERY: readonly QueryParamSpec[] = [
+  ['cursor', value => /^[A-Za-z0-9_-]{1,256}$/.test(value)],
+  ['size', value => /^[1-9][0-9]{0,2}$/.test(value) && Number(value) <= 50],
+];
+const CHANGES_QUERY: readonly QueryParamSpec[] = [['since', value => /^[A-Za-z0-9_-]{1,256}$/.test(value)]];
+
 function isExactAllowedMemberEndpoint(method: string, segments: string[]): boolean {
+  if (segments[0] === 'member' && isCommentRoute(method, segments)) return true;
   if (segments.length < 2 || segments[0] !== 'member') {
     return false;
   }
@@ -106,6 +124,7 @@ function isExactAllowedMemberEndpoint(method: string, segments: string[]): boole
 }
 
 function isExactPublicFeedEndpoint(method: string, segments: string[]): boolean {
+  if (segments[0] === 'public' && isCommentRoute(method, segments)) return true;
   if (method !== 'GET' || segments[0] !== 'public') {
     return false;
   }
@@ -162,6 +181,7 @@ function isExactPublicViewEvent(method: string, segments: string[]): boolean {
 }
 
 const FORWARDED_RES_HEADERS = [
+  'etag',
   'content-type',
   'retry-after',
   'x-content-type-options',
@@ -447,16 +467,6 @@ async function handleProxy(
   context: { params: Promise<{ path?: string[] }> },
 ): Promise<Response> {
   const method = request.method.toUpperCase();
-  if (!ALLOWED_METHODS.has(method)) {
-    return problemResponse(
-      405,
-      'Method Not Allowed',
-      'METHOD_NOT_ALLOWED',
-      'Phương thức HTTP không được phép qua proxy.',
-      '/api',
-      { Allow: 'GET, POST, PUT, PATCH, DELETE' },
-    );
-  }
 
   let incomingUrl: URL;
   try {
@@ -530,6 +540,18 @@ async function handleProxy(
     }
   }
 
+  const allowed = [...ALLOWED_METHODS].filter(m =>
+    (m !== 'PATCH' && segments.length >= 2 && ALLOWED_PREFIXES.has(segments[0])) ||
+    isExactAllowedMemberEndpoint(m, segments) || isExactPublicFeedEndpoint(m, segments) ||
+    isExactPublicViewEvent(m, segments));
+  if (!ALLOWED_METHODS.has(method) || (method === 'PATCH' && !(
+    allowed.includes('PATCH') && rawPath === `/api/member/comments/${segments[2]}`
+  ))) {
+    return problemResponse(405, 'Method Not Allowed', 'METHOD_NOT_ALLOWED',
+      'Phương thức HTTP không được phép qua proxy.', rawPath,
+      { Allow: allowed.filter(m => m !== 'PATCH' || rawPath === `/api/member/comments/${segments[2]}`).join(', ') });
+  }
+
   const exactPublicViewEvent = isExactPublicViewEvent(method, segments);
   const exactPublicFeed = isExactPublicFeedEndpoint(method, segments);
   const exactMemberEndpoint = isExactAllowedMemberEndpoint(method, segments);
@@ -554,7 +576,9 @@ async function handleProxy(
         method === 'GET' &&
         ((segments.length === 2 && segments[1] === 'feed') ||
           (segments.length === 4 && segments[1] === 'members' && segments[3] === 'posts')));
-    const queryContract = isMemberPostsList
+    const queryContract = isCommentRoute(method, segments)
+      ? method !== 'GET' ? EMPTY_QUERY_CONTRACT : segments[4] === 'changes' ? CHANGES_QUERY : COMMENT_QUERY
+      : isMemberPostsList
       ? MEMBER_POSTS_LIST_QUERY_CONTRACT
       : isCursorFeedList
         ? FEED_QUERY_CONTRACT
@@ -595,7 +619,7 @@ async function handleProxy(
     upstreamUrl.pathname.startsWith('/api/admin/') ||
     (exactMemberEndpoint && upstreamUrl.pathname.startsWith('/api/member/')) ||
     (exactPublicFeed &&
-      (segments[3] === 'reactions' || upstreamUrl.pathname === '/api/public/feed' ||
+      (isCommentRoute(method, segments) || segments[3] === 'reactions' || upstreamUrl.pathname === '/api/public/feed' ||
         /^\/api\/public\/members\/[1-9]\d{0,18}\/posts$/.test(upstreamUrl.pathname))) ||
     (method === 'POST' && upstreamUrl.pathname === '/api/public/events/view');
   if (upstreamUrl.origin !== upstreamBase.origin || !isAllowedUpstreamPath) {
@@ -646,7 +670,7 @@ async function handleProxy(
   let bodyBuffer: ArrayBuffer | undefined;
   if (MUTATING_METHODS.has(method)) {
     // Byte limits mirror PostReactionController, PostMemberController and ViewEventController.
-    const maxBytes = exactMemberEndpoint && segments[1] === 'posts'
+    const maxBytes = isCommentRoute(method, segments) ? segments[3] === 'typing' ? 64 : 8192 : exactMemberEndpoint && segments[1] === 'posts'
       ? segments[3] === 'reaction' ? 1024 : 262144
       : exactPublicViewEvent ? 4096 : undefined;
     const buf = maxBytes === undefined ? await request.arrayBuffer() : await readBoundedBody(request, maxBytes);
@@ -683,7 +707,7 @@ async function handleProxy(
     );
   }
 
-  if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
+  if (upstreamRes.status >= 300 && upstreamRes.status < 400 && upstreamRes.status !== 304) {
     return problemResponse(
       502,
       'Bad Gateway',
@@ -721,7 +745,7 @@ async function handleProxy(
   responseHeaders.set('Cache-Control', 'no-store');
   responseHeaders.set('X-Robots-Tag', 'noindex, nofollow');
 
-  if (upstreamRes.status === 204 || upstreamRes.status === 205) {
+  if (upstreamRes.status === 304 || upstreamRes.status === 204 || upstreamRes.status === 205) {
     return new Response(null, { status: upstreamRes.status, headers: responseHeaders });
   }
 
