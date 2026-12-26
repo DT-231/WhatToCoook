@@ -202,3 +202,24 @@ export async function unfollowMember(
     { locale, credentials: 'same-origin', withCsrf: true, fetchImpl },
   );
 }
+
+export async function requestComments<T>(path: string, locale: Locale, member: boolean, guard: (value: unknown) => value is T, options: { method?: 'POST' | 'PATCH' | 'DELETE'; body?: string; signal?: AbortSignal; etag?: string } = {}): Promise<{ data: T | null; etag: string | null }> {
+  const headers: Record<string,string> = { Accept: 'application/json' };
+  if (options.etag) headers['If-None-Match'] = options.etag;
+  if (options.method) {
+    const csrf = await ensureCsrfHeader(locale, fetch);
+    headers[csrf.headerName] = csrf.token;
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await fetch(path, { method: options.method ?? 'GET', headers, credentials: member ? 'same-origin' : 'omit', cache: 'no-store', body: options.body, signal: options.signal });
+  if (res.status === 304 || res.status === 204) return { data: null, etag: res.headers.get('etag') };
+  if (!res.ok) {
+    const err = await parseMemberApiError(res, locale);
+    const m = getMessages(locale).community.comments;
+    const detail = err.code === 'COMMENT_EMPTY' ? m.bodyEmpty : err.code === 'COMMENT_TOO_LONG' ? m.bodyTooLong : err.status === 400 ? m.bodyInvalid : err.detail;
+    throw new MemberApiError(err.status, err.code, detail, err.retryAfterSeconds ?? (Number.isFinite(Date.parse(res.headers.get('retry-after') ?? '')) ? Math.max(0, Math.ceil((Date.parse(res.headers.get('retry-after')!) - Date.now()) / 1000)) : undefined), err.errors);
+  }
+  const data: unknown = await res.json();
+  if (!guard(data)) throw new MemberApiError(502, 'INVALID_RESPONSE', getMessages(locale).member.common.requestFailed);
+  return { data, etag: res.headers.get('etag') };
+}

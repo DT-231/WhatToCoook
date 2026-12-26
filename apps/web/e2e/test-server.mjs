@@ -821,6 +821,18 @@ const apiServer = http.createServer(async (req, res) => {
     return sendJson(res, 201, toMockMemberPostDto(post, acc.id));
   }
 
+  if (method === 'POST' && url.pathname === '/__e2e/comment-event') {
+    const body = await readJsonBody(req);
+    const post = mockPosts.get(Number(body.postId));
+    if (!post) return sendJson(res, 404, {});
+    post.comments ??= []; post.typing ??= new Map();
+    if (body.resync) post.forceCommentResync = true;
+    if (body.typing) post.typing.set(9999, { sent: Date.now(), name: body.typing });
+    if (body.removed) { const c = post.comments.find(c => c.id === body.removed); if (c) { c.status = 'deleted'; c.updatedAt = new Date().toISOString(); } }
+    if (body.body) post.comments.push({ id: Math.max(1000, ...[...mockPosts.values()].flatMap(p => p.comments?.map(c => c.id) ?? [])) + 1, author: { id: 9999, displayName: 'Second Chef' }, body: body.body, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), editedAt: null, status: 'visible' });
+    return sendJson(res, 200, {});
+  }
+
   if (method === 'POST' && url.pathname === '/__e2e/bump-post') {
     const body = await readJsonBody(req);
     const id = Number(body?.id);
@@ -1513,10 +1525,11 @@ const apiServer = http.createServer(async (req, res) => {
       const active = [...post.typing].filter(([id]) => id !== authed?.acc.id);
       const typing = { count: active.length, names: active.slice(0, 3).map(([, e]) => e.name) };
       const changed = post.comments.filter(c => Date.parse(c.updatedAt) > time - 5000);
-      const resync = Date.now() - time > 86400000 || changed.length > 100;
+      const resync = post.forceCommentResync || Date.now() - time > 86400000 || changed.length > 100;
+      post.forceCommentResync = false;
       const etag = `W/"${createHash('sha256').update(JSON.stringify([post.comments, active])).digest('hex')}"`;
       res.setHeader('ETag', etag); res.setHeader('Cache-Control', 'no-store');
-      if (req.headers['if-none-match'] === etag) { res.writeHead(304); return res.end(); }
+      if (!resync && req.headers['if-none-match'] === etag) { res.writeHead(304); return res.end(); }
       return sendJson(res, 200, { changes: resync ? [] : changed.map(c => c.status === 'visible' ? dto(c) : { id: c.id, status: 'removed' }), syncToken: token(), resync, typing });
     }
     const sizeRaw = url.searchParams.get('size');

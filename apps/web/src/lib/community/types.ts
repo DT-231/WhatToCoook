@@ -61,3 +61,7 @@ export type MemberRelationDto = {
   mutual: boolean;
   self: boolean;
 };
+
+export type CommentDto = { id: number; author: FeedAuthorDto; body: string; createdAt: string; updatedAt: string; editedAt: string | null; mine?: boolean };
+export type CommentPage = { items: CommentDto[]; nextCursor: string | null; hasMore: boolean; total: number; syncToken: string };
+export type CommentChanges = { changes: (CommentDto | { id: number; status: 'removed' })[]; syncToken: string; resync: boolean; typing: { count: number; names: string[] } };

@@ -47,7 +47,9 @@
     "note": "FAMILIAR DISHES · HOME COOKING INSPIRATION",
     "loadMore": "See more recipes"
   },
-  "home": { "placeholder": "Pick ingredients to find recipes (coming soon)." },
+  "home": {
+    "placeholder": "Pick ingredients to find recipes (coming soon)."
+  },
   "kitchen": {
     "heroLead": "Cook great meals from",
     "heroSticker": "what you have",
@@ -72,7 +74,9 @@
     "spicesHint": "Pre-selected by default. Uncheck any you are out of.",
     "submit": "Find matching recipes"
   },
-  "common": { "retry": "Try again" },
+  "common": {
+    "retry": "Try again"
+  },
   "errors": {
     "notFoundHint": "The link may have changed or this content no longer exists. You can return home and find recipes from ingredients you have.",
     "temporaryTitle": "Temporary loading issue",
@@ -637,6 +641,31 @@
       "yum": "Yum",
       "wow": "Wow",
       "login": "Sign in to react"
+    },
+    "comments": {
+      "title": "Comments",
+      "write": "Write a comment",
+      "send": "Send",
+      "edit": "Edit",
+      "save": "Save",
+      "cancel": "Cancel",
+      "delete": "Delete",
+      "confirmDelete": "Delete this comment?",
+      "you": "You",
+      "edited": "edited",
+      "loading": "Loading comments…",
+      "empty": "No comments yet",
+      "more": "Load more",
+      "end": "End of comments",
+      "newComments": "{count} new comments",
+      "login": "Sign in to comment",
+      "typingOne": "{names} is typing…",
+      "typingTwo": "{names} are typing…",
+      "typingOther": "{names} and {count} other person are typing…",
+      "typingOthers": "{names} and {count} other people are typing…",
+      "bodyEmpty": "Comment must not be empty.",
+      "bodyTooLong": "Comment must be at most 1000 characters.",
+      "bodyInvalid": "Invalid comment."
     }
   },
   "admin": {

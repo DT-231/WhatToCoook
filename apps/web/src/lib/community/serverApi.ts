@@ -75,3 +75,11 @@ export async function loadPublicMemberPostsFirstPage(
     throw err;
   }
 }
+
+export async function loadPublicComments(postId: number): Promise<import('./types').CommentPage | null> {
+  try {
+    const data = await apiGet<unknown>(`/api/public/posts/${postId}/comments`);
+    const { isCommentPage } = await import('./validation');
+    return isCommentPage(data) ? data : null;
+  } catch { return null; }
+}

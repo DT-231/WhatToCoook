@@ -1,3 +1,4 @@
+import { loadPublicComments } from '@/lib/community/serverApi';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
@@ -84,6 +85,7 @@ export default async function PostDetailPage({ params }: PageProps) {
       <PostDetailView
         locale={locale}
         m={m}
+        initialComments={await loadPublicComments(post.id)}
         postId={post.id}
         authorId={post.authorId}
         authorDisplayName={post.authorDisplayName}
