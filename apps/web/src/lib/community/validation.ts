@@ -127,3 +127,20 @@ export function formatFeedTimestamp(iso: string, locale: Locale): string {
     return iso;
   }
 }
+
+export function isComment(raw: unknown): raw is import('./types').CommentDto {
+  return isRecord(raw) && isPositiveSafeInt(raw.id) && isValidFeedAuthorDto(raw.author) && typeof raw.body === 'string' && typeof raw.createdAt === 'string' && Number.isFinite(Date.parse(raw.createdAt)) && typeof raw.updatedAt === 'string' && Number.isFinite(Date.parse(raw.updatedAt)) && (raw.editedAt === null || typeof raw.editedAt === 'string') && (raw.mine === undefined || typeof raw.mine === 'boolean');
+}
+export function isCommentPage(raw: unknown): raw is import('./types').CommentPage {
+  return isRecord(raw) && Number.isSafeInteger(raw.total) && Number(raw.total) >= 0 && typeof raw.syncToken === 'string' && isValidFeedPageResponse(raw, isComment);
+}
+export function isCommentChanges(raw: unknown): raw is import('./types').CommentChanges {
+  return isRecord(raw) && Array.isArray(raw.changes) && raw.changes.every(c => isComment(c) || (isRecord(c) && isPositiveSafeInt(c.id) && c.status === 'removed')) && typeof raw.syncToken === 'string' && typeof raw.resync === 'boolean' && isRecord(raw.typing) && Number.isSafeInteger(raw.typing.count) && Number(raw.typing.count) >= 0 && Array.isArray(raw.typing.names) && raw.typing.names.every(n => typeof n === 'string');
+}
+export function commentLength(body: string) { return Array.from(body).length; }
+export function validCommentBody(body: string) { return body.trim().length > 0 && commentLength(body) <= 1000; }
+export function mergeComments(existing: readonly import('./types').CommentDto[], incoming: readonly import('./types').CommentDto[], removed?: ReadonlySet<number>) {
+  const map = new Map(existing.map(c => [c.id, c]));
+  for (const c of incoming) if (!map.has(c.id) || Date.parse(c.updatedAt) >= Date.parse(map.get(c.id)!.updatedAt)) map.set(c.id, c);
+  return [...map.values()].filter(c => !removed?.has(c.id)).sort((a,b) => Date.parse(a.createdAt)-Date.parse(b.createdAt) || a.id-b.id);
+}

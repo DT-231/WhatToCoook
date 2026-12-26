@@ -1,4 +1,6 @@
 'use client';
+import { Comments } from '@/components/community/Comments';
+import type { CommentPage } from '@/lib/community/types';
 
 import Link from 'next/link';
 import { ReactionBar } from '@/components/community/ReactionBar';
@@ -232,7 +234,9 @@ export function PostDetailView({
   backLabel,
   ownerPost,
   onOwnerUpdated,
+  initialComments,
 }: {
+  initialComments?: CommentPage | null;
   locale: Locale;
   m: Messages;
   postId: number;
@@ -401,6 +405,7 @@ export function PostDetailView({
           </div>
         )}
       </Card>
+      <Comments key={postId} postId={postId} locale={locale} m={m} initial={initialComments} />
     </article>
   );
 }

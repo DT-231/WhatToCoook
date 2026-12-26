@@ -47,7 +47,9 @@
     "note": "MÓN QUEN · CẢM HỨNG BỮA CƠM NHÀ",
     "loadMore": "Xem thêm công thức"
   },
-  "home": { "placeholder": "Chọn nguyên liệu để tìm món (sắp có)." },
+  "home": {
+    "placeholder": "Chọn nguyên liệu để tìm món (sắp có)."
+  },
   "kitchen": {
     "heroLead": "Nấu ngon từ những",
     "heroSticker": "gì bạn có",
@@ -72,7 +74,9 @@
     "spicesHint": "Đã chọn sẵn. Bấm để bỏ nếu bếp chưa có.",
     "submit": "Tìm món phù hợp"
   },
-  "common": { "retry": "Thử lại" },
+  "common": {
+    "retry": "Thử lại"
+  },
   "errors": {
     "notFoundHint": "Đường dẫn có thể đã đổi hoặc nội dung không còn tồn tại. Bạn có thể quay về trang chủ và tìm món từ nguyên liệu đang có.",
     "temporaryTitle": "Có sự cố tạm thời",
@@ -637,6 +641,31 @@
       "yum": "Ngon quá",
       "wow": "Ồ",
       "login": "Đăng nhập để thả cảm xúc"
+    },
+    "comments": {
+      "title": "Bình luận",
+      "write": "Viết bình luận",
+      "send": "Gửi",
+      "edit": "Sửa",
+      "save": "Lưu",
+      "cancel": "Hủy",
+      "delete": "Xóa",
+      "confirmDelete": "Xóa bình luận này?",
+      "you": "Bạn",
+      "edited": "đã sửa",
+      "loading": "Đang tải bình luận…",
+      "empty": "Chưa có bình luận",
+      "more": "Tải thêm",
+      "end": "Đã hết bình luận",
+      "newComments": "Có {count} bình luận mới",
+      "login": "Đăng nhập để bình luận",
+      "typingOne": "{names} đang soạn…",
+      "typingTwo": "{names} đang soạn…",
+      "typingOther": "{names} và {count} người khác đang soạn…",
+      "typingOthers": "{names} và {count} người khác đang soạn…",
+      "bodyEmpty": "Bình luận không được để trống.",
+      "bodyTooLong": "Bình luận tối đa 1000 ký tự.",
+      "bodyInvalid": "Bình luận không hợp lệ."
     }
   },
   "admin": {
