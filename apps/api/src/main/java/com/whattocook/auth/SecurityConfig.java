@@ -241,6 +241,8 @@ public class SecurityConfig {
                                     "/api/member/posts",
                                     "/api/member/posts/*",
                                     "/api/member/posts/*/reactions",
+                                    "/api/member/posts/*/comments",
+                                    "/api/member/posts/*/comments/changes",
                                     "/api/member/feed",
                                     "/api/member/members/*/relation",
                                     "/api/member/members/*/posts")
@@ -249,6 +251,8 @@ public class SecurityConfig {
                                     HttpMethod.POST,
                                     "/api/member/logout",
                                     "/api/member/account/delete",
+                                    "/api/member/posts/*/comments",
+                                    "/api/member/posts/*/typing",
                                     "/api/member/posts")
                             .hasRole("MEMBER")
                             .requestMatchers(
@@ -261,8 +265,10 @@ public class SecurityConfig {
                                     HttpMethod.DELETE,
                                     "/api/member/posts/*",
                                     "/api/member/members/*/follow",
-                                    "/api/member/posts/*/reaction")
+                                    "/api/member/posts/*/reaction",
+                                    "/api/member/comments/*")
                             .hasRole("MEMBER")
+                            .requestMatchers(HttpMethod.PATCH, "/api/member/comments/*").hasRole("MEMBER")
                             .anyRequest().denyAll())
                     .addFilterBefore(memberSessionFilter, SecurityContextHolderFilter.class)
                     .addFilterBefore(memberValidationFilter, AuthorizationFilter.class)

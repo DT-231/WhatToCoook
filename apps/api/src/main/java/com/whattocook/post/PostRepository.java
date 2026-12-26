@@ -21,6 +21,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     interface PostHeaderRow {
         Long getId();
 
+        long getCommentCount();
+
         Long getAuthorMemberId();
 
         String getAuthorDisplayName();
@@ -56,6 +58,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     interface FeedPostRow {
         Long getPostId();
+
+        long getCommentCount();
 
         Long getAuthorId();
 
@@ -97,7 +101,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     Optional<Recipe> findRecipeByIdForUpdate(@Param("id") String id);
 
     @Query("""
-            select p.id as id,
+            select (select count(c) from PostComment c where c.postId=p.id and c.status='visible') as commentCount, p.id as id,
                    p.authorMemberId as authorMemberId,
                    m.displayName as authorDisplayName,
                    p.body as body,
@@ -117,7 +121,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     Optional<PostHeaderRow> findPostHeaderById(@Param("id") Long id);
 
     @Query("""
-            select p.id as id,
+            select (select count(c) from PostComment c where c.postId=p.id and c.status='visible') as commentCount, p.id as id,
                    p.authorMemberId as authorMemberId,
                    m.displayName as authorDisplayName,
                    p.body as body,
@@ -139,7 +143,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     List<PostHeaderRow> findMineFirstPage(@Param("memberId") long memberId, Pageable pageable);
 
     @Query("""
-            select p.id as id,
+            select (select count(c) from PostComment c where c.postId=p.id and c.status='visible') as commentCount, p.id as id,
                    p.authorMemberId as authorMemberId,
                    m.displayName as authorDisplayName,
                    p.body as body,
@@ -221,7 +225,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query(
             value = """
-                    SELECT p.id AS "postId",
+                    SELECT (SELECT count(*) FROM post_comment c WHERE c.post_id=p.id AND c.status='visible') AS "commentCount", p.id AS "postId",
                            p.author_member_id AS "authorId",
                            m.display_name AS "authorDisplayName",
                            p.body AS "body",
@@ -242,7 +246,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query(
             value = """
-                    SELECT p.id AS "postId",
+                    SELECT (SELECT count(*) FROM post_comment c WHERE c.post_id=p.id AND c.status='visible') AS "commentCount", p.id AS "postId",
                            p.author_member_id AS "authorId",
                            m.display_name AS "authorDisplayName",
                            p.body AS "body",
@@ -267,7 +271,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query(
             value = """
-                    SELECT p.id AS "postId",
+                    SELECT (SELECT count(*) FROM post_comment c WHERE c.post_id=p.id AND c.status='visible') AS "commentCount", p.id AS "postId",
                            p.author_member_id AS "authorId",
                            m.display_name AS "authorDisplayName",
                            p.body AS "body",
@@ -303,7 +307,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query(
             value = """
-                    SELECT p.id AS "postId",
+                    SELECT (SELECT count(*) FROM post_comment c WHERE c.post_id=p.id AND c.status='visible') AS "commentCount", p.id AS "postId",
                            p.author_member_id AS "authorId",
                            m.display_name AS "authorDisplayName",
                            p.body AS "body",
@@ -343,7 +347,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query(
             value = """
-                    SELECT p.id AS "postId",
+                    SELECT (SELECT count(*) FROM post_comment c WHERE c.post_id=p.id AND c.status='visible') AS "commentCount", p.id AS "postId",
                            p.author_member_id AS "authorId",
                            m.display_name AS "authorDisplayName",
                            p.body AS "body",
@@ -366,7 +370,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query(
             value = """
-                    SELECT p.id AS "postId",
+                    SELECT (SELECT count(*) FROM post_comment c WHERE c.post_id=p.id AND c.status='visible') AS "commentCount", p.id AS "postId",
                            p.author_member_id AS "authorId",
                            m.display_name AS "authorDisplayName",
                            p.body AS "body",
@@ -393,7 +397,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query(
             value = """
-                    SELECT p.id AS "postId",
+                    SELECT (SELECT count(*) FROM post_comment c WHERE c.post_id=p.id AND c.status='visible') AS "commentCount", p.id AS "postId",
                            p.author_member_id AS "authorId",
                            m.display_name AS "authorDisplayName",
                            p.body AS "body",
@@ -415,7 +419,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query(
             value = """
-                    SELECT p.id AS "postId",
+                    SELECT (SELECT count(*) FROM post_comment c WHERE c.post_id=p.id AND c.status='visible') AS "commentCount", p.id AS "postId",
                            p.author_member_id AS "authorId",
                            m.display_name AS "authorDisplayName",
                            p.body AS "body",
@@ -441,7 +445,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query(
             value = """
-                    SELECT p.id AS "postId",
+                    SELECT (SELECT count(*) FROM post_comment c WHERE c.post_id=p.id AND c.status='visible') AS "commentCount", p.id AS "postId",
                            p.author_member_id AS "authorId",
                            m.display_name AS "authorDisplayName",
                            p.body AS "body",
@@ -478,7 +482,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query(
             value = """
-                    SELECT p.id AS "postId",
+                    SELECT (SELECT count(*) FROM post_comment c WHERE c.post_id=p.id AND c.status='visible') AS "commentCount", p.id AS "postId",
                            p.author_member_id AS "authorId",
                            m.display_name AS "authorDisplayName",
                            p.body AS "body",

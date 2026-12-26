@@ -122,7 +122,7 @@ public class PostMemberController {
             PostVideoDto video,
             Long version,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt, long commentCount) {}
 
     public record MemberPostListResponse(
             List<MemberPostDto> items,

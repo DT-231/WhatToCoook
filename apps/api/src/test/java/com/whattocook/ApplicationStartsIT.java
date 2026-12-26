@@ -20,11 +20,11 @@ class ApplicationStartsIT extends AbstractPostgresIT {
 
     @Test
     void flywayAppliedMigrationsAndJpaValidated() {
-        // Context load đã chạy ddl-auto=validate; ở đây kiểm Flyway (V1..V10).
+        // Context load đã chạy ddl-auto=validate; ở đây kiểm Flyway (V1..V11).
         List<String> versions = jdbc.queryForList(
                 "select version from flyway_schema_history where success order by installed_rank",
                 String.class);
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
     }
 
     @Test

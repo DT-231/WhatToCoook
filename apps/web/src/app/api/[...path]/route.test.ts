@@ -27,6 +27,35 @@ describe('/api/[...path] narrow same-origin proxy', () => {
     }
   });
 
+  it('forwards public comment conditional GET without credentials and preserves 304', async () => {
+    const upstream = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 304, headers: { ETag: 'W/"comments"' } }));
+    globalThis.fetch = upstream;
+    const response = await GET(new NextRequest('http://localhost:3000/api/public/posts/1/comments/changes?since=abc', { headers: { cookie: 'WTC_MEMBER_SESSION=secret', authorization: 'secret', 'if-none-match': 'W/"comments"' } }), { params: Promise.resolve({ path: ['public', 'posts', '1', 'comments', 'changes'] }) });
+    expect(response.status).toBe(304);
+    expect(response.headers.get('etag')).toBe('W/"comments"');
+    expect(await response.text()).toBe('');
+    const headers = new Headers(upstream.mock.calls[0]?.[1]?.headers);
+    expect(headers.has('cookie')).toBe(false);
+    expect(headers.has('authorization')).toBe(false);
+    expect(headers.get('if-none-match')).toBe('W/"comments"');
+  });
+
+  it.each(['size=', 'size=51', 'cursor=', 'cursor=a%2Fb', 'size=1&size=2', 'extra=1'])('rejects hostile comment query %s', async query => {
+    const upstream = vi.fn(); globalThis.fetch = upstream;
+    const response = await GET(new NextRequest(`http://localhost:3000/api/member/posts/1/comments?${query}`), { params: Promise.resolve({ path: ['member', 'posts', '1', 'comments'] }) });
+    expect(response.status).toBe(400); expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['member/posts/1/comments', POST, 'POST', 8193],
+    ['member/comments/1', PATCH, 'PATCH', 8193],
+    ['member/posts/1/typing', POST, 'POST', 65],
+  ] as const)('bounds body for %s', async (path, handler, method, bytes) => {
+    const upstream = vi.fn(); globalThis.fetch = upstream;
+    const response = await handler(new NextRequest(`http://localhost:3000/api/${path}`, { method, body: 'x'.repeat(bytes) }), { params: Promise.resolve({ path: path.split('/') }) });
+    expect(response.status).toBe(413); expect(upstream).not.toHaveBeenCalled();
+  });
+
   it.each([undefined, '1024'])('forwards a valid 1024-byte reaction (length %s)', async length => {
     const upstream = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({}));
     globalThis.fetch = upstream;
@@ -700,7 +729,7 @@ describe('/api/[...path] narrow same-origin proxy', () => {
 
     const responses = await Promise.all(rejectedCases);
     for (const r of responses) {
-      expect([400, 403, 404]).toContain(r.status);
+      expect([400, 403, 404, 405]).toContain(r.status);
     }
     expect(spyFetch).not.toHaveBeenCalled();
   });
@@ -1330,4 +1359,57 @@ describe('/api/[...path] narrow same-origin proxy', () => {
 
     expect(spyFetch).not.toHaveBeenCalled();
   });
+  it('rejects PATCH outside the exact comment route without fetching upstream', async () => {
+    const upstream = vi.fn();
+    globalThis.fetch = upstream;
+    for (const [path, allow] of [
+      ['auth/csrf', 'GET, POST, PUT, DELETE'],
+      ['admin/ping', 'GET, POST, PUT, DELETE'],
+      ['member/posts/1', 'GET, PUT, DELETE'],
+      ['public/posts/1/comments', 'GET'],
+      ['member/comments/1/', 'DELETE'],
+      ['member/comments/01', ''],
+      ['member/comments/9223372036854775808', ''],
+    ]) {
+      for (const query of ['', '?unexpected=1']) {
+        const res = await PATCH(new NextRequest('http://localhost:3000/api/' + path + query, {
+          method: 'PATCH',
+        }), { params: Promise.resolve({ path: path.replace(/\/$/, '').split('/') }) });
+        expect(res.status).toBe(405);
+        expect(res.headers.get('allow')).toBe(allow);
+        expect(res.headers.get('content-type')).toContain('application/problem+json');
+      }
+    }
+    const res = await PATCH(new NextRequest('http://localhost:3000/api/member/comments/1?unexpected=1', {
+      method: 'PATCH',
+    }), { params: Promise.resolve({ path: ['member', 'comments', '1'] }) });
+    expect(res.status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['member/comments/1', 'PATCH, DELETE'],
+    ['public/posts/1/comments', 'GET'],
+    ['member/posts/1', 'GET, PUT, DELETE'],
+    ['auth/csrf', 'GET, POST, PUT, DELETE'],
+    ['admin/ping', 'GET, POST, PUT, DELETE'],
+    ['public/posts/1', ''],
+    ['member/comments/01', ''],
+    ['member/comments/9223372036854775808', ''],
+    ['member/posts/1/comments', 'GET, POST'],
+    ['public/posts/1/comments/changes', 'GET'],
+    ['member/posts/1/typing', 'POST'],
+  ])('reports route allowlist for OPTIONS/HEAD %s', async (path, allow) => {
+    const upstream = vi.fn();
+    globalThis.fetch = upstream;
+    for (const method of ['OPTIONS', 'HEAD']) {
+      const res = await OPTIONS(new NextRequest(`http://localhost:3000/api/${path}`, { method }), {
+        params: Promise.resolve({ path: path.split('/') }),
+      });
+      expect(res.status).toBe(405);
+      expect(res.headers.get('allow')).toBe(allow);
+    }
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
 });

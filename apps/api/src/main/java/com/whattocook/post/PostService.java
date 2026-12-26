@@ -377,7 +377,7 @@ public class PostService {
                 loadApprovedRecipe(row.getRecipeId()),
                 toVideoDto(row.getVideoProvider(), row.getVideoId(), row.getVideoSourceUrl()),
                 row.getCreatedAt(),
-                row.getUpdatedAt());
+                row.getUpdatedAt(), row.getStatus() == PostStatus.PUBLISHED ? row.getCommentCount() : 0);
     }
 
     private MemberPostDto loadMemberPostDto(long postId, long viewerMemberId) {
@@ -407,7 +407,7 @@ public class PostService {
                 hidden ? null : toVideoDto(post.getVideoProvider(), post.getVideoId(), post.getVideoSourceUrl()),
                 post.getVersion(),
                 post.getCreatedAt(),
-                post.getUpdatedAt());
+                post.getUpdatedAt(), hidden ? 0 : posts.findPostHeaderById(post.getId()).orElseThrow().getCommentCount());
     }
 
     private Post lockOwnedPostOrThrow(long memberId, long postId, Long expectedVersion) {
@@ -643,7 +643,7 @@ public class PostService {
                 video,
                 isAuthor ? row.getVersion() : null,
                 row.getCreatedAt(),
-                row.getUpdatedAt());
+                row.getUpdatedAt(), row.getStatus() == PostStatus.PUBLISHED ? row.getCommentCount() : 0);
     }
 
     private static RecipeDraft toDraft(String id, PostRecipeInput input) {

@@ -31,7 +31,7 @@ public class PostPublicController {
             RecipeDetailDto recipe,
             PostVideoDto video,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt, long commentCount) {}
 
     private final PostService postService;
 
