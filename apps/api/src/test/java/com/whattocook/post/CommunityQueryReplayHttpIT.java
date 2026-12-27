@@ -1,11 +1,10 @@
 package com.whattocook.post;
-import com.whattocook.AbstractPostgresIT;
 import com.whattocook.member.*;
 import java.time.*; import java.util.*; import java.net.*; import java.net.http.*; import java.util.concurrent.*;
 import org.junit.jupiter.api.*; import org.springframework.beans.factory.annotation.Autowired; import org.springframework.boot.test.context.SpringBootTest; import org.springframework.boot.test.web.server.LocalServerPort; import org.springframework.jdbc.core.JdbcTemplate;
 import static org.assertj.core.api.Assertions.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
-class CommunityQueryReplayHttpIT extends AbstractPostgresIT {
+class CommunityQueryReplayHttpIT extends CommunityFixtureIT {
  @LocalServerPort int port; @Autowired JdbcTemplate db; @Autowired MemberAccountRepository members; @Autowired PostRepository posts; @Autowired PostCommentService comments; @Autowired org.springframework.security.crypto.password.PasswordEncoder encoder; @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
  long author, reader, post; static final String PW="independent-qa-password";
  record Session(HttpClient client,String token,boolean member) {}

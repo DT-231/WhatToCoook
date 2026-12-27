@@ -1,6 +1,5 @@
 package com.whattocook.post;
 
-import com.whattocook.AbstractPostgresIT;
 import com.whattocook.member.*;
 import java.time.Instant;
 import java.util.*;
@@ -11,7 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.ErrorResponseException;
 import static org.assertj.core.api.Assertions.*;
 
-class PostReactionIT extends AbstractPostgresIT {
+class PostReactionIT extends CommunityFixtureIT {
     @Autowired PostReactionService service;
     @Autowired PostRepository posts;
     @Autowired MemberAccountRepository members;
@@ -21,7 +20,6 @@ class PostReactionIT extends AbstractPostgresIT {
     long member;
     long post;
     @BeforeEach void setup() {
-        jdbc.execute("TRUNCATE member_account, post RESTART IDENTITY CASCADE");
         MemberAccount account = new MemberAccount("reaction@example.test", "Reactor", "vi", Instant.now());
         account.activateWithPassword("test-only-hash", Instant.now());
         member = members.saveAndFlush(account).getId();
@@ -39,7 +37,7 @@ class PostReactionIT extends AbstractPostgresIT {
         assertThat(service.get(post,member).total()).isZero();
         service.put(post,member,Map.of("kind","wow"));
         jdbc.update("DELETE FROM member_account WHERE id=?",member);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM post_reaction",Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM post_reaction WHERE post_id=?",Long.class,post)).isZero();
     }
     @Test void rejectsInvalidAndHiddenPosts() {
         assertThatThrownBy(() -> service.put(post,member,Map.of("kind","bad")))

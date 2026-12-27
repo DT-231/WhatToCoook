@@ -1,6 +1,5 @@
 package com.whattocook.post;
 
-import com.whattocook.AbstractPostgresIT;
 import com.whattocook.member.*;
 import java.time.*;
 import java.util.*;
@@ -12,7 +11,7 @@ import org.springframework.web.ErrorResponseException;
 import static org.assertj.core.api.Assertions.*;
 
 @org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
-class ContentReportIT extends AbstractPostgresIT {
+class ContentReportIT extends CommunityFixtureIT {
     @Autowired org.springframework.test.web.servlet.MockMvc mvc;
     @Autowired org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate named;
     @Autowired MemberFollowRepository follows;
