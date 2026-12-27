@@ -3,6 +3,7 @@ import { Comments } from '@/components/community/Comments';
 import type { CommentPage } from '@/lib/community/types';
 
 import Link from 'next/link';
+import { ShareButton } from './ShareButton';
 import { ReactionBar } from '@/components/community/ReactionBar';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -235,7 +236,9 @@ export function PostDetailView({
   ownerPost,
   onOwnerUpdated,
   initialComments,
+  shareUrl,
 }: {
+  shareUrl?: string;
   initialComments?: CommentPage | null;
   locale: Locale;
   m: Messages;
@@ -338,6 +341,7 @@ export function PostDetailView({
 
         <PostVideoBlock video={video} m={m} />
         <ReactionBar postId={postId} locale={locale} m={m} />
+        {visibility === 'public' && (!ownerPost || ownerPost.status === 'published') && shareUrl && <ShareButton url={shareUrl} m={m} />}
 
         {recipe && (
           <div

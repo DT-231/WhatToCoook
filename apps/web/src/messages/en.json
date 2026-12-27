@@ -563,6 +563,12 @@
       "videoIframeTitle": "{provider} video player",
       "videoFallbackHint": "This video may be private, removed, or disallow embedding. The post content below remains available.",
       "videoCannotPlayAction": "Video not playing?"
+    },
+    "share": {
+      "label": "Share",
+      "copied": "Link copied",
+      "manual": "Press and hold to copy",
+      "urlLabel": "Post link"
     }
   },
   "community": {

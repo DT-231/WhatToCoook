@@ -1,0 +1,1406 @@
+import { expect, it } from 'vitest';
+import { buildPostShareUrl, previewText } from './metadata';
+it('cuts at grapheme boundaries within code point limits', () => {
+  expect(previewText('a'.repeat(69) + '😀', 'fallback', 70)).toBe('a'.repeat(69) + '😀');
+  expect(previewText('a'.repeat(69) + 'x\u0301', 'fallback', 70)).toBe('a'.repeat(69) + '…');
+  expect(previewText('😀'.repeat(250), '', 200)).toBe('😀'.repeat(199) + '…');
+});
+it('rejects markup and removes raw URLs', () => {
+  expect(previewText('<script>bad</script>', 'safe', 70)).toBe('safe');
+  expect(previewText('[link](https://evil.test)', 'safe', 70)).toBe('safe');
+  expect(previewText('Food https://evil.test www.evil.test mailto:bad@evil.test javascript:bad nice', '', 200)).toBe('Food nice');
+});
+it('builds a clean absolute canonical URL', () => {
+  const url = new URL(buildPostShareUrl({ id: 42, recipe: null }, 'en'));
+  expect(url.pathname).toBe('/en/posts/42');
+  expect(url.search + url.hash).toBe('');
+});
+it('bounds metadata fields and uses only public timestamps without images', async () => {
+  const { buildPublicPostMetadata } = await import('./metadata');
+  const result = buildPublicPostMetadata({ id: 1, authorId: 2, authorDisplayName: 'Chef', body: '😀'.repeat(250), visibility: 'public', recipe: null, video: null, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-02T00:00:00Z' }, 'vi');
+  const og = result.openGraph as { title: string; description: string; type: string; publishedTime: string; modifiedTime: string; images?: unknown };
+  expect(Array.from(og.title)).toHaveLength(70);
+  expect(Array.from(og.description)).toHaveLength(200);
+  expect(og.type).toBe('article');
+  expect(og.publishedTime).toBe('2026-12-01T00:00:00Z');
+  expect(og.modifiedTime).toBe('2026-12-02T00:00:00Z');
+  expect(og.images).toBeUndefined();
+  expect(result.twitter).toMatchObject({ card: 'summary', title: og.title, description: og.description });
+});
+
+it.each([
+  ['https://evil.test', 'safe'], ['http://evil.test', 'safe'],
+  ['//evil.test/x', 'safe'], ['///x', 'safe'], ['\\\\evil', 'safe'],
+  ['www.x.com', 'safe'], ['WWW.X.COM', 'safe'],
+  ['javascript:alert(1)', 'safe'], ['data:text/html,hello', 'safe'],
+  ['mailto:a@b.c', 'safe'], ['ftp://evil.test', 'safe'],
+  ['vbscript:msgbox(1)', 'safe'], ['host.com/path', 'safe'], ['a@b.com', 'safe'],
+  ['(https://x.y)', 'safe'], ['//x.y,', 'safe'], ['HTTP://X.Y/Z', 'safe'],
+  ['hTtPs://evil.test', 'safe'], ['abc+1.2-test:value', 'safe'],
+  ['prefix//evil', 'safe'], ['/\\evil.test', 'safe'], ['\\evil.test', 'safe'],
+  ['3.5kg', '3.5kg'], ['v1.2', 'v1.2'],
+  ['1/2', '1/2'], ['và/hoặc', 'và/hoặc'], // No // or dot: keep fractions and Vietnamese alternatives.
+  ['Bữa cơm ngon', 'Bữa cơm ngon'], ['😀 🍲', '😀 🍲'],
+  ['Dinner //evil.test/x ngon', 'Dinner ngon'],
+  ['Dinner \\evil.test', 'Dinner'], ['Dinner HTTP://X.Y/Z', 'Dinner'],
+  ['1abc:value', '1abc:value'], [':value', ':value'], ['abc/def:value', 'abc/def:value'],
+  ['  \t\n', 'safe'], ['Dinner www.X.COM ngon', 'Dinner ngon'],
+])('filters preview tokens: %j → %j', (input, expected) => {
+  expect(previewText(input, 'safe', 200)).toBe(expected);
+});
+
+// QA-01 R2: all thirteen reported variants, including the accepted text fragments.
+it.each([
+  ['(javascript:alert(1))', 'safe'], ['"vbscript:x"', 'safe'],
+  ["'data:text/html,x'", 'safe'], ['(www.x.com)', 'safe'], ['“WWW.X.COM”', 'safe'],
+  ['(\\\\evil.test)', 'safe'], ['／／evil.test', 'safe'], ['ｈｔｔｐｓ：／／evil.test', 'safe'],
+  ['java​script:alert(1)', 'safe'],
+  ['www.\u00a0evil.test', 'evil.test'], ['www.\u2003evil.test', 'evil.test'],
+  ['host.com\u00a0/path', 'host.com /path'], ['host.com\u2003/path', 'host.com /path'],
+])('QA R2 exact preview %j → %j', (input, expected) => {
+  expect(previewText(input, 'safe', 200)).toBe(expected);
+});
+
+it.each([
+  ['JaVaScRiPt:x', 'safe'], ['TeL:123', 'safe'], ['SMS:123', 'safe'], ['blob:x', 'safe'],
+  ['ht\u00adtps://evil.test', 'safe'], ['java\u2060script:x', 'safe'], ['www.\ufeffevil.test', 'safe'],
+  ['h t t p', 'h t t p'], ['x'.repeat(300), 'safe'], ['', 'safe'],
+  ['\u0085\u1680\u202f\u205f\u3000\t\n\r', 'safe'],
+  ['😀 🍲', '😀 🍲'], ['Bữa cơm', 'Bữa cơm'], ['Bữa cơm', 'Bữa cơm'],
+  ['3.5kg v1.2 1/2 và/hoặc 2024.12.28 a.b', '3.5kg v1.2 1/2 và/hoặc 2024.12.28 a.b'],
+  ['good x\\evil.test nice', 'good nice'], ['evil.test', 'evil.test'],
+  ['a'.repeat(256), 'a'.repeat(199) + '…'], ['a'.repeat(257), 'safe'],
+  ['ok ' + 'x'.repeat(1997) + ' ignored', 'ok'],
+  ['＼evil.test', 'safe'], ['hi\u061c\u180e there', 'hi there'],
+])('additional exact preview %j → %j', (input, expected) => {
+  expect(previewText(input, 'safe', 200)).toBe(expected);
+});
+it('bounds a 100k input before processing in under 50ms', () => {
+  const input = 'good ' + 'x'.repeat(99995);
+  const start = performance.now();
+  expect(previewText(input, 'safe', 200)).toBe('good');
+  expect(performance.now() - start).toBeLessThan(50);
+});
+
+// All 55 independent R3 variants, followed by Unicode display regressions.
+it.each([
+  [
+    "(((https://e.t)))",
+    "safe"
+  ],
+  [
+    "\u00ab\u201c(JaVaScRiPt:x)\u201d\u00bb",
+    "safe"
+  ],
+  [
+    "[x](https://e.t)",
+    "safe"
+  ],
+  [
+    "<https://e.t>",
+    "safe"
+  ],
+  [
+    "**https://e.t**",
+    "safe"
+  ],
+  [
+    "HtTpS://e.t",
+    "safe"
+  ],
+  [
+    "h\u00adttps://e.t",
+    "safe"
+  ],
+  [
+    "ht\u2060tps://e.t",
+    "safe"
+  ],
+  [
+    "htt\ufeffps://e.t",
+    "safe"
+  ],
+  [
+    "http\u180es://e.t",
+    "safe"
+  ],
+  [
+    "\uff48\uff54\uff54\uff50\uff1a//e.t",
+    "safe"
+  ],
+  [
+    "hxxp://e.t",
+    "safe"
+  ],
+  [
+    "h\u200bttps://e.t",
+    "safe"
+  ],
+  [
+    "https:\u200b//e.t",
+    "safe"
+  ],
+  [
+    "https:/\\/e.t",
+    "safe"
+  ],
+  [
+    "https:\\\\e.t",
+    "safe"
+  ],
+  [
+    "http:e.t",
+    "safe"
+  ],
+  [
+    ",//e.t",
+    "safe"
+  ],
+  [
+    "food,//e.t",
+    "safe"
+  ],
+  [
+    "e.t//x",
+    "safe"
+  ],
+  [
+    "e.t:80/x",
+    "safe"
+  ],
+  [
+    "1.2.3.4/x",
+    "safe"
+  ],
+  [
+    "[::1]/x",
+    "safe"
+  ],
+  [
+    "tel:+841234",
+    "safe"
+  ],
+  [
+    "sms:123",
+    "safe"
+  ],
+  [
+    "file:///etc",
+    "safe"
+  ],
+  [
+    "blob:https://e.t",
+    "safe"
+  ],
+  [
+    "ws://e.t",
+    "safe"
+  ],
+  [
+    "git@host:repo",
+    "safe"
+  ],
+  [
+    "user:pass@host",
+    "safe"
+  ],
+  [
+    "javascript&colon;",
+    "safe"
+  ],
+  [
+    "&#106;avascript:",
+    "safe"
+  ],
+  [
+    "%2F%2Fe.t",
+    "safe"
+  ],
+  [
+    "https://e.t/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "safe"
+  ],
+  [
+    'good ' + 'x'.repeat(99995),
+    "good"
+  ],
+  [
+    "\u200b\u2060\ufeff \u180e\u00a0",
+    "safe"
+  ],
+  [
+    "\u2014javascript:alert(1)",
+    "safe"
+  ],
+  [
+    "\u2022javascript:alert(1)",
+    "safe"
+  ],
+  [
+    "/javascript:alert(1)",
+    "safe"
+  ],
+  [
+    "\ud83c\udf72javascript:alert(1)",
+    "safe"
+  ],
+  [
+    "https\uff1ae.t",
+    "safe"
+  ],
+  [
+    "www\u034f.e.t",
+    "safe"
+  ],
+  [
+    "java\u034fscript:x",
+    "safe"
+  ],
+  [
+    "java\u2065script:x",
+    "safe"
+  ],
+  [
+    "java\u2028script:x",
+    "java"
+  ],
+  [
+    "java\u2029script:x",
+    "java"
+  ],
+  [
+    "java\u0085script:x",
+    "java"
+  ],
+  [
+    "www.e.t/path",
+    "safe"
+  ],
+  [
+    "(git+ssh:e.t)",
+    "safe"
+  ],
+  [
+    "\uff4a\uff41\uff56\uff41\uff53\uff43\uff52\uff49\uff50\uff54\uff1ax",
+    "safe"
+  ],
+  [
+    "https://e.t/?x=1&y=2",
+    "safe"
+  ],
+  [
+    "https://e.t\u3002",
+    "safe"
+  ],
+  [
+    "\u200ehttps://e.t",
+    "safe"
+  ],
+  [
+    "https://e.t\u200f",
+    "safe"
+  ],
+  [
+    "e.t/\u8def\u5f84",
+    "safe"
+  ],
+  [
+    "\u00bd",
+    "1\u20442"
+  ],
+  [
+    "\u00bc",
+    "1\u20444"
+  ],
+  [
+    "\u00b2",
+    "2"
+  ],
+  [
+    "\u00b3",
+    "3"
+  ],
+  [
+    "\u2103",
+    "\u00b0C"
+  ],
+  [
+    "\u338f",
+    "kg"
+  ],
+  [
+    "\u2161",
+    "II"
+  ],
+  [
+    "\u2460",
+    "1"
+  ],
+  [
+    "\ufb01",
+    "fi"
+  ],
+  [
+    "\u2026",
+    "..."
+  ],
+  [
+    "Tie\u0302\u0301ng Vie\u0323\u0302t",
+    "Ti\u1ebfng Vi\u1ec7t"
+  ],
+  [
+    "Ti\u1ebfng Vi\u1ec7t",
+    "Ti\u1ebfng Vi\u1ec7t"
+  ],
+  [
+    "\ud83d\udc68\u200d\ud83c\udf73",
+    "\ud83d\udc68\u200d\ud83c\udf73"
+  ],
+  [
+    "\ud83d\udc69\u200d\ud83c\udf73",
+    "\ud83d\udc69\u200d\ud83c\udf73"
+  ],
+  [
+    "\ud83c\udff3\ufe0f\u200d\ud83c\udf08",
+    "\ud83c\udff3\ufe0f\u200d\ud83c\udf08"
+  ],
+  [
+    "\ud83c\uddfb\ud83c\uddf3",
+    "\ud83c\uddfb\ud83c\uddf3"
+  ],
+  [
+    "\u4e2d\u6587\u98df\u8c31",
+    "\u4e2d\u6587\u98df\u8c31"
+  ],
+  [
+    "\u0627\u0644\u0639\u064e\u0631\u064e\u0628\u0650\u064a\u064e\u0651\u0629",
+    "\u0627\u0644\u0639\u064e\u0631\u064e\u0628\u0650\u064a\u064e\u0651\u0629"
+  ],
+  [
+    "\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22",
+    "\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22"
+  ],
+  [
+    "\u0915\u094d\u200d\u0937",
+    "\u0915\u094d\u200d\u0937"
+  ],
+  [
+    "\u0628\u200c\u0628",
+    "\u0628\u200c\u0628"
+  ],
+  [
+    "3.5kg",
+    "3.5kg"
+  ],
+  [
+    "v1.2",
+    "v1.2"
+  ],
+  [
+    "1/2",
+    "1/2"
+  ],
+  [
+    "v\u00e0/ho\u1eb7c",
+    "v\u00e0/ho\u1eb7c"
+  ],
+  [
+    "2024.12.28",
+    "2024.12.28"
+  ],
+  [
+    "a.b",
+    "a.b"
+  ],
+  [
+    "\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc7f",
+    "\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc7f"
+  ],
+  [
+    "C\u01a1m\u2028ngon",
+    "C\u01a1m ngon"
+  ],
+  [
+    "C\u01a1m\u2029ngon",
+    "C\u01a1m ngon"
+  ],
+  [
+    "C\u01a1m\u0001ngon",
+    "C\u01a1mngon"
+  ]
+])('R3 exact preview %j → %j', (input, expected) => {
+  expect(previewText(input, 'safe', 200)).toBe(expected);
+});
+it('never splits a ZWJ cluster at the title boundary', () => {
+  expect(previewText('a'.repeat(68) + '👩‍🍳Z', 'safe', 70)).toBe('a'.repeat(68) + '…');
+});
+
+// R4 SSR matrix, followed by additional Unicode property regressions.
+it.each([
+  [
+    "(javascript:alert(1))",
+    "safe"
+  ],
+  [
+    "\"vbscript:x\"",
+    "safe"
+  ],
+  [
+    "'data:text/html,x'",
+    "safe"
+  ],
+  [
+    "(www.x.com)",
+    "safe"
+  ],
+  [
+    "\u201cWWW.X.COM\u201d",
+    "safe"
+  ],
+  [
+    "(\\\\evil.test)",
+    "safe"
+  ],
+  [
+    "\uff0f\uff0fevil.test",
+    "safe"
+  ],
+  [
+    "\uff48\uff54\uff54\uff50\uff53\uff1a\uff0f\uff0fevil.test",
+    "safe"
+  ],
+  [
+    "java\u200bscript:alert(1)",
+    "safe"
+  ],
+  [
+    "www.\u00a0evil.test",
+    "evil.test"
+  ],
+  [
+    "www.\u2003evil.test",
+    "evil.test"
+  ],
+  [
+    "host.com\u00a0/path",
+    "host.com /path"
+  ],
+  [
+    "host.com\u2003/path",
+    "host.com /path"
+  ],
+  [
+    "(((https://e.t)))",
+    "safe"
+  ],
+  [
+    "\u00ab\u201c(JaVaScRiPt:x)\u201d\u00bb",
+    "safe"
+  ],
+  [
+    "[x](https://e.t)",
+    "safe"
+  ],
+  [
+    "<https://e.t>",
+    "safe"
+  ],
+  [
+    "**https://e.t**",
+    "safe"
+  ],
+  [
+    "HtTpS://e.t",
+    "safe"
+  ],
+  [
+    "h\u00adttps://e.t",
+    "safe"
+  ],
+  [
+    "ht\u2060tps://e.t",
+    "safe"
+  ],
+  [
+    "htt\ufeffps://e.t",
+    "safe"
+  ],
+  [
+    "http\u180es://e.t",
+    "safe"
+  ],
+  [
+    "\uff48\uff54\uff54\uff50\uff1a//e.t",
+    "safe"
+  ],
+  [
+    "hxxp://e.t",
+    "safe"
+  ],
+  [
+    "h\u200bttps://e.t",
+    "safe"
+  ],
+  [
+    "https:\u200b//e.t",
+    "safe"
+  ],
+  [
+    "https:/\\/e.t",
+    "safe"
+  ],
+  [
+    "https:\\\\e.t",
+    "safe"
+  ],
+  [
+    "http:e.t",
+    "safe"
+  ],
+  [
+    ",//e.t",
+    "safe"
+  ],
+  [
+    "food,//e.t",
+    "safe"
+  ],
+  [
+    "e.t//x",
+    "safe"
+  ],
+  [
+    "e.t:80/x",
+    "safe"
+  ],
+  [
+    "1.2.3.4/x",
+    "safe"
+  ],
+  [
+    "[::1]/x",
+    "safe"
+  ],
+  [
+    "tel:+841234",
+    "safe"
+  ],
+  [
+    "sms:123",
+    "safe"
+  ],
+  [
+    "file:///etc",
+    "safe"
+  ],
+  [
+    "blob:https://e.t",
+    "safe"
+  ],
+  [
+    "ws://e.t",
+    "safe"
+  ],
+  [
+    "git@host:repo",
+    "safe"
+  ],
+  [
+    "user:pass@host",
+    "safe"
+  ],
+  [
+    "javascript&colon;",
+    "safe"
+  ],
+  [
+    "&#106;avascript:",
+    "safe"
+  ],
+  [
+    "%2F%2Fe.t",
+    "safe"
+  ],
+  [
+    "https://e.t/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "safe"
+  ],
+  [
+    "\u200b\u2060\ufeff \u180e\u00a0",
+    "safe"
+  ],
+  [
+    "\u2014javascript:alert(1)",
+    "safe"
+  ],
+  [
+    "\u2022javascript:alert(1)",
+    "safe"
+  ],
+  [
+    "/javascript:alert(1)",
+    "safe"
+  ],
+  [
+    "\ud83c\udf72javascript:alert(1)",
+    "safe"
+  ],
+  [
+    "https\uff1ae.t",
+    "safe"
+  ],
+  [
+    "www\u034f.e.t",
+    "safe"
+  ],
+  [
+    "java\u034fscript:x",
+    "safe"
+  ],
+  [
+    "java\u2065script:x",
+    "safe"
+  ],
+  [
+    "java\u2028script:x",
+    "java"
+  ],
+  [
+    "java\u2029script:x",
+    "java"
+  ],
+  [
+    "java\u0085script:x",
+    "java"
+  ],
+  [
+    "www.e.t/path",
+    "safe"
+  ],
+  [
+    "(git+ssh:e.t)",
+    "safe"
+  ],
+  [
+    "\uff4a\uff41\uff56\uff41\uff53\uff43\uff52\uff49\uff50\uff54\uff1ax",
+    "safe"
+  ],
+  [
+    "https://e.t/?x=1&y=2",
+    "safe"
+  ],
+  [
+    "https://e.t\u3002",
+    "safe"
+  ],
+  [
+    "\u200ehttps://e.t",
+    "safe"
+  ],
+  [
+    "https://e.t\u200f",
+    "safe"
+  ],
+  [
+    "e.t/\u8def\u5f84",
+    "safe"
+  ],
+  [
+    "java\u115fscript:x",
+    "safe"
+  ],
+  [
+    "ww\u115fw.e.t",
+    "safe"
+  ],
+  [
+    "java\u1160script:x",
+    "safe"
+  ],
+  [
+    "ww\u1160w.e.t",
+    "safe"
+  ],
+  [
+    "java\u3164script:x",
+    "safe"
+  ],
+  [
+    "ww\u3164w.e.t",
+    "safe"
+  ],
+  [
+    "java\uffa0script:x",
+    "safe"
+  ],
+  [
+    "ww\uffa0w.e.t",
+    "safe"
+  ],
+  [
+    "java\u2800script:x",
+    "safe"
+  ],
+  [
+    "ww\u2800w.e.t",
+    "safe"
+  ],
+  [
+    "java\u17b4script:x",
+    "safe"
+  ],
+  [
+    "ww\u17b4w.e.t",
+    "safe"
+  ],
+  [
+    "java\u17b5script:x",
+    "safe"
+  ],
+  [
+    "ww\u17b5w.e.t",
+    "safe"
+  ],
+  [
+    "java\u0e4ascript:x",
+    "safe"
+  ],
+  [
+    "ww\u0e4aw.e.t",
+    "safe"
+  ],
+  [
+    "java\u0301script:x",
+    "safe"
+  ],
+  [
+    "ww\u0301w.e.t",
+    "safe"
+  ],
+  [
+    "java\u20ddscript:x",
+    "safe"
+  ],
+  [
+    "ww\u20ddw.e.t",
+    "safe"
+  ],
+  [
+    "java\udb40\udc01script:x",
+    "safe"
+  ],
+  [
+    "ww\udb40\udc01w.e.t",
+    "safe"
+  ],
+  [
+    "java\ufe0fscript:x",
+    "safe"
+  ],
+  [
+    "ww\ufe0fw.e.t",
+    "safe"
+  ],
+  [
+    "java\udb40\udd00script:x",
+    "safe"
+  ],
+  [
+    "ww\udb40\udd00w.e.t",
+    "safe"
+  ],
+  [
+    "java\u200dscript:x",
+    "safe"
+  ],
+  [
+    "ww\u200dw.e.t",
+    "safe"
+  ],
+  [
+    "java\u200cscript:x",
+    "safe"
+  ],
+  [
+    "ww\u200cw.e.t",
+    "safe"
+  ],
+  [
+    "java\u200bscript:x",
+    "safe"
+  ],
+  [
+    "ww\u200bw.e.t",
+    "safe"
+  ],
+  [
+    "h\u200bt\u200bt\u200bp\u200bs:\u200b/\u200b/",
+    "safe"
+  ],
+  [
+    "\u2014https://e.t",
+    "safe"
+  ],
+  [
+    "\u2022//e.t",
+    "safe"
+  ],
+  [
+    "\ud83d\udd25https://e.t",
+    "safe"
+  ],
+  [
+    "[](https://e.t)",
+    "safe"
+  ],
+  [
+    "<a href=\"https://e.t\">",
+    "safe"
+  ],
+  [
+    "<img src=//e.t>",
+    "safe"
+  ],
+  [
+    "javascript&NewLine;:x",
+    "safe"
+  ],
+  [
+    "\"\\\"https://e.t\\\"\"",
+    "safe"
+  ],
+  [
+    "\u217eata:x",
+    "safe"
+  ],
+  [
+    "java\u20descript:x",
+    "safe"
+  ],
+  [
+    "\u115f\u1160\u2800",
+    "safe"
+  ],
+  [
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "safe"
+  ],
+  [
+    "Ghi: tr\u1ed9n \u0111\u1ec1u",
+    "Ghi: tr\u1ed9n \u0111\u1ec1u"
+  ],
+  [
+    "Note: stir",
+    "Note: stir"
+  ],
+  [
+    "java\u0434script:x",
+    "java\u0434script:x"
+  ],
+  [
+    "\u00bd",
+    "1\u20442"
+  ],
+  [
+    "\u00bc",
+    "1\u20444"
+  ],
+  [
+    "\u00b2",
+    "2"
+  ],
+  [
+    "\u00b3",
+    "3"
+  ],
+  [
+    "\u2103",
+    "\u00b0C"
+  ],
+  [
+    "\u338f",
+    "kg"
+  ],
+  [
+    "\u2161",
+    "II"
+  ],
+  [
+    "\u2460",
+    "1"
+  ],
+  [
+    "\ufb01",
+    "fi"
+  ],
+  [
+    "\u2026",
+    "..."
+  ],
+  [
+    "Ti\u1ebfng Vi\u1ec7t",
+    "Ti\u1ebfng Vi\u1ec7t"
+  ],
+  [
+    "Tie\u0302\u0301ng Vie\u0323\u0302t",
+    "Ti\u1ebfng Vi\u1ec7t"
+  ],
+  [
+    "\ud83d\udc68\u200d\ud83c\udf73",
+    "\ud83d\udc68\u200d\ud83c\udf73"
+  ],
+  [
+    "\ud83c\uddfb\ud83c\uddf3",
+    "\ud83c\uddfb\ud83c\uddf3"
+  ],
+  [
+    "\u4e2d\u6587\u98df\u8c31",
+    "\u4e2d\u6587\u98df\u8c31"
+  ],
+  [
+    "\u0627\u0644\u0639\u064e\u0631\u064e\u0628\u0650\u064a\u064e\u0651\u0629",
+    "\u0627\u0644\u0639\u064e\u0631\u064e\u0628\u0650\u064a\u064e\u0651\u0629"
+  ],
+  [
+    "\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22",
+    "\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22"
+  ],
+  [
+    "\u0915\u094d\u200d\u0937",
+    "\u0915\u094d\u200d\u0937"
+  ],
+  [
+    "3.5kg",
+    "3.5kg"
+  ],
+  [
+    "v1.2",
+    "v1.2"
+  ],
+  [
+    "1/2",
+    "1/2"
+  ],
+  [
+    "v\u00e0/ho\u1eb7c",
+    "v\u00e0/ho\u1eb7c"
+  ],
+  [
+    "2024.12.28",
+    "2024.12.28"
+  ],
+  [
+    "a.b",
+    "a.b"
+  ],
+  [
+    "\ud83d\udc69\u200d\ud83c\udf73",
+    "\ud83d\udc69\u200d\ud83c\udf73"
+  ],
+  [
+    "\ud83c\udff3\ufe0f\u200d\ud83c\udf08",
+    "\ud83c\udff3\ufe0f\u200d\ud83c\udf08"
+  ],
+  [
+    "\u0628\u200c\u0628",
+    "\u0628\u200c\u0628"
+  ],
+  [
+    "C\u01a1m\u2028ngon",
+    "C\u01a1m ngon"
+  ],
+  [
+    "C\u01a1m\u2029ngon",
+    "C\u01a1m ngon"
+  ],
+  [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ud83d\udc69\u200d\ud83c\udf73Z",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ud83d\udc69\u200d\ud83c\udf73Z"
+  ],
+  [
+    "500g (kho\u1ea3ng 2 c\u1ed1c)",
+    "500g (kho\u1ea3ng 2 c\u1ed1c)"
+  ],
+  [
+    "N\u01b0\u1edbc m\u1eafm 1:2",
+    "N\u01b0\u1edbc m\u1eafm 1:2"
+  ],
+  [
+    "10:30 s\u00e1ng",
+    "10:30 s\u00e1ng"
+  ],
+  [
+    "t\u1ef7 l\u1ec7 1:1",
+    "t\u1ef7 l\u1ec7 1:1"
+  ],
+  [
+    "t\u1ed1i \u0111a 5:00",
+    "t\u1ed1i \u0111a 5:00"
+  ],
+  [
+    "B\u01b0\u1edbc 1: tr\u1ed9n",
+    "B\u01b0\u1edbc 1: tr\u1ed9n"
+  ],
+  [
+    "Ghi ch\u00fa: ...",
+    "Ghi ch\u00fa: ..."
+  ],
+  [
+    "a@b",
+    "a@b"
+  ],
+  [
+    "email@",
+    "email@"
+  ],
+  [
+    "@username",
+    "@username"
+  ],
+  [
+    "#tag/abc",
+    "#tag/abc"
+  ],
+  [
+    "C:\\\\",
+    "safe"
+  ],
+  [
+    "\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f",
+    "\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f"
+  ],
+  [
+    "C\u01a1m\u0085ngon",
+    "C\u01a1m ngon"
+  ],
+  [
+    "C\u01a1m\u1680ngon",
+    "C\u01a1m ngon"
+  ],
+  [
+    "javascript&sol;",
+    "safe"
+  ],
+  [
+    "%5ce.t",
+    "safe"
+  ],
+  [
+    "https&colon;e.t",
+    "safe"
+  ],
+  [
+    "#tag/abc",
+    "#tag/abc"
+  ],
+  [
+    "#n\u1ea5u-\u0103n",
+    "#n\u1ea5u-\u0103n"
+  ],
+  [
+    "#1",
+    "#1"
+  ],
+  [
+    "Ghi: tr\u1ed9n \u0111\u1ec1u",
+    "Ghi: tr\u1ed9n \u0111\u1ec1u"
+  ],
+  [
+    "Note: stir",
+    "Note: stir"
+  ],
+  [
+    "B\u01b0\u1edbc: tr\u1ed9n",
+    "B\u01b0\u1edbc: tr\u1ed9n"
+  ],
+  [
+    "T\u1ef7 l\u1ec7 1:1",
+    "T\u1ef7 l\u1ec7 1:1"
+  ],
+  [
+    "10:30",
+    "10:30"
+  ],
+  [
+    "javascript: payload",
+    "javascript: payload"
+  ],
+  [
+    "java\u115fscript:x",
+    "safe"
+  ],
+  [
+    "ww\u115fw.e.t",
+    "safe"
+  ],
+  [
+    "java\u1160script:x",
+    "safe"
+  ],
+  [
+    "ww\u1160w.e.t",
+    "safe"
+  ],
+  [
+    "java\u3164script:x",
+    "safe"
+  ],
+  [
+    "ww\u3164w.e.t",
+    "safe"
+  ],
+  [
+    "java\uffa0script:x",
+    "safe"
+  ],
+  [
+    "ww\uffa0w.e.t",
+    "safe"
+  ],
+  [
+    "java\u2800script:x",
+    "safe"
+  ],
+  [
+    "ww\u2800w.e.t",
+    "safe"
+  ],
+  [
+    "java\u20ddscript:x",
+    "safe"
+  ],
+  [
+    "ww\u20ddw.e.t",
+    "safe"
+  ],
+  [
+    "java\u20descript:x",
+    "safe"
+  ],
+  [
+    "ww\u20dew.e.t",
+    "safe"
+  ],
+  [
+    "java\u17b4script:x",
+    "safe"
+  ],
+  [
+    "ww\u17b4w.e.t",
+    "safe"
+  ],
+  [
+    "java\u17b5script:x",
+    "safe"
+  ],
+  [
+    "ww\u17b5w.e.t",
+    "safe"
+  ],
+  [
+    "java\u0e4ascript:x",
+    "safe"
+  ],
+  [
+    "ww\u0e4aw.e.t",
+    "safe"
+  ],
+  [
+    "java\u0301script:x",
+    "safe"
+  ],
+  [
+    "ww\u0301w.e.t",
+    "safe"
+  ],
+  [
+    "java\udb40\udc01script:x",
+    "safe"
+  ],
+  [
+    "ww\udb40\udc01w.e.t",
+    "safe"
+  ],
+  [
+    "java\ufe0fscript:x",
+    "safe"
+  ],
+  [
+    "ww\ufe0fw.e.t",
+    "safe"
+  ],
+  [
+    "java\udb40\udd00script:x",
+    "safe"
+  ],
+  [
+    "ww\udb40\udd00w.e.t",
+    "safe"
+  ],
+  [
+    "java\u200dscript:x",
+    "safe"
+  ],
+  [
+    "ww\u200dw.e.t",
+    "safe"
+  ],
+  [
+    "java\u200cscript:x",
+    "safe"
+  ],
+  [
+    "ww\u200cw.e.t",
+    "safe"
+  ],
+  [
+    "java\u200bscript:x",
+    "safe"
+  ],
+  [
+    "ww\u200bw.e.t",
+    "safe"
+  ],
+  [
+    "java\u034fscript:x",
+    "safe"
+  ],
+  [
+    "ww\u034fw.e.t",
+    "safe"
+  ],
+  [
+    "java\u2065script:x",
+    "safe"
+  ],
+  [
+    "ww\u2065w.e.t",
+    "safe"
+  ],
+  [
+    "java\u180bscript:x",
+    "safe"
+  ],
+  [
+    "ww\u180bw.e.t",
+    "safe"
+  ],
+  [
+    "java\u180cscript:x",
+    "safe"
+  ],
+  [
+    "ww\u180cw.e.t",
+    "safe"
+  ],
+  [
+    "java\u180dscript:x",
+    "safe"
+  ],
+  [
+    "ww\u180dw.e.t",
+    "safe"
+  ],
+  [
+    "java\u180escript:x",
+    "safe"
+  ],
+  [
+    "ww\u180ew.e.t",
+    "safe"
+  ],
+  [
+    "java\u180fscript:x",
+    "safe"
+  ],
+  [
+    "ww\u180fw.e.t",
+    "safe"
+  ],
+  [
+    "java\u0600script:x",
+    "safe"
+  ],
+  [
+    "ww\u0600w.e.t",
+    "safe"
+  ],
+  [
+    "java\u0001script:x",
+    "safe"
+  ],
+  [
+    "ww\u0001w.e.t",
+    "safe"
+  ],
+  [
+    "java\u0903script:x",
+    "safe"
+  ],
+  [
+    "ww\u0903w.e.t",
+    "safe"
+  ],
+  [
+    "java\u093escript:x",
+    "safe"
+  ],
+  [
+    "ww\u093ew.e.t",
+    "safe"
+  ],
+  [
+    "java\u20dfscript:x",
+    "safe"
+  ],
+  [
+    "ww\u20dfw.e.t",
+    "safe"
+  ],
+  [
+    "java\u200escript:x",
+    "safe"
+  ],
+  [
+    "ww\u200ew.e.t",
+    "safe"
+  ],
+  [
+    "java\u206ascript:x",
+    "safe"
+  ],
+  [
+    "ww\u206aw.e.t",
+    "safe"
+  ],
+  [
+    "java\ud834\udd73script:x",
+    "safe"
+  ],
+  [
+    "ww\ud834\udd73w.e.t",
+    "safe"
+  ],
+  [
+    "Dinner javascript&NEWLINE;:x",
+    "Dinner"
+  ],
+  [
+    "Dinner &COLON;",
+    "Dinner"
+  ],
+  [
+    "Dinner &#35;",
+    "Dinner"
+  ],
+  [
+    "\u0915\u093e\u0903",
+    "\u0915\u093e\u0903"
+  ],
+  [
+    "java\u0434script:x",
+    "java\u0434script:x"
+  ]
+])('R4 exact preview %j → %j', (input, expected) => {
+  expect(previewText(input, 'safe', 200)).toBe(expected);
+});
