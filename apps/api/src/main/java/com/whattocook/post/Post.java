@@ -99,6 +99,14 @@ public class Post {
         touchUpdatedAt(ts);
     }
 
+    public void unhide(Instant now) {
+        if (status != PostStatus.HIDDEN) throw new IllegalStateException("Not hidden");
+        status = PostStatus.PUBLISHED;
+        hiddenAt = null;
+        hiddenReason = null;
+        touchUpdatedAt(now);
+    }
+
     public void markDeleted(Instant now) {
         this.status = PostStatus.DELETED;
         touchUpdatedAt(now);

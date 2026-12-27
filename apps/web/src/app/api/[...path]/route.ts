@@ -72,6 +72,24 @@ function isPositiveIntegerSegment(seg: string): boolean {
   }
 }
 
+function reportMethods(s: string[]): string[] | null {
+  const member = s[0] === 'member' && (s[1] === 'posts' || s[1] === 'comments') && s[3] === 'report';
+  const admin = s[0] === 'admin' && (s[1] === 'reports' || ((s[1] === 'posts' || s[1] === 'comments') && s[3] === 'unhide'));
+  if (!member && !admin) return null;
+  if (member) return s.length === 4 && isPositiveIntegerSegment(s[2]) ? ['POST'] : [];
+  if (s[1] !== 'reports') return s.length === 4 && isPositiveIntegerSegment(s[2]) ? ['POST'] : [];
+  if (s.length === 2) return ['GET'];
+  if (!isPositiveIntegerSegment(s[2] ?? '')) return [];
+  if (s.length === 3) return ['GET'];
+  return s.length === 4 && s[3] === 'decision' ? ['POST'] : [];
+}
+const REPORT_QUERY: readonly QueryParamSpec[] = [
+  ['status', value => ['open', 'dismissed', 'actioned'].includes(value)],
+  ['type', value => ['post', 'comment'].includes(value)],
+  ['cursor', value => /^[A-Za-z0-9_-]{1,256}$/.test(value)],
+  ['size', value => /^[1-9][0-9]?$/.test(value) && Number(value) <= 50],
+];
+
 function isCommentRoute(method: string, s: string[]): boolean {
   if (s[0] !== 'public' && s[0] !== 'member') return false;
   if (s[0] === 'member' && s.length === 3 && s[1] === 'comments' && isPositiveIntegerSegment(s[2])) return method === 'PATCH' || method === 'DELETE';
@@ -88,6 +106,7 @@ const COMMENT_QUERY: readonly QueryParamSpec[] = [
 const CHANGES_QUERY: readonly QueryParamSpec[] = [['since', value => /^[A-Za-z0-9_-]{1,256}$/.test(value)]];
 
 function isExactAllowedMemberEndpoint(method: string, segments: string[]): boolean {
+  if (segments[0] === 'member' && reportMethods(segments)?.includes(method)) return true;
   if (segments[0] === 'member' && isCommentRoute(method, segments)) return true;
   if (segments.length < 2 || segments[0] !== 'member') {
     return false;
@@ -540,6 +559,11 @@ async function handleProxy(
     }
   }
 
+  const reportAllowed = reportMethods(segments);
+  if (reportAllowed !== null) {
+    if (reportAllowed.length === 0) return problemResponse(404, 'Not Found', 'NOT_FOUND', 'Không tìm thấy endpoint.');
+    if (!reportAllowed.includes(method)) return problemResponse(405, 'Method Not Allowed', 'METHOD_NOT_ALLOWED', 'Phương thức không hợp lệ.', rawPath, { Allow: reportAllowed.join(', ') });
+  }
   const allowed = [...ALLOWED_METHODS].filter(m =>
     (m !== 'PATCH' && segments.length >= 2 && ALLOWED_PREFIXES.has(segments[0])) ||
     isExactAllowedMemberEndpoint(m, segments) || isExactPublicFeedEndpoint(m, segments) ||
@@ -564,7 +588,7 @@ async function handleProxy(
   }
 
   let forwardSearch = '';
-  if (exactMemberEndpoint || exactPublicViewEvent || exactPublicFeed || isAuthPrefix) {
+  if (reportAllowed !== null || exactMemberEndpoint || exactPublicViewEvent || exactPublicFeed || isAuthPrefix) {
     const isMemberPostsList =
       exactMemberEndpoint &&
       method === 'GET' &&
@@ -576,7 +600,9 @@ async function handleProxy(
         method === 'GET' &&
         ((segments.length === 2 && segments[1] === 'feed') ||
           (segments.length === 4 && segments[1] === 'members' && segments[3] === 'posts')));
-    const queryContract = isCommentRoute(method, segments)
+    const queryContract = reportAllowed !== null
+      ? segments[0] === 'admin' && segments[1] === 'reports' && segments.length === 2 ? REPORT_QUERY : EMPTY_QUERY_CONTRACT
+      : isCommentRoute(method, segments)
       ? method !== 'GET' ? EMPTY_QUERY_CONTRACT : segments[4] === 'changes' ? CHANGES_QUERY : COMMENT_QUERY
       : isMemberPostsList
       ? MEMBER_POSTS_LIST_QUERY_CONTRACT
@@ -670,7 +696,7 @@ async function handleProxy(
   let bodyBuffer: ArrayBuffer | undefined;
   if (MUTATING_METHODS.has(method)) {
     // Byte limits mirror PostReactionController, PostMemberController and ViewEventController.
-    const maxBytes = isCommentRoute(method, segments) ? segments[3] === 'typing' ? 64 : 8192 : exactMemberEndpoint && segments[1] === 'posts'
+    const maxBytes = reportAllowed !== null ? 2048 : isCommentRoute(method, segments) ? segments[3] === 'typing' ? 64 : 8192 : exactMemberEndpoint && segments[1] === 'posts'
       ? segments[3] === 'reaction' ? 1024 : 262144
       : exactPublicViewEvent ? 4096 : undefined;
     const buf = maxBytes === undefined ? await request.arrayBuffer() : await readBoundedBody(request, maxBytes);

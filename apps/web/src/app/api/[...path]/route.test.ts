@@ -27,6 +27,44 @@ describe('/api/[...path] narrow same-origin proxy', () => {
     }
   });
 
+  it.each([
+    ['member/posts/1/report', 'POST'], ['member/comments/1/report', 'POST'],
+    ['admin/reports', 'GET'], ['admin/reports/1', 'GET'],
+    ['admin/reports/1/decision', 'POST'], ['admin/posts/1/unhide', 'POST'], ['admin/comments/1/unhide', 'POST'],
+  ])('restricts T39 route %s to %s', async (path, allowed) => {
+    const upstream = vi.fn(); globalThis.fetch = upstream;
+    for (const [method, handler] of [['GET', GET], ['POST', POST], ['PUT', PUT], ['DELETE', DELETE], ['PATCH', PATCH], ['HEAD', HEAD], ['OPTIONS', OPTIONS]] as const) {
+      if (method === allowed) continue;
+      const response = await handler(new NextRequest(`http://localhost:3000/api/${path}`, { method }), { params: Promise.resolve({ path: path.split('/') }) });
+      expect(response.status).toBe(405); expect(response.headers.get('allow')).toBe(allowed);
+    }
+    expect(upstream).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['member/posts/1/report', POST, 'POST'], ['member/comments/1/report', POST, 'POST'],
+    ['admin/reports', GET, 'GET'], ['admin/reports/1', GET, 'GET'],
+    ['admin/reports/1/decision', POST, 'POST'], ['admin/posts/1/unhide', POST, 'POST'], ['admin/comments/1/unhide', POST, 'POST'],
+  ] as const)('forwards only exact T39 path %s and preserves authorization failure', async (path, handler, method) => {
+    const upstream = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ code: 'UNAUTHORIZED' }, { status: 401 })); globalThis.fetch = upstream;
+    const response = await handler(new NextRequest(`http://localhost:3000/api/${path}`, { method, ...(method === 'POST' ? { body: '{}' } : {}) }), { params: Promise.resolve({ path: path.split('/') }) });
+    expect(response.status).toBe(401); expect(String(upstream.mock.calls[0]?.[0])).toBe(`http://127.0.0.1:18080/api/${path}`);
+  });
+  it.each(['admin/reports/0', 'admin/reports/01', 'admin/reports/1/extra', 'admin/reports/9223372036854775808', 'member/posts/1/report/extra', 'admin/posts/1/unhide/extra'])('rejects extra report path %s', async path => {
+    const upstream = vi.fn(); globalThis.fetch = upstream;
+    const response = await GET(new NextRequest(`http://localhost:3000/api/${path}`), { params: Promise.resolve({ path: path.split('/') }) });
+    expect(response.status).toBe(404); expect(upstream).not.toHaveBeenCalled();
+  });
+  it.each(['status=', 'status=hidden', 'type=', 'type=recipe', 'cursor=', 'size=', 'size=51', 'status=open&status=open', 'extra=1'])('rejects hostile reports query %s', async query => {
+    const upstream = vi.fn(); globalThis.fetch = upstream;
+    const response = await GET(new NextRequest(`http://localhost:3000/api/admin/reports?${query}`), { params: Promise.resolve({ path: ['admin', 'reports'] }) });
+    expect(response.status).toBe(400); expect(upstream).not.toHaveBeenCalled();
+  });
+  it.each(['member/posts/1/report', 'member/comments/1/report', 'admin/reports/1/decision', 'admin/posts/1/unhide', 'admin/comments/1/unhide'])('bounds T39 body %s', async path => {
+    const upstream = vi.fn(); globalThis.fetch = upstream;
+    const response = await POST(new NextRequest(`http://localhost:3000/api/${path}`, { method: 'POST', body: 'x'.repeat(2049) }), { params: Promise.resolve({ path: path.split('/') }) });
+    expect(response.status).toBe(413); expect(upstream).not.toHaveBeenCalled();
+  });
+
   it('forwards public comment conditional GET without credentials and preserves 304', async () => {
     const upstream = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 304, headers: { ETag: 'W/"comments"' } }));
     globalThis.fetch = upstream;
@@ -1363,6 +1401,17 @@ describe('/api/[...path] narrow same-origin proxy', () => {
     const upstream = vi.fn();
     globalThis.fetch = upstream;
     for (const [path, allow] of [
+      ['auth/login', 'GET, POST, PUT, DELETE'],
+      ['admin/recipes/1', 'GET, POST, PUT, DELETE'],
+      ['admin/audit', 'GET, POST, PUT, DELETE'],
+      ['admin/policies', 'GET, POST, PUT, DELETE'],
+      ['member/me', 'GET'],
+      ['member/posts', 'GET, POST'],
+      ['public/recipes', ''],
+      ['public/posts/1', ''],
+      ['public/feed', 'GET'],
+      ['member/feed', 'GET'],
+      ['member/members/1/follow', 'PUT, DELETE'],
       ['auth/csrf', 'GET, POST, PUT, DELETE'],
       ['admin/ping', 'GET, POST, PUT, DELETE'],
       ['member/posts/1', 'GET, PUT, DELETE'],

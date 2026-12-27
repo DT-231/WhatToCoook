@@ -1,6 +1,5 @@
 package com.whattocook.post;
 
-import com.whattocook.AbstractPostgresIT;
 import com.whattocook.member.*;
 import java.time.*;
 import java.util.*;
@@ -12,7 +11,7 @@ import org.springframework.web.ErrorResponseException;
 import static org.assertj.core.api.Assertions.*;
 
 @org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
-class PostCommentIT extends AbstractPostgresIT {
+class PostCommentIT extends CommunityFixtureIT {
     @Autowired PostCommentService service;
     @Autowired PostRepository posts;
     @Autowired MemberAccountRepository members;
@@ -113,7 +112,6 @@ class PostCommentIT extends AbstractPostgresIT {
         var field=PostCommentService.class.getDeclaredField("publicPolls");
         field.setAccessible(true);
         ((Map<?,?>)field.get(org.springframework.test.util.AopTestUtils.getTargetObject(service))).clear();
-        jdbc.execute("TRUNCATE member_account,post RESTART IDENTITY CASCADE");
         member=member("a"); other=member("b");
         post=posts.saveAndFlush(new Post(member,"Meal",PostVisibility.PUBLIC,null,Instant.now())).getId();
     }

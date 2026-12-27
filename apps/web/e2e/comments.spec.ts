@@ -140,7 +140,7 @@ test('poll queue, hostile typing, initial 401, heartbeat and repeated navigation
   let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route(`**/api/member/posts/${post.id}/comments?cursor=*`, async route => { await gate; await route.fulfill({ json: { items: cursorItems, nextCursor: null, hasMore: false, total: 23, syncToken: 'cursor' } }); });
   await area.getByRole('button', { name: 'Tải thêm' }).click();
-  changes = [{ ...allComments.items[0], body: 'Other author edited', updatedAt: '2026-12-27T00:00:00Z' }, { id: allComments.items[1].id, status: 'removed' }, dto(90003, 'Other new')]; await poll(); release();
+  changes = [{ ...allComments.items[0], body: 'Other author edited', updatedAt: new Date(Date.parse(allComments.items[0].updatedAt) + 1000).toISOString() }, { id: allComments.items[1].id, status: 'removed' }, dto(90003, 'Other new')]; await poll(); release();
   await expect(area.getByRole('button', { name: 'Tải thêm' })).toHaveCount(0);
   const reveal = area.getByRole('button', { name: /Có \d+ bình luận mới/ }); if (await reveal.isVisible()) await reveal.click();
   const finalIds = await area.locator('li').evaluateAll(els => els.map(e => Number(e.getAttribute('data-comment-id'))));
