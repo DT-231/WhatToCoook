@@ -150,6 +150,12 @@ whattocook:
         window: ${MEMBER_FOLLOW_RATE_LIMIT_WINDOW:1h}
         max-tracked-members: ${MEMBER_FOLLOW_RATE_LIMIT_MAX_KEYS:50000}
   post:
+    # OPEN: Q13 — report limits per member, single instance
+    report:
+      per-hour: ${REPORT_PER_HOUR:10}
+      per-day: ${REPORT_PER_DAY:30}
+      max-open: ${REPORT_MAX_OPEN:50}
+      max-tracked-members: ${REPORT_MAX_TRACKED_MEMBERS:50000}
     # OPEN: Q04 — độ dài tối đa văn bản thuần bài đăng cộng đồng
     body-max-length: ${POST_BODY_MAX_LENGTH:5000}
     # OPEN: Q13 — giới hạn kích thước request body cho endpoint bài đăng (mặc định 256 KB)

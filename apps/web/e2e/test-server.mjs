@@ -168,6 +168,7 @@ const RECIPES = [
 
 let faultMode = 'normal';
 const recordedViews = [];
+const publicCookieLeaks = [];
 let policyNextVersionId = 1;
 let policyState = createEmptyPolicyState();
 
@@ -182,6 +183,8 @@ const memberOutbox = [];
 let postNextId = 1;
 let postClockMs = Date.UTC(2026, 11, 23, 8, 0, 0);
 let mockFeedDefaultSize = 20;
+const mockReports = new Map();
+const mockReportDecisions = [];
 const mockPosts = new Map();
 const mockFollowEdges = new Set();
 
@@ -190,6 +193,8 @@ function resetMockPosts() {
   postClockMs = Date.UTC(2026, 11, 23, 8, 0, 0);
   mockFeedDefaultSize = 20;
   mockPosts.clear();
+  mockReports.clear();
+  mockReportDecisions.length = 0;
   mockFollowEdges.clear();
 }
 
@@ -694,9 +699,17 @@ function consumeOneShot(expected) {
   return faultMode === expected;
 }
 
+let upstreamRequests = 0;
 const apiServer = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${HOST}:${API_PORT}`);
   const method = req.method ?? 'GET';
+  if (url.pathname === '/__e2e/upstream-count') return sendJson(res, 200, upstreamRequests);
+  if (url.pathname.startsWith('/api/')) upstreamRequests++;
+  if (url.pathname.startsWith('/api/public/') && req.headers.cookie) publicCookieLeaks.push(url.pathname);
+  if (url.pathname === '/__e2e/public-cookie-leaks') {
+    if (method === 'DELETE') publicCookieLeaks.length = 0;
+    return sendJson(res, 200, publicCookieLeaks);
+  }
 
   if (method === 'GET' && url.pathname === '/health') {
     return sendJson(res, 200, { ok: true, mode: faultMode });
@@ -1475,6 +1488,26 @@ const apiServer = http.createServer(async (req, res) => {
     return sendJson(res, 200, toMockPublicPostDto(post));
   }
 
+  const reportMatch = /^\/api\/member\/(posts|comments)\/([1-9]\d*)\/report$/.exec(url.pathname);
+  if (reportMatch && method === 'POST') {
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) return sendJson(res, 401, { code: 'UNAUTHORIZED' });
+    if (!requireMockMemberCsrf(req, res)) return;
+    const commentTarget = reportMatch[1] === 'comments';
+    const targetId = Number(reportMatch[2]);
+    const post = commentTarget ? [...mockPosts.values()].find(p => p.comments?.some(c => c.id === targetId)) : mockPosts.get(targetId);
+    const comment = commentTarget ? post?.comments.find(c => c.id === targetId) : null;
+    if (!post || post.status !== 'published' || (commentTarget && comment?.status !== 'visible') || (post.visibility !== 'public' && post.authorMemberId !== authed.acc.id && !(post.visibility === 'friends' && isMutualFriends(authed.acc.id, post.authorMemberId)))) return sendJson(res, 404, { code: 'NOT_FOUND' });
+    if ((commentTarget ? comment.author.id : post.authorMemberId) === authed.acc.id) return sendJson(res, 400, { code: 'CANNOT_REPORT_OWN' });
+    const input = await readJsonBody(req);
+    if (!input || Object.keys(input).some(k => !['reason', 'note'].includes(k)) || !['spam', 'abusive', 'inappropriate', 'copyright', 'other'].includes(input.reason) || (input.note != null && (typeof input.note !== 'string' || [...input.note].length > 500 || input.note.includes('<') || input.note.includes('>')))) return sendJson(res, 400, { code: 'INVALID_PARAMETER' });
+    const old = [...mockReports.values()].find(r => r.reporter.id === authed.acc.id && r.targetType === (commentTarget ? 'comment' : 'post') && r.targetId === targetId && r.status === 'open');
+    if (old) return sendJson(res, 200, { id: old.id, status: 'received' });
+    const id = mockReports.size + 1;
+    mockReports.set(id, { id, targetType: commentTarget ? 'comment' : 'post', targetId, postId: post.id, reason: input.reason, note: input.note?.trim() ?? null, status: 'open', createdAt: new Date().toISOString(), reporter: { id: authed.acc.id, displayName: authed.acc.displayName } });
+    return sendJson(res, 201, { id, status: 'received' });
+  }
+
   const commentMatch = /^\/api\/(public|member)\/posts\/([1-9]\d*)\/(comments(?:\/changes)?|typing)$/.exec(url.pathname);
   const commentEdit = /^\/api\/member\/comments\/([1-9]\d*)$/.exec(url.pathname);
   if (commentMatch || commentEdit) {
@@ -1850,6 +1883,51 @@ const apiServer = http.createServer(async (req, res) => {
         { status: 401, code: 'UNAUTHORIZED', detail: 'Not authenticated' },
         'application/problem+json; charset=utf-8',
       );
+    }
+    const reportRoute = /^\/api\/admin\/reports(?:\/([1-9]\d*)(?:\/(decision))?)?$/.exec(url.pathname);
+    const unhideRoute = /^\/api\/admin\/(posts|comments)\/([1-9]\d*)\/unhide$/.exec(url.pathname);
+    const target = r => {
+      const post = mockPosts.get(r.postId);
+      const comment = r.targetType === 'comment' ? post?.comments?.find(c => c.id === r.targetId) : null;
+      return { post, content: comment ?? post };
+    };
+    const reportItem = r => {
+      const { post, content } = target(r);
+      return { id: r.id, targetType: r.targetType, reason: r.reason, createdAt: r.createdAt, status: r.status,
+        reporterCount: [...mockReports.values()].filter(x => x.targetType === r.targetType && x.targetId === r.targetId && x.status === 'open').length,
+        target: { postId: r.postId, commentId: r.targetType === 'comment' ? r.targetId : null, excerpt: [...(content?.body ?? '')].slice(0, 200).join(''), authorDisplayName: content?.author?.displayName ?? post?.authorDisplayName, visibility: post?.visibility, contentStatus: content?.status } };
+    };
+    if (reportRoute && method === 'GET') {
+      if (!reportRoute[1]) {
+        const items = [...mockReports.values()].filter(r => r.status === (url.searchParams.get('status') ?? 'open') && (!url.searchParams.has('type') || r.targetType === url.searchParams.get('type'))).map(reportItem);
+        return sendJson(res, 200, { items, nextCursor: null, hasMore: false });
+      }
+      const r = mockReports.get(Number(reportRoute[1]));
+      if (!r) return sendJson(res, 404, { code: 'NOT_FOUND' });
+      return sendJson(res, 200, { report: reportItem(r), body: target(r).content?.body, reports: [...mockReports.values()].filter(x => x.targetType === r.targetType && x.targetId === r.targetId), decisions: mockReportDecisions.filter(x => x.targetType === r.targetType && x.targetId === r.targetId).map(({ actor, action, detail, createdAt }) => ({ actor, action, detail, createdAt })) });
+    }
+    if ((reportRoute?.[2] || unhideRoute) && method === 'POST') {
+      if (req.headers['x-xsrf-token'] !== 'e2e-csrf-token') return sendJson(res, 403, { code: 'FORBIDDEN' });
+      const input = await readJsonBody(req);
+      const decision = unhideRoute ? 'unhide' : input?.decision;
+      if (!['hide', 'dismiss', 'unhide'].includes(decision) || (decision !== 'dismiss' && (typeof input?.note !== 'string' || !input.note.trim())) || (input?.note != null && (typeof input.note !== 'string' || [...input.note].length > 500 || input.note.includes('<') || input.note.includes('>')))) return sendJson(res, 400, { code: 'INVALID_PARAMETER' });
+      if (unhideRoute) {
+        const id = Number(unhideRoute[2]);
+        const content = unhideRoute[1] === 'posts' ? mockPosts.get(id) : [...mockPosts.values()].flatMap(p => p.comments ?? []).find(c => c.id === id);
+        if (!content) return sendJson(res, 404, { code: 'NOT_FOUND' });
+        if (content.status !== 'hidden') return sendJson(res, 409, { code: 'NOT_HIDDEN' });
+        content.status = unhideRoute[1] === 'posts' ? 'published' : 'visible'; content.updatedAt = new Date().toISOString();
+        mockReportDecisions.push({ targetType: unhideRoute[1] === 'posts' ? 'post' : 'comment', targetId: id, actor: 'admin', action: 'report.unhide', detail: input.note, createdAt: content.updatedAt });
+      } else {
+        const r = mockReports.get(Number(reportRoute[1]));
+        if (!r) return sendJson(res, 404, { code: 'NOT_FOUND' });
+        if (r.status !== 'open') return sendJson(res, 409, { code: 'ALREADY_DECIDED' });
+        const { content } = target(r);
+        mockReportDecisions.push({ targetType: r.targetType, targetId: r.targetId, actor: 'admin', action: `report.${decision === 'hide' && content?.status !== 'deleted' ? 'hide' : 'dismiss'}`, detail: input.note ?? null, createdAt: new Date().toISOString() });
+        if (decision === 'hide' && content && content.status !== 'deleted') { content.status = 'hidden'; content.updatedAt = new Date().toISOString(); }
+        for (const row of mockReports.values()) if (row.targetType === r.targetType && row.targetId === r.targetId && row.status === 'open') Object.assign(row, { status: decision === 'hide' && content?.status !== 'deleted' ? 'actioned' : 'dismissed', resolvedAt: new Date().toISOString(), resolvedBy: 'admin', decisionNote: input.note ?? null });
+      }
+      return sendJson(res, 200, {});
     }
     const adminRecipe = {
       ...RECIPES[0],

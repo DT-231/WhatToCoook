@@ -253,6 +253,8 @@ public class SecurityConfig {
                                     "/api/member/account/delete",
                                     "/api/member/posts/*/comments",
                                     "/api/member/posts/*/typing",
+                                    "/api/member/posts/*/report",
+                                    "/api/member/comments/*/report",
                                     "/api/member/posts")
                             .hasRole("MEMBER")
                             .requestMatchers(

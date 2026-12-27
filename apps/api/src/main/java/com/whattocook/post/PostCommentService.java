@@ -154,6 +154,9 @@ public class PostCommentService {
         }
         return poll;
     }
+    void invalidatePublicPolls(long post) {
+        synchronized(publicPolls) { publicPolls.keySet().removeIf(key->key.post()==post); }
+    }
     private static String digest(String value) {
         try { return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }
         catch(java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }

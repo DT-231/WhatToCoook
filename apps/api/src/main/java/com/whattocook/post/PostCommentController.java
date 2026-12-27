@@ -17,7 +17,7 @@ public class PostCommentController {
     private long id(String raw) { Long id=PostQuerySupport.parsePositiveLongOrNull(raw); if(id==null) throw PostMemberController.postNotFound(); return id; }
     private Long viewer(HttpServletRequest req,Authentication auth) { return req.getRequestURI().startsWith("/api/member/")?PostQuerySupport.requireMemberId(auth):null; }
     private void query(HttpServletRequest req,Set<String> allowed) {
-        for(var e:req.getParameterMap().entrySet()) if(!allowed.contains(e.getKey()) || e.getValue().length!=1 || e.getValue()[0].isEmpty()) throw PostCommentService.invalid("INVALID_PARAMETER");
+        PostQuerySupport.validateQuery(req,allowed);
     }
     private Map<String,Object> body(HttpServletRequest req,int limit,boolean empty) {
         try {

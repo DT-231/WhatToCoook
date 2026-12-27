@@ -27,6 +27,38 @@ public final class PostQuerySupport {
 
     private PostQuerySupport() {}
 
+    public static void validateQuery(HttpServletRequest request, java.util.Set<String> allowed) {
+        String raw = request.getQueryString();
+        if (raw == null) return;
+        var seen = new java.util.HashSet<String>();
+        int start = 0;
+        while (true) {
+            int end = raw.indexOf('&', start);
+            if (end < 0) end = raw.length();
+            String part = raw.substring(start, end);
+            int equals = part.indexOf('=');
+            String name;
+            try {
+                name = java.net.URLDecoder.decode(equals < 0 ? part : part.substring(0, equals),
+                        java.nio.charset.StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException ex) {
+                throw invalidQuery();
+            }
+            if (name.isEmpty() || !allowed.contains(name) || !seen.add(name)
+                    || equals < 0 || equals == part.length() - 1) {
+                throw invalidQuery();
+            }
+            if (end == raw.length()) return;
+            start = end + 1;
+        }
+    }
+
+    private static ErrorResponseException invalidQuery() {
+        var ex = PostCommentService.invalid("INVALID_PARAMETER");
+        ex.getBody().setProperty("errors", List.of(new FieldError("query", "INVALID_PARAMETER", "Invalid query")));
+        return ex;
+    }
+
     public static long requireMemberId(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof MemberPrincipal principal)) {
             throw new IllegalStateException("Authenticated member principal is required");
