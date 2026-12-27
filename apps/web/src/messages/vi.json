@@ -563,6 +563,12 @@
       "videoIframeTitle": "Trình phát video {provider}",
       "videoFallbackHint": "Video riêng tư, đã bị gỡ hoặc không cho nhúng. Nội dung bài viết bên dưới vẫn đọc được bình thường.",
       "videoCannotPlayAction": "Không xem được video?"
+    },
+    "share": {
+      "label": "Chia sẻ",
+      "copied": "Đã chép liên kết",
+      "manual": "Nhấn giữ để chép",
+      "urlLabel": "Liên kết bài viết"
     }
   },
   "community": {

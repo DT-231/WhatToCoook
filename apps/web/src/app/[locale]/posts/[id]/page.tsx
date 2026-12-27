@@ -6,9 +6,7 @@ import { MemberPostDetailClient } from '@/components/posts/MemberPostDetailClien
 import { PostDetailView } from '@/components/posts/PostDetailView';
 import { getMessages, isLocale, type Locale } from '@/lib/i18n';
 import { checkServerMemberPostAccess, loadPublicPostResult } from '@/lib/posts/serverApi';
-import { buildPostMetaDescription, extractPostPlainTitle } from '@/lib/posts/validation';
-import { resolveRecipeContentLocale } from '@/lib/recipe/detail';
-import { buildAbsoluteUrl } from '@/lib/seo/siteUrl';
+import { buildPublicPostMetadata, buildPostShareUrl } from '@/lib/posts/metadata';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,27 +40,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       };
     }
 
-    const { post } = publicLookup;
-    const canonicalLocale = post.recipe
-      ? resolveRecipeContentLocale(post.recipe.language, locale)
-      : locale;
-    const canonicalUrl = buildAbsoluteUrl(`/${canonicalLocale}/posts/${post.id}`);
-    const title = extractPostPlainTitle(post, m.posts.detail.metaPlainTitle);
-    const description = buildPostMetaDescription(post, locale);
-
-    return {
-      title: `${title} · ${m.app.name}`,
-      description,
-      alternates: { canonical: canonicalUrl },
-      openGraph: {
-        type: 'article',
-        title,
-        description,
-        url: canonicalUrl,
-        siteName: m.app.name,
-        locale: canonicalLocale === 'vi' ? 'vi_VN' : 'en_US',
-      },
-    };
+    return buildPublicPostMetadata(publicLookup.post, locale);
   } catch {
     return {
       title: `${m.msg.m03} · ${m.app.name}`,
@@ -83,6 +61,7 @@ export default async function PostDetailPage({ params }: PageProps) {
     const { post } = publicLookup;
     return (
       <PostDetailView
+        shareUrl={buildPostShareUrl(post, locale)}
         locale={locale}
         m={m}
         initialComments={await loadPublicComments(post.id)}
