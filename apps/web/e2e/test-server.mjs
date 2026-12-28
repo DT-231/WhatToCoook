@@ -1927,7 +1927,7 @@ const apiServer = http.createServer(async (req, res) => {
         if (decision === 'hide' && content && content.status !== 'deleted') { content.status = 'hidden'; content.updatedAt = new Date().toISOString(); }
         for (const row of mockReports.values()) if (row.targetType === r.targetType && row.targetId === r.targetId && row.status === 'open') Object.assign(row, { status: decision === 'hide' && content?.status !== 'deleted' ? 'actioned' : 'dismissed', resolvedAt: new Date().toISOString(), resolvedBy: 'admin', decisionNote: input.note ?? null });
       }
-      return sendJson(res, 200, {});
+      res.writeHead(200, { 'Cache-Control': 'no-store' }); return res.end();
     }
     const adminRecipe = {
       ...RECIPES[0],

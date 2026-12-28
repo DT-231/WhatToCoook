@@ -1,4 +1,5 @@
 'use client';
+import { ReportButton } from '@/components/reports/ReportButton';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useMemberSession } from '@/components/member/MemberSessionProvider';
@@ -77,6 +78,7 @@ export function Comments({ postId, locale, m, initial }: { postId: number; local
       <time dateTime={comment.createdAt}>{now === null ? comment.createdAt : new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-Math.max(0, Math.round((now - Date.parse(comment.createdAt)) / 60000)), 'minute')}</time> {comment.editedAt && <span>{c.edited}</span>}
       {editing === comment.id ? <CommentForm id={`edit-${comment.id}`} initial={comment.body} locale={locale} m={m} submit={body => mutate(body, comment.id)} cancel={() => { focusTarget.current = `comment-edit-${comment.id}`; setEditing(null); }} /> : <p className="whitespace-pre-wrap wrap-anywhere">{comment.body}</p>}
       {member && comment.mine && editing !== comment.id && <div className="flex flex-wrap gap-3"><Button type="button" variant="secondary" id={`comment-edit-${comment.id}`} onClick={() => setEditing(comment.id)}>{c.edit}</Button><Button type="button" variant="secondary" onClick={() => setDeleting(comment.id)}>{c.delete}</Button></div>}
+      {(!member || comment.mine === false) && <ReportButton type="comment" id={comment.id} locale={locale} m={m} mine={!!comment.mine} />}
     </li>)}</ol>
     <div ref={endRef} />
     {state.queued.length > 0 && <Button onClick={state.reveal}>{formatMessage(c.newComments, { count: state.queued.length })}</Button>}

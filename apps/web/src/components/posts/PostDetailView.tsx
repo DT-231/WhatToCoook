@@ -1,4 +1,5 @@
 'use client';
+import { ReportButton } from '@/components/reports/ReportButton';
 import { Comments } from '@/components/community/Comments';
 import type { CommentPage } from '@/lib/community/types';
 
@@ -331,7 +332,7 @@ export function PostDetailView({
           </h1>
         )}
 
-        {/* Tuyệt đối văn bản thuần (BR-15): không dangerouslySetInnerHTML hay auto-link */}
+        {/* BR-15: hiển thị văn bản thuần, không tự tạo liên kết */}
         <p
           data-post-body="true"
           className="!m-0 whitespace-pre-wrap break-words font-body text-[17px] leading-[26px] text-black"
@@ -340,6 +341,7 @@ export function PostDetailView({
         </p>
 
         <PostVideoBlock video={video} m={m} />
+        {(!ownerPost || ownerPost.status === 'published') && <ReportButton type="post" id={postId} locale={locale} m={m} mine={!!ownerPost?.isAuthor} />}
         <ReactionBar postId={postId} locale={locale} m={m} />
         {visibility === 'public' && (!ownerPost || ownerPost.status === 'published') && shareUrl && <ShareButton url={shareUrl} m={m} />}
 
