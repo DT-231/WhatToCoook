@@ -166,6 +166,13 @@ export function MemberAccountClient({
           >
             {mm.common.goHome}
           </Link>
+          <Link
+            href={`/${locale}/suggestions`}
+            data-testid="member-account-suggestions"
+            className="inline-flex min-h-12 flex-1 items-center justify-center rounded-nb border-3 border-black bg-yellow px-5 py-2.5 font-mono text-sm font-bold text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none"
+          >
+            {m.nav.mySuggestions}
+          </Link>
           <Button
             type="button"
             variant="secondary"

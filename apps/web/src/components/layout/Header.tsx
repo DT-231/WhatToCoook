@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useMemberSession } from '@/components/member/MemberSessionProvider';
 import { MemberStatusBanner } from '@/components/member/MemberUiParts';
 import type { Locale, Messages } from '@/lib/i18n';
@@ -19,8 +19,132 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
   const router = useRouter();
   const { member, setMember } = useMemberSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountToggleRef = useRef<HTMLButtonElement>(null);
+  const accountMenuListRef = useRef<HTMLDivElement>(null);
+  const accountMenuFocusTargetRef = useRef<'first' | 'last' | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  function getAccountMenuItems(): HTMLElement[] {
+    return Array.from(
+      accountMenuListRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    );
+  }
+
+  function closeAccountMenu(returnFocus = false) {
+    accountMenuFocusTargetRef.current = null;
+    setAccountMenuOpen(false);
+    if (returnFocus) {
+      accountToggleRef.current?.focus();
+    }
+  }
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    if (accountMenuFocusTargetRef.current) {
+      const target = accountMenuFocusTargetRef.current;
+      accountMenuFocusTargetRef.current = null;
+      const items = getAccountMenuItems();
+      const el = target === 'last' ? items[items.length - 1] : items[0];
+      el?.focus();
+    }
+    const onPointerDown = (event: MouseEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node)) {
+        closeAccountMenu(false);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeAccountMenu(true);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [accountMenuOpen]);
+
+  function handleAccountToggleKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (!accountMenuOpen) {
+        accountMenuFocusTargetRef.current = 'first';
+        setAccountMenuOpen(true);
+      } else {
+        getAccountMenuItems()[0]?.focus();
+      }
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!accountMenuOpen) {
+        accountMenuFocusTargetRef.current = 'last';
+        setAccountMenuOpen(true);
+      } else {
+        const items = getAccountMenuItems();
+        items[items.length - 1]?.focus();
+      }
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!accountMenuOpen) {
+        accountMenuFocusTargetRef.current = 'first';
+        setAccountMenuOpen(true);
+      } else {
+        closeAccountMenu(false);
+      }
+      return;
+    }
+    if (event.key === 'Tab' && accountMenuOpen) {
+      closeAccountMenu(false);
+    }
+  }
+
+  function handleAccountMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const items = getAccountMenuItems();
+    if (items.length === 0) return;
+    const currentIndex = items.findIndex((item) => item === document.activeElement);
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[currentIndex < 0 ? 0 : (currentIndex + 1) % items.length]?.focus();
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[
+        currentIndex < 0 ? items.length - 1 : (currentIndex - 1 + items.length) % items.length
+      ]?.focus();
+      return;
+    }
+    if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus();
+      return;
+    }
+    if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+      return;
+    }
+    if (event.key === 'Tab') {
+      closeAccountMenu(false);
+      return;
+    }
+    if (event.key === ' ') {
+      const active = items[currentIndex];
+      if (active) {
+        event.preventDefault();
+        active.click();
+      }
+    }
+  }
 
   const isFindRecipesActive =
     pathname === `/${locale}` ||
@@ -133,23 +257,86 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
             {m.nav.createPostCta}
           </Link>
           {member ? (
-            <Link
-              href={`/${locale}/account`}
-              aria-current={isAccountActive ? 'page' : undefined}
-              data-testid="header-member-account"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-nb border-3 border-black bg-yellow px-2 py-1.5 font-mono text-xs leading-[18px] font-bold text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none lg:gap-2 lg:px-3 lg:text-[13px]"
+            <div
+              ref={accountMenuRef}
+              onBlur={(event) => {
+                if (
+                  accountMenuOpen &&
+                  !event.currentTarget.contains(event.relatedTarget as Node | null)
+                ) {
+                  closeAccountMenu(false);
+                }
+              }}
+              className="relative flex items-center gap-1"
             >
-              <span
-                aria-hidden="true"
-                className="grid size-6 shrink-0 place-items-center rounded-nb border-2 border-black bg-white font-mono text-xs font-bold text-black"
+              <Link
+                href={`/${locale}/account`}
+                aria-current={isAccountActive ? 'page' : undefined}
+                data-testid="header-member-account"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-nb border-3 border-black bg-yellow px-2 py-1.5 font-mono text-xs leading-[18px] font-bold text-black no-underline shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb motion-safe:hover:[transform:translate(-1px,-1px)] motion-reduce:transition-none lg:gap-2 lg:px-3 lg:text-[13px]"
               >
-                {initialLetter(member.displayName)}
-              </span>
-              <span className="sr-only">{m.nav.account} </span>
-              <span className="sr-only lg:not-sr-only lg:max-w-[140px] lg:truncate">
-                {member.displayName}
-              </span>
-            </Link>
+                <span
+                  aria-hidden="true"
+                  className="grid size-6 shrink-0 place-items-center rounded-nb border-2 border-black bg-white font-mono text-xs font-bold text-black"
+                >
+                  {initialLetter(member.displayName)}
+                </span>
+                <span className="sr-only">{m.nav.account} </span>
+                <span className="sr-only lg:not-sr-only lg:max-w-[140px] lg:truncate">
+                  {member.displayName}
+                </span>
+              </Link>
+              <button
+                ref={accountToggleRef}
+                type="button"
+                data-testid="header-account-menu-toggle"
+                aria-label={m.nav.accountMenuAria}
+                aria-haspopup="menu"
+                aria-expanded={accountMenuOpen}
+                onKeyDown={handleAccountToggleKeyDown}
+                onClick={(event) => {
+                  if (!accountMenuOpen && event.detail === 0) {
+                    accountMenuFocusTargetRef.current = 'first';
+                  } else {
+                    accountMenuFocusTargetRef.current = null;
+                  }
+                  setAccountMenuOpen((prev) => !prev);
+                }}
+                className="inline-flex size-11 cursor-pointer items-center justify-center rounded-nb border-3 border-black bg-white font-mono text-xs font-bold text-black shadow-nb-sm"
+              >
+                ▾
+              </button>
+              {accountMenuOpen && (
+                <div
+                  ref={accountMenuListRef}
+                  role="menu"
+                  aria-label={m.nav.accountMenuAria}
+                  onKeyDown={handleAccountMenuKeyDown}
+                  className="absolute top-full right-0 z-40 mt-2 flex min-w-[200px] flex-col gap-1.5 rounded-nb border-3 border-black bg-white p-2 shadow-nb"
+                >
+                  <Link
+                    href={`/${locale}/account`}
+                    role="menuitem"
+                    tabIndex={-1}
+                    data-testid="header-menu-account"
+                    onClick={() => closeAccountMenu(false)}
+                    className="inline-flex min-h-11 items-center rounded-nb px-3 py-2 font-mono text-xs font-bold text-black no-underline hover:bg-yellow focus-visible:bg-yellow"
+                  >
+                    {m.nav.account}
+                  </Link>
+                  <Link
+                    href={`/${locale}/suggestions`}
+                    role="menuitem"
+                    tabIndex={-1}
+                    data-testid="header-member-suggestions"
+                    onClick={() => closeAccountMenu(false)}
+                    className="inline-flex min-h-11 items-center rounded-nb px-3 py-2 font-mono text-xs font-bold text-black no-underline hover:bg-yellow focus-visible:bg-yellow"
+                  >
+                    {m.nav.mySuggestions}
+                  </Link>
+                </div>
+              )}
+            </div>
           ) : (
             <Link
               href={`/${locale}/login`}
@@ -250,6 +437,14 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
                 >
                   <span className="truncate">{member.displayName}</span>
                   <span>{m.nav.account}</span>
+                </Link>
+                <Link
+                  href={`/${locale}/suggestions`}
+                  onClick={closeMenu}
+                  data-testid="mobile-header-member-suggestions"
+                  className="inline-flex min-h-11 items-center rounded-nb border-3 border-black bg-white px-3 py-2 font-mono text-sm font-bold text-black no-underline"
+                >
+                  {m.nav.mySuggestions}
                 </Link>
                 {logoutError && (
                   <MemberStatusBanner

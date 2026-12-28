@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useId, useMemo, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { Locale, Messages } from '@/lib/i18n';
 import {
@@ -8,6 +9,7 @@ import {
   type CatalogIngredient,
   type IngredientSuggestion,
 } from '@/lib/kitchen/catalog';
+import { buildSuggestIngredientHref } from '@/lib/suggestions/client';
 
 type Props = {
   locale: Locale;
@@ -23,6 +25,7 @@ type Props = {
   placeholder?: string;
   hint?: string | null;
   error?: string;
+  allowSuggestLink?: boolean;
   onUncommittedChange?: (hasText: boolean) => void;
 };
 
@@ -63,6 +66,7 @@ export function IngredientCombobox({
   placeholder,
   hint,
   error,
+  allowSuggestLink = false,
   onUncommittedChange,
 }: Props) {
   const baseId = useId();
@@ -308,7 +312,18 @@ export function IngredientCombobox({
           >
             !
           </span>
-          <span className="leading-snug">{m.msg.m01}</span>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="leading-snug">{m.msg.m01}</span>
+            {(isKitchenMode || allowSuggestLink) && (
+              <Link
+                href={buildSuggestIngredientHref(locale, query)}
+                onMouseDown={(event) => event.preventDefault()}
+                className="inline-flex min-h-11 items-center font-mono text-xs font-bold text-black underline"
+              >
+                {m.kitchen.suggestIngredientLink}
+              </Link>
+            )}
+          </div>
         </div>
       )}
 
