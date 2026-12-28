@@ -1005,6 +1005,7 @@ function PostEditorInner({ mode, postId, locale, m, catalog }: Props) {
                         label={formatMessage(pe.selectIngredientLabel, { index: idx + 1 })}
                         placeholder={pe.selectIngredientPlaceholder}
                         hint={null}
+                        allowSuggestLink
                         ingredients={catalog.ingredients}
                         selectedIds={EMPTY_SET}
                         offIds={EMPTY_SET}

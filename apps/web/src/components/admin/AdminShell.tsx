@@ -83,6 +83,7 @@ const ADMIN_NAV_ITEMS: readonly NavItem[] = [
   { key: 'overview', label: SHELL_ADM.shell.navOverview, href: '/admin' },
   { key: 'analytics', label: SHELL_ADM.shell.navAnalytics, href: '/admin/analytics', matchPrefix: true },
   { key: 'reports', label: getMessages('vi').reports.admin.title, href: '/admin/reports', matchPrefix: true },
+  { key: 'suggestions', label: SHELL_ADM.suggestions.navTitle, href: '/admin/suggestions', matchPrefix: true },
   { key: 'review', label: SHELL_ADM.shell.navReview, href: '/admin/review', matchPrefix: true },
   { key: 'recipes', label: SHELL_ADM.shell.navRecipes, href: '/admin/recipes', matchPrefix: true },
   { key: 'catalog', label: SHELL_ADM.shell.navCatalog, href: '/admin/catalog', matchPrefix: true },

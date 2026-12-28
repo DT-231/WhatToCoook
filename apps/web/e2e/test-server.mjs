@@ -17,7 +17,7 @@ const API_PORT = Number(process.env.E2E_API_PORT ?? 18080);
 const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3100);
 const HOST = '127.0.0.1';
 
-const INGREDIENTS = [
+const BASE_INGREDIENTS = [
   { id: 'muoi', name: { vi: 'Muối', en: 'Salt' }, aliases: ['salt'], defaultAvailable: true },
   { id: 'duong', name: { vi: 'Đường', en: 'Sugar' }, aliases: ['sugar'], defaultAvailable: true },
   {
@@ -70,7 +70,7 @@ const INGREDIENTS = [
   },
 ];
 
-const UNITS = [
+const BASE_UNITS = [
   { id: 'qua', name: { vi: 'quả', en: 'pcs' } },
   { id: 'thia', name: { vi: 'thìa', en: 'tbsp' } },
   { id: 'thia-ca-phe', name: { vi: 'thìa cà phê', en: 'tsp' } },
@@ -78,6 +78,9 @@ const UNITS = [
   { id: 'mieng', name: { vi: 'miếng', en: 'block' } },
   { id: 'tep', name: { vi: 'tép', en: 'clove' } },
 ];
+
+let INGREDIENTS = BASE_INGREDIENTS.map((item) => ({ ...item, name: { ...item.name }, aliases: [...item.aliases] }));
+let UNITS = BASE_UNITS.map((item) => ({ ...item, name: { ...item.name } }));
 
 const CUISINES = [
   { id: 'viet', name: { vi: 'Món Việt', en: 'Vietnamese' } },
@@ -188,6 +191,113 @@ const mockReportDecisions = [];
 const mockPosts = new Map();
 const mockFollowEdges = new Set();
 
+let suggestionNextId = 1;
+let suggestionClockMs = Date.UTC(2026, 11, 28, 8, 0, 0);
+const mockSuggestions = new Map();
+const ingredientVersions = new Map(BASE_INGREDIENTS.map((i) => [i.id, 0]));
+const unitVersions = new Map(BASE_UNITS.map((u) => [u.id, 0]));
+
+function resetMockSuggestions() {
+  suggestionNextId = 1;
+  suggestionClockMs = Date.UTC(2026, 11, 28, 8, 0, 0);
+  mockSuggestions.clear();
+  INGREDIENTS = BASE_INGREDIENTS.map((item) => ({ ...item, name: { ...item.name }, aliases: [...item.aliases] }));
+  UNITS = BASE_UNITS.map((item) => ({ ...item, name: { ...item.name } }));
+  ingredientVersions.clear();
+  for (const i of BASE_INGREDIENTS) ingredientVersions.set(i.id, 0);
+  unitVersions.clear();
+  for (const u of BASE_UNITS) unitVersions.set(u.id, 0);
+}
+
+function normSuggestionKey(s) {
+  return String(s ?? '').normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+}
+
+function cleanSuggestionName(raw, maxLen) {
+  if (raw === null || raw === undefined) return { error: 'EMPTY_VALUE' };
+  if (typeof raw !== 'string') return { error: 'INVALID_PARAMETER' };
+  const collapsed = raw.normalize('NFC').trim().replace(/\s+/gu, ' ');
+  if (!collapsed) return { error: 'EMPTY_VALUE' };
+  if (Array.from(collapsed).length > maxLen) return { error: 'TOO_LONG' };
+  return { value: collapsed };
+}
+
+function findCollidingIngredientId(nameVi, nameEn) {
+  const nVi = normSuggestionKey(nameVi);
+  const nEn = normSuggestionKey(nameEn);
+  for (const ing of INGREDIENTS) {
+    if (normSuggestionKey(ing.name.vi) === nVi || normSuggestionKey(ing.name.en) === nVi ||
+        normSuggestionKey(ing.name.vi) === nEn || normSuggestionKey(ing.name.en) === nEn) {
+      return ing.id;
+    }
+    for (const a of ing.aliases ?? []) {
+      if (normSuggestionKey(a) === nVi || normSuggestionKey(a) === nEn) return ing.id;
+    }
+  }
+  return null;
+}
+
+function suggestionTargetSnapshot(kind, targetId) {
+  if (!targetId) return null;
+  if (kind === 'rename_ingredient') {
+    const ing = INGREDIENTS.find((i) => i.id === targetId);
+    return ing ? { id: ing.id, nameVi: ing.name.vi, nameEn: ing.name.en, version: ingredientVersions.get(ing.id) ?? 0 } : null;
+  }
+  if (kind === 'rename_unit') {
+    const u = UNITS.find((item) => item.id === targetId);
+    return u ? { id: u.id, nameVi: u.name.vi, nameEn: u.name.en, version: unitVersions.get(u.id) ?? 0 } : null;
+  }
+  return null;
+}
+
+function countSuggestionDuplicates(row) {
+  let count = 0;
+  for (const x of mockSuggestions.values()) {
+    if (x.status !== 'open' || x.kind !== row.kind || x.targetId !== row.targetId || x.lang !== row.lang) continue;
+    if (normSuggestionKey(x.proposedValue) !== normSuggestionKey(row.proposedValue)) continue;
+    if (row.kind === 'new_ingredient' && normSuggestionKey(x.proposedValueEn) !== normSuggestionKey(row.proposedValueEn)) continue;
+    count += 1;
+  }
+  return count;
+}
+
+function toMockMemberSuggestionDto(row) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    targetId: row.targetId,
+    lang: row.lang,
+    proposedValue: row.proposedValue,
+    proposedValueEn: row.proposedValueEn,
+    status: row.status,
+    decisionNote: row.status === 'rejected' ? row.decisionNote : null,
+    resolvedAt: row.resolvedAt,
+    createdAt: row.createdAt,
+    approvedValue: row.status === 'accepted' ? row.approvedValue : null,
+  };
+}
+
+function toMockAdminSuggestionDto(row) {
+  const acc = row.submitterMemberId ? findAccountById(row.submitterMemberId) : null;
+  return {
+    id: row.id,
+    kind: row.kind,
+    targetId: row.targetId,
+    lang: row.lang,
+    proposedValue: row.proposedValue,
+    proposedValueEn: row.proposedValueEn,
+    baseValue: row.baseValue,
+    baseVersion: row.baseVersion,
+    status: row.status,
+    decisionNote: row.decisionNote,
+    approvedValue: row.approvedValue,
+    resolvedAt: row.resolvedAt,
+    createdAt: row.createdAt,
+    duplicateOpenCount: countSuggestionDuplicates(row),
+    submitter: { id: row.submitterMemberId, displayName: acc ? acc.displayName : 'tài khoản đã xóa' },
+  };
+}
+
 function resetMockPosts() {
   postNextId = 1;
   postClockMs = Date.UTC(2026, 11, 23, 8, 0, 0);
@@ -206,6 +316,7 @@ function resetMockMembers() {
   memberSessions.clear();
   memberOutbox.length = 0;
   resetMockPosts();
+  resetMockSuggestions();
 }
 
 function isMutualFriends(idA, idB) {
@@ -856,6 +967,66 @@ const apiServer = http.createServer(async (req, res) => {
     post.version += 1;
     post.updatedAt = new Date(Date.now() + 60_000).toISOString();
     return sendJson(res, 200, toMockMemberPostDto(post, post.authorMemberId));
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/reset-suggestions') {
+    resetMockSuggestions();
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/seed-suggestion') {
+    const body = await readJsonBody(req);
+    const acc = body?.authorEmail ? memberAccounts.get(String(body.authorEmail).trim().toLowerCase()) : null;
+    suggestionClockMs += 1000;
+    const nowIso = body?.createdAt ?? new Date(suggestionClockMs).toISOString();
+    const id = suggestionNextId++;
+    const kind = body?.kind ?? 'new_ingredient';
+    const row = {
+      id,
+      submitterMemberId: acc ? acc.id : (body?.submitterMemberId ?? null),
+      kind,
+      targetId: body?.targetId ?? null,
+      lang: body?.lang ?? null,
+      proposedValue: String(body?.proposedValue ?? ''),
+      proposedValueEn: body?.proposedValueEn ?? null,
+      baseValue: body?.baseValue ?? null,
+      baseVersion: body?.baseVersion ?? null,
+      status: body?.status ?? 'open',
+      decisionNote: body?.decisionNote ?? null,
+      approvedValue: body?.approvedValue ?? null,
+      resolvedAt: body?.resolvedAt ?? null,
+      createdAt: nowIso,
+    };
+    mockSuggestions.set(id, row);
+    return sendJson(res, 201, toMockAdminSuggestionDto(row));
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/mutate-catalog') {
+    const body = await readJsonBody(req);
+    const kind = body?.kind === 'unit' ? 'unit' : 'ingredient';
+    const id = String(body?.id ?? '');
+    if (kind === 'ingredient') {
+      const idx = INGREDIENTS.findIndex((i) => i.id === id);
+      if (idx < 0) return sendJson(res, 404, { code: 'NOT_FOUND' });
+      if (body?.remove) {
+        INGREDIENTS.splice(idx, 1);
+      } else {
+        if (typeof body?.nameVi === 'string') INGREDIENTS[idx].name.vi = body.nameVi;
+        if (typeof body?.nameEn === 'string') INGREDIENTS[idx].name.en = body.nameEn;
+        ingredientVersions.set(id, (ingredientVersions.get(id) ?? 0) + 1);
+      }
+      return sendJson(res, 200, { ok: true, version: ingredientVersions.get(id) ?? null });
+    }
+    const idx = UNITS.findIndex((u) => u.id === id);
+    if (idx < 0) return sendJson(res, 404, { code: 'NOT_FOUND' });
+    if (body?.remove) {
+      UNITS.splice(idx, 1);
+    } else {
+      if (typeof body?.nameVi === 'string') UNITS[idx].name.vi = body.nameVi;
+      if (typeof body?.nameEn === 'string') UNITS[idx].name.en = body.nameEn;
+      unitVersions.set(id, (unitVersions.get(id) ?? 0) + 1);
+    }
+    return sendJson(res, 200, { ok: true, version: unitVersions.get(id) ?? null });
   }
 
   // MOCK /api/member/** endpoints for UI E2E (never exposes tokens in API responses).
@@ -1597,6 +1768,86 @@ const apiServer = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ...mockReactionSummary(post), ...(authed ? { mine: post.reactions.get(authed.acc.id) ?? null } : {}) });
   }
 
+  // MOCK T40: /api/member/suggestions*
+  if (url.pathname === '/api/member/suggestions' && method === 'GET') {
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) return sendJson(res, 401, { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' }, 'application/problem+json; charset=utf-8');
+    const items = [...mockSuggestions.values()].filter((r) => r.submitterMemberId === authed.acc.id);
+    return sendJson(res, 200, paginateMockFeed(items, url, toMockMemberSuggestionDto));
+  }
+  if (url.pathname === '/api/member/suggestions/ingredients' && method === 'POST') {
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) return sendJson(res, 401, { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' }, 'application/problem+json; charset=utf-8');
+    if (!requireMockMemberCsrf(req, res)) return;
+    const body = await readJsonBody(req);
+    const viCheck = cleanSuggestionName(body?.nameVi, 150);
+    if (viCheck.error) return sendJson(res, 400, { status: 400, code: viCheck.error, detail: 'nameVi invalid' }, 'application/problem+json; charset=utf-8');
+    const enCheck = cleanSuggestionName(body?.nameEn, 150);
+    if (enCheck.error) return sendJson(res, 400, { status: 400, code: enCheck.error, detail: 'nameEn invalid' }, 'application/problem+json; charset=utf-8');
+    const collidingId = findCollidingIngredientId(viCheck.value, enCheck.value);
+    if (collidingId) return sendJson(res, 400, { status: 400, code: 'ALREADY_EXISTS', existingId: collidingId, detail: 'Nguyên liệu đã tồn tại' }, 'application/problem+json; charset=utf-8');
+    const nKey = normSuggestionKey(viCheck.value);
+    const existing = [...mockSuggestions.values()].find((s) => s.submitterMemberId === authed.acc.id && s.kind === 'new_ingredient' && s.status === 'open' && normSuggestionKey(s.proposedValue) === nKey);
+    if (existing) return sendJson(res, 200, { id: existing.id, status: 'open', kind: 'new_ingredient' });
+    suggestionClockMs += 1000;
+    const id = suggestionNextId++;
+    mockSuggestions.set(id, {
+      id,
+      submitterMemberId: authed.acc.id,
+      kind: 'new_ingredient',
+      targetId: null,
+      lang: null,
+      proposedValue: viCheck.value,
+      proposedValueEn: enCheck.value,
+      baseValue: null,
+      baseVersion: null,
+      status: 'open',
+      decisionNote: null,
+      approvedValue: null,
+      resolvedAt: null,
+      createdAt: new Date(suggestionClockMs).toISOString(),
+    });
+    return sendJson(res, 201, { id, status: 'open', kind: 'new_ingredient' });
+  }
+  const memberRenameMatch = /^\/api\/member\/suggestions\/(ingredients|units)\/([a-z0-9][a-z0-9-]{0,63})\/rename$/.exec(url.pathname);
+  if (memberRenameMatch && method === 'POST') {
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) return sendJson(res, 401, { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' }, 'application/problem+json; charset=utf-8');
+    if (!requireMockMemberCsrf(req, res)) return;
+    const kind = memberRenameMatch[1] === 'ingredients' ? 'rename_ingredient' : 'rename_unit';
+    const targetId = memberRenameMatch[2];
+    const body = await readJsonBody(req);
+    const lang = body?.lang;
+    if (lang !== 'vi' && lang !== 'en') return sendJson(res, 400, { status: 400, code: 'VALIDATION_FAILED', detail: 'Invalid lang' }, 'application/problem+json; charset=utf-8');
+    const valCheck = cleanSuggestionName(body?.value, kind === 'rename_ingredient' ? 150 : 100);
+    if (valCheck.error) return sendJson(res, 400, { status: 400, code: valCheck.error === 'TOO_LONG' ? 'VALIDATION_FAILED' : valCheck.error, errors: valCheck.error === 'TOO_LONG' ? [{ field: 'value', code: 'TOO_LONG', message: 'Giá trị quá dài' }] : [], detail: 'Invalid value' }, 'application/problem+json; charset=utf-8');
+    const snap = suggestionTargetSnapshot(kind, targetId);
+    if (!snap) return sendJson(res, 404, { status: 404, code: 'NOT_FOUND', detail: 'Target not found' }, 'application/problem+json; charset=utf-8');
+    const curVal = lang === 'vi' ? snap.nameVi : snap.nameEn;
+    if (normSuggestionKey(valCheck.value) === normSuggestionKey(curVal)) return sendJson(res, 400, { status: 400, code: 'NO_CHANGE', detail: 'No change' }, 'application/problem+json; charset=utf-8');
+    const existing = [...mockSuggestions.values()].find((s) => s.submitterMemberId === authed.acc.id && s.kind === kind && s.targetId === targetId && s.lang === lang && s.status === 'open' && normSuggestionKey(s.proposedValue) === normSuggestionKey(valCheck.value));
+    if (existing) return sendJson(res, 200, { id: existing.id, status: 'open', kind });
+    suggestionClockMs += 1000;
+    const id = suggestionNextId++;
+    mockSuggestions.set(id, {
+      id,
+      submitterMemberId: authed.acc.id,
+      kind,
+      targetId,
+      lang,
+      proposedValue: valCheck.value,
+      proposedValueEn: null,
+      baseValue: curVal,
+      baseVersion: snap.version,
+      status: 'open',
+      decisionNote: null,
+      approvedValue: null,
+      resolvedAt: null,
+      createdAt: new Date(suggestionClockMs).toISOString(),
+    });
+    return sendJson(res, 201, { id, status: 'open', kind });
+  }
+
   // MOCK T35: /api/public/feed, /api/member/feed, /api/public/members/{id}*, /api/member/members/{id}*
   if (method === 'GET' && url.pathname === '/api/public/feed') {
     if (consumeOneShot('feed-503')) {
@@ -1884,6 +2135,97 @@ const apiServer = http.createServer(async (req, res) => {
         'application/problem+json; charset=utf-8',
       );
     }
+    const sugRoute = /^\/api\/admin\/suggestions(?:\/([1-9]\d*)(?:\/(decision|obsolete))?)?$/.exec(url.pathname);
+    if (sugRoute) {
+      if (method === 'GET' && !sugRoute[1]) {
+        const st = url.searchParams.get('status') ?? 'open';
+        const kd = url.searchParams.get('kind');
+        const filtered = [...mockSuggestions.values()]
+          .filter((r) => r.status === st && (!kd || r.kind === kd))
+          .sort((a, b) => st === 'open' ? (a.createdAt.localeCompare(b.createdAt) || a.id - b.id) : (b.createdAt.localeCompare(a.createdAt) || b.id - a.id));
+        const sizeRaw = Number.parseInt(url.searchParams.get('size') ?? '20', 10);
+        const size = Number.isInteger(sizeRaw) && sizeRaw >= 1 && sizeRaw <= 50 ? sizeRaw : 20;
+        const cursor = url.searchParams.get('cursor');
+        let startIdx = 0;
+        if (cursor) {
+          const decodedId = Number.parseInt(Buffer.from(cursor, 'base64url').toString('utf8'), 10);
+          const idx = filtered.findIndex((x) => x.id === decodedId);
+          startIdx = idx >= 0 ? idx + 1 : filtered.length;
+        }
+        const slice = filtered.slice(startIdx, startIdx + size);
+        const hasMore = startIdx + size < filtered.length;
+        const nextCursor = hasMore && slice.length > 0 ? Buffer.from(String(slice.at(-1).id), 'utf8').toString('base64url') : null;
+        return sendJson(res, 200, { items: slice.map(toMockAdminSuggestionDto), nextCursor, hasMore });
+      }
+      const row = mockSuggestions.get(Number(sugRoute[1]));
+      if (!row) return sendJson(res, 404, { status: 404, code: 'NOT_FOUND', detail: 'Không tìm thấy đề xuất.' }, 'application/problem+json; charset=utf-8');
+      if (method === 'GET' && !sugRoute[2]) {
+        let target = null;
+        let stale = false;
+        if (row.kind === 'new_ingredient') {
+          stale = findCollidingIngredientId(row.proposedValue, row.proposedValueEn) !== null;
+        } else {
+          target = suggestionTargetSnapshot(row.kind, row.targetId);
+          if (!target) stale = true;
+          else {
+            const cur = row.lang === 'vi' ? target.nameVi : target.nameEn;
+            stale = row.baseVersion !== target.version || row.baseValue !== cur;
+          }
+        }
+        return sendJson(res, 200, { ...toMockAdminSuggestionDto(row), target, stale });
+      }
+      if (method === 'POST' && sugRoute[2] === 'obsolete') {
+        if (req.headers['x-xsrf-token'] !== 'e2e-csrf-token') return sendJson(res, 403, { code: 'FORBIDDEN' }, 'application/problem+json; charset=utf-8');
+        if (row.status !== 'open') return sendJson(res, 409, { status: 409, code: 'ALREADY_DECIDED', detail: 'Đã xử lý' }, 'application/problem+json; charset=utf-8');
+        row.status = 'obsolete';
+        row.resolvedAt = new Date().toISOString();
+        return sendJson(res, 200, { id: row.id, status: 'obsolete', approvedValue: null, createdTargetId: null, resolvedAt: row.resolvedAt });
+      }
+      if (method === 'POST' && sugRoute[2] === 'decision') {
+        if (req.headers['x-xsrf-token'] !== 'e2e-csrf-token') return sendJson(res, 403, { code: 'FORBIDDEN' }, 'application/problem+json; charset=utf-8');
+        const input = await readJsonBody(req);
+        if (input?.decision !== 'accept' && input?.decision !== 'reject') return sendJson(res, 400, { code: 'INVALID_PARAMETER' }, 'application/problem+json; charset=utf-8');
+        if (input.decision === 'reject' && (typeof input?.note !== 'string' || !input.note.trim() || Array.from(input.note.trim()).length > 500 || input.note.includes('<') || input.note.includes('>'))) {
+          return sendJson(res, 400, { status: 400, code: 'INVALID_PARAMETER', detail: 'Lý do từ chối không hợp lệ' }, 'application/problem+json; charset=utf-8');
+        }
+        if (row.status !== 'open') return sendJson(res, 409, { status: 409, code: 'ALREADY_DECIDED', detail: 'Đã xử lý' }, 'application/problem+json; charset=utf-8');
+        row.resolvedAt = new Date().toISOString();
+        if (input.decision === 'reject') {
+          row.status = 'rejected';
+          row.decisionNote = input.note.trim();
+          return sendJson(res, 200, { id: row.id, status: 'rejected', approvedValue: null, createdTargetId: null, resolvedAt: row.resolvedAt });
+        }
+        if (row.kind === 'new_ingredient') {
+          const collidingId = findCollidingIngredientId(row.proposedValue, row.proposedValueEn);
+          if (collidingId) {
+            return sendJson(res, 409, { status: 409, code: 'ALREADY_EXISTS', detail: 'Nguyên liệu đã tồn tại', current: suggestionTargetSnapshot('rename_ingredient', collidingId) }, 'application/problem+json; charset=utf-8');
+          }
+          const slug = `ing-${row.id}`;
+          INGREDIENTS.push({ id: slug, name: { vi: row.proposedValue, en: row.proposedValueEn }, aliases: [], defaultAvailable: false });
+          ingredientVersions.set(slug, 0);
+          row.status = 'accepted';
+          row.approvedValue = `${row.proposedValue} / ${row.proposedValueEn}`;
+          return sendJson(res, 200, { id: row.id, status: 'accepted', approvedValue: row.approvedValue, createdTargetId: slug, resolvedAt: row.resolvedAt });
+        }
+        const snap = suggestionTargetSnapshot(row.kind, row.targetId);
+        if (!snap || row.baseVersion !== snap.version) {
+          return sendJson(res, 409, { status: 409, code: 'STALE', detail: 'Dữ liệu mục tiêu đã thay đổi', current: snap }, 'application/problem+json; charset=utf-8');
+        }
+        if (row.kind === 'rename_ingredient') {
+          const ing = INGREDIENTS.find((i) => i.id === row.targetId);
+          if (row.lang === 'vi') ing.name.vi = row.proposedValue; else ing.name.en = row.proposedValue;
+          ingredientVersions.set(ing.id, snap.version + 1);
+        } else {
+          const u = UNITS.find((item) => item.id === row.targetId);
+          if (row.lang === 'vi') u.name.vi = row.proposedValue; else u.name.en = row.proposedValue;
+          unitVersions.set(u.id, snap.version + 1);
+        }
+        row.status = 'accepted';
+        row.approvedValue = row.proposedValue;
+        return sendJson(res, 200, { id: row.id, status: 'accepted', approvedValue: row.approvedValue, createdTargetId: null, resolvedAt: row.resolvedAt });
+      }
+    }
+
     const reportRoute = /^\/api\/admin\/reports(?:\/([1-9]\d*)(?:\/(decision))?)?$/.exec(url.pathname);
     const unhideRoute = /^\/api\/admin\/(posts|comments)\/([1-9]\d*)\/unhide$/.exec(url.pathname);
     const target = r => {
