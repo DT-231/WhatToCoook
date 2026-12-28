@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,6 +88,7 @@ class MemberDeleteRollbackIT extends AbstractPostgresIT {
     @MockitoBean JavaMailSender javaMailSender;
 
     @BeforeEach
+    @AfterEach
     void clean() {
         FailingAuditConfig.reset(-1L);
         jdbc.update("DELETE FROM post");

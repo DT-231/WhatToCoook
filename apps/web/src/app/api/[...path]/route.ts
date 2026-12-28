@@ -72,6 +72,36 @@ function isPositiveIntegerSegment(seg: string): boolean {
   }
 }
 
+function isCatalogSlugSegment(seg: string): boolean {
+  return /^[a-z0-9][a-z0-9-]{0,63}$/.test(seg);
+}
+
+function suggestionMethods(s: string[]): string[] | null {
+  if ((s[0] !== 'member' && s[0] !== 'admin') || s[1] !== 'suggestions') return null;
+  if (s[0] === 'member') {
+    if (s.length === 2) return ['GET'];
+    if (s.length === 3 && s[2] === 'ingredients') return ['POST'];
+    if (s.length === 5 && (s[2] === 'ingredients' || s[2] === 'units') && isCatalogSlugSegment(s[3]) && s[4] === 'rename') {
+      return ['POST'];
+    }
+    return [];
+  }
+  if (s.length === 2) return ['GET'];
+  if (!isPositiveIntegerSegment(s[2] ?? '')) return [];
+  if (s.length === 3) return ['GET'];
+  return s.length === 4 && (s[3] === 'decision' || s[3] === 'obsolete') ? ['POST'] : [];
+}
+const MEMBER_SUGGESTION_QUERY: readonly QueryParamSpec[] = [
+  ['cursor', value => /^[A-Za-z0-9_-]{1,256}$/.test(value)],
+  ['size', value => /^[1-9][0-9]?$/.test(value) && Number(value) <= 50],
+];
+const ADMIN_SUGGESTION_QUERY: readonly QueryParamSpec[] = [
+  ['status', value => ['open', 'accepted', 'rejected', 'obsolete'].includes(value)],
+  ['kind', value => ['new_ingredient', 'rename_ingredient', 'rename_unit'].includes(value)],
+  ['cursor', value => /^[A-Za-z0-9_-]{1,256}$/.test(value)],
+  ['size', value => /^[1-9][0-9]?$/.test(value) && Number(value) <= 50],
+];
+
 function reportMethods(s: string[]): string[] | null {
   const member = s[0] === 'member' && (s[1] === 'posts' || s[1] === 'comments') && s[3] === 'report';
   const admin = s[0] === 'admin' && (s[1] === 'reports' || ((s[1] === 'posts' || s[1] === 'comments') && s[3] === 'unhide'));
@@ -106,6 +136,7 @@ const COMMENT_QUERY: readonly QueryParamSpec[] = [
 const CHANGES_QUERY: readonly QueryParamSpec[] = [['since', value => /^[A-Za-z0-9_-]{1,256}$/.test(value)]];
 
 function isExactAllowedMemberEndpoint(method: string, segments: string[]): boolean {
+  if (segments[0] === 'member' && suggestionMethods(segments)?.includes(method)) return true;
   if (segments[0] === 'member' && reportMethods(segments)?.includes(method)) return true;
   if (segments[0] === 'member' && isCommentRoute(method, segments)) return true;
   if (segments.length < 2 || segments[0] !== 'member') {
@@ -559,6 +590,11 @@ async function handleProxy(
     }
   }
 
+  const suggestionAllowed = suggestionMethods(segments);
+  if (suggestionAllowed !== null) {
+    if (suggestionAllowed.length === 0) return problemResponse(404, 'Not Found', 'NOT_FOUND', 'Không tìm thấy endpoint.');
+    if (!suggestionAllowed.includes(method)) return problemResponse(405, 'Method Not Allowed', 'METHOD_NOT_ALLOWED', 'Phương thức không hợp lệ.', rawPath, { Allow: suggestionAllowed.join(', ') });
+  }
   const reportAllowed = reportMethods(segments);
   if (reportAllowed !== null) {
     if (reportAllowed.length === 0) return problemResponse(404, 'Not Found', 'NOT_FOUND', 'Không tìm thấy endpoint.');
@@ -588,7 +624,7 @@ async function handleProxy(
   }
 
   let forwardSearch = '';
-  if (reportAllowed !== null || exactMemberEndpoint || exactPublicViewEvent || exactPublicFeed || isAuthPrefix) {
+  if (suggestionAllowed !== null || reportAllowed !== null || exactMemberEndpoint || exactPublicViewEvent || exactPublicFeed || isAuthPrefix) {
     const isMemberPostsList =
       exactMemberEndpoint &&
       method === 'GET' &&
@@ -600,7 +636,9 @@ async function handleProxy(
         method === 'GET' &&
         ((segments.length === 2 && segments[1] === 'feed') ||
           (segments.length === 4 && segments[1] === 'members' && segments[3] === 'posts')));
-    const queryContract = reportAllowed !== null
+    const queryContract = suggestionAllowed !== null
+      ? segments.length === 2 ? (segments[0] === 'admin' ? ADMIN_SUGGESTION_QUERY : MEMBER_SUGGESTION_QUERY) : EMPTY_QUERY_CONTRACT
+      : reportAllowed !== null
       ? segments[0] === 'admin' && segments[1] === 'reports' && segments.length === 2 ? REPORT_QUERY : EMPTY_QUERY_CONTRACT
       : isCommentRoute(method, segments)
       ? method !== 'GET' ? EMPTY_QUERY_CONTRACT : segments[4] === 'changes' ? CHANGES_QUERY : COMMENT_QUERY
@@ -695,8 +733,8 @@ async function handleProxy(
 
   let bodyBuffer: ArrayBuffer | undefined;
   if (MUTATING_METHODS.has(method)) {
-    // Byte limits mirror PostReactionController, PostMemberController and ViewEventController.
-    const maxBytes = reportAllowed !== null ? 2048 : isCommentRoute(method, segments) ? segments[3] === 'typing' ? 64 : 8192 : exactMemberEndpoint && segments[1] === 'posts'
+    // Byte limits mirror PostReactionController, PostMemberController, ViewEventController and CatalogSuggestionMemberController.
+    const maxBytes = suggestionAllowed !== null ? 4096 : reportAllowed !== null ? 2048 : isCommentRoute(method, segments) ? segments[3] === 'typing' ? 64 : 8192 : exactMemberEndpoint && segments[1] === 'posts'
       ? segments[3] === 'reaction' ? 1024 : 262144
       : exactPublicViewEvent ? 4096 : undefined;
     const buf = maxBytes === undefined ? await request.arrayBuffer() : await readBoundedBody(request, maxBytes);

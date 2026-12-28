@@ -58,8 +58,8 @@ public final class NameNormalizer {
         return value.substring(start, end);
     }
 
-    // Q19 đã chốt (PO 18/12/2026): giữ nguyên dấu tiếng Việt và khoảng cách giữa từ; tìm không dấu ngoài phạm vi đợt này
-    public static String normalize(String value) {
+    /** Chuẩn hóa NFC, trim khoảng trắng ECMAScript và gộp dãy khoảng trắng thành một dấu cách, giữ nguyên chữ hoa/thường. */
+    public static String collapseWhitespaceNfc(String value) {
         Objects.requireNonNull(value, "value");
         String nfc = Normalizer.normalize(value, Normalizer.Form.NFC);
         String trimmed = trimEcma(nfc);
@@ -81,6 +81,11 @@ public final class NameNormalizer {
                 sb.appendCodePoint(cp);
             }
         }
-        return sb.toString().toLowerCase(Locale.ROOT);
+        return sb.toString();
+    }
+
+    // Q19 đã chốt (PO 18/12/2026): giữ nguyên dấu tiếng Việt và khoảng cách giữa từ; tìm không dấu ngoài phạm vi đợt này
+    public static String normalize(String value) {
+        return collapseWhitespaceNfc(value).toLowerCase(Locale.ROOT);
     }
 }

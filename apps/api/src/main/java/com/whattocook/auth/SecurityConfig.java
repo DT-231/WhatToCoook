@@ -245,7 +245,8 @@ public class SecurityConfig {
                                     "/api/member/posts/*/comments/changes",
                                     "/api/member/feed",
                                     "/api/member/members/*/relation",
-                                    "/api/member/members/*/posts")
+                                    "/api/member/members/*/posts",
+                                    "/api/member/suggestions")
                             .hasRole("MEMBER")
                             .requestMatchers(
                                     HttpMethod.POST,
@@ -255,7 +256,10 @@ public class SecurityConfig {
                                     "/api/member/posts/*/typing",
                                     "/api/member/posts/*/report",
                                     "/api/member/comments/*/report",
-                                    "/api/member/posts")
+                                    "/api/member/posts",
+                                    "/api/member/suggestions/ingredients",
+                                    "/api/member/suggestions/ingredients/*/rename",
+                                    "/api/member/suggestions/units/*/rename")
                             .hasRole("MEMBER")
                             .requestMatchers(
                                     HttpMethod.PUT,

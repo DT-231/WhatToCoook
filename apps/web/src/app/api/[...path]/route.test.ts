@@ -1461,4 +1461,153 @@ describe('/api/[...path] narrow same-origin proxy', () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['member/suggestions', 'GET'],
+    ['member/suggestions/ingredients', 'POST'],
+    ['member/suggestions/ingredients/ca-chua-1/rename', 'POST'],
+    ['member/suggestions/units/gram-1/rename', 'POST'],
+    ['admin/suggestions', 'GET'],
+    ['admin/suggestions/1', 'GET'],
+    ['admin/suggestions/1/decision', 'POST'],
+    ['admin/suggestions/1/obsolete', 'POST'],
+  ])('restricts T40 route %s to %s', async (path, allowed) => {
+    const upstream = vi.fn();
+    globalThis.fetch = upstream;
+    for (const [method, handler] of [
+      ['GET', GET],
+      ['POST', POST],
+      ['PUT', PUT],
+      ['DELETE', DELETE],
+      ['PATCH', PATCH],
+      ['HEAD', HEAD],
+      ['OPTIONS', OPTIONS],
+    ] as const) {
+      if (method === allowed) continue;
+      const response = await handler(
+        new NextRequest(`http://localhost:3000/api/${path}`, { method }),
+        { params: Promise.resolve({ path: path.split('/') }) },
+      );
+      expect(response.status).toBe(405);
+      expect(response.headers.get('allow')).toBe(allowed);
+    }
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('forwards exact T40 routes with cookie isolation and canonical query rebuild', async () => {
+    const calls: Array<{ url: string; headers: Headers }> = [];
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), headers: new Headers(init?.headers) });
+      return Response.json({ ok: true });
+    }) as unknown as typeof fetch;
+
+    const mRes = await GET(
+      new NextRequest('http://localhost:3000/api/member/suggestions?size=20&cursor=abc', {
+        headers: {
+          host: 'localhost:3000',
+          cookie: 'JSESSIONID=adm-secret; WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=mxsrf',
+        },
+      }),
+      { params: Promise.resolve({ path: ['member', 'suggestions'] }) },
+    );
+    expect(mRes.status).toBe(200);
+    expect(calls[0].url).toBe('http://127.0.0.1:18080/api/member/suggestions?cursor=abc&size=20');
+    expect(calls[0].headers.get('cookie')).toBe('WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=mxsrf');
+
+    const aRes = await GET(
+      new NextRequest('http://localhost:3000/api/admin/suggestions?size=10&kind=rename_unit&status=open', {
+        headers: { host: 'localhost:3000', cookie: 'JSESSIONID=adm1; XSRF-TOKEN=axsrf' },
+      }),
+      { params: Promise.resolve({ path: ['admin', 'suggestions'] }) },
+    );
+    expect(aRes.status).toBe(200);
+    expect(calls[1].url).toBe('http://127.0.0.1:18080/api/admin/suggestions?status=open&kind=rename_unit&size=10');
+    expect(calls[1].headers.get('cookie')).toBe('JSESSIONID=adm1; XSRF-TOKEN=axsrf');
+
+    for (const [path, handler, method] of [
+      ['member/suggestions/ingredients', POST, 'POST'],
+      ['member/suggestions/ingredients/ca-chua-1/rename', POST, 'POST'],
+      ['member/suggestions/units/g/rename', POST, 'POST'],
+      ['admin/suggestions/42', GET, 'GET'],
+      ['admin/suggestions/42/decision', POST, 'POST'],
+      ['admin/suggestions/42/obsolete', POST, 'POST'],
+    ] as const) {
+      const res = await handler(
+        new NextRequest(`http://localhost:3000/api/${path}`, {
+          method,
+          ...(method === 'POST' ? { body: '{}' } : {}),
+        }),
+        { params: Promise.resolve({ path: path.split('/') }) },
+      );
+      expect(res.status).toBe(200);
+    }
+  });
+
+  it.each([
+    'admin/suggestions/0',
+    'admin/suggestions/01',
+    'admin/suggestions/9223372036854775808',
+    'admin/suggestions/1/extra',
+    'admin/suggestions/1/decision/extra',
+    'member/suggestions/extra',
+    'member/suggestions/ingredients/-bad/rename',
+    'member/suggestions/ingredients/BadSlug/rename',
+    'member/suggestions/ingredients/a_b/rename',
+    `member/suggestions/ingredients/${'a'.repeat(65)}/rename`,
+    'member/suggestions/units/-bad/rename',
+    'member/suggestions/cuisines/vietnamese/rename',
+  ])('rejects invalid T40 path %s with 404', async path => {
+    const upstream = vi.fn();
+    globalThis.fetch = upstream;
+    const response = await GET(new NextRequest(`http://localhost:3000/api/${path}`), {
+      params: Promise.resolve({ path: path.split('/') }),
+    });
+    expect(response.status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['member/suggestions', 'size='],
+    ['member/suggestions', 'size=51'],
+    ['member/suggestions', 'cursor='],
+    ['member/suggestions', 'cursor=a%2Fb'],
+    ['member/suggestions', 'extra=1'],
+    ['member/suggestions', 'size=1&size=2'],
+    ['admin/suggestions', 'status=bad'],
+    ['admin/suggestions', 'kind=bad'],
+    ['admin/suggestions', 'size=51'],
+    ['admin/suggestions', 'cursor='],
+    ['admin/suggestions', 'status=open&status=open'],
+    ['admin/suggestions', 'extra=1'],
+  ])('rejects hostile T40 query %s?%s with 400', async (path, query) => {
+    const upstream = vi.fn();
+    globalThis.fetch = upstream;
+    const response = await GET(new NextRequest(`http://localhost:3000/api/${path}?${query}`), {
+      params: Promise.resolve({ path: path.split('/') }),
+    });
+    expect(response.status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'member/suggestions/ingredients',
+    'member/suggestions/ingredients/ca-chua/rename',
+    'member/suggestions/units/gram/rename',
+    'admin/suggestions/1/decision',
+    'admin/suggestions/1/obsolete',
+  ])('bounds T40 body at 4096 bytes for %s', async path => {
+    const upstream = vi.fn(async () => Response.json({ ok: true }));
+    globalThis.fetch = upstream;
+    const okRes = await POST(
+      new NextRequest(`http://localhost:3000/api/${path}`, { method: 'POST', body: ' '.repeat(4096) }),
+      { params: Promise.resolve({ path: path.split('/') }) },
+    );
+    expect(okRes.status).toBe(200);
+    const failRes = await POST(
+      new NextRequest(`http://localhost:3000/api/${path}`, { method: 'POST', body: ' '.repeat(4097) }),
+      { params: Promise.resolve({ path: path.split('/') }) },
+    );
+    expect(failRes.status).toBe(413);
+    expect(upstream).toHaveBeenCalledOnce();
+  });
+
 });

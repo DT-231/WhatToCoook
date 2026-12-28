@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -308,6 +309,15 @@ class MemberAuthIT extends AbstractPostgresIT {
         HIBP_FAIL_MODE.set(false);
         HIBP_COMPROMISED_PASSWORD.set(null);
         mailSender.setPort(SMTP_SERVER.port());
+        cleanMemberAuthTables();
+    }
+
+    @AfterEach
+    void cleanupState() {
+        cleanMemberAuthTables();
+    }
+
+    private void cleanMemberAuthTables() {
         jdbc.update("DELETE FROM member_action_token");
         jdbc.update("DELETE FROM member_rate_limit_event");
         jdbc.update("DELETE FROM member_account");
