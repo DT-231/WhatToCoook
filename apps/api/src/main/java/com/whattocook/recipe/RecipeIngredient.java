@@ -54,6 +54,11 @@ public class RecipeIngredient {
         return ri;
     }
 
+    void updateQuantity(String amountText, String unitId) {
+        this.amountText = java.util.Objects.requireNonNull(amountText, "amountText");
+        this.unitId = unitId;
+    }
+
     public int getPosition() { return position; }
     public String getIngredientId() { return ingredientId; }
     public String getAmountText() { return amountText; }

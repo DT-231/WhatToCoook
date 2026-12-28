@@ -180,6 +180,17 @@ public class Recipe {
         touchUpdatedAt(now);
     }
 
+    public void applyQuantitySuggestion(int position, String amountText, String unitId, Instant now) {
+        for (RecipeIngredient line : ingredients) {
+            if (line.getPosition() == position) {
+                line.updateQuantity(amountText, unitId);
+                touchUpdatedAt(now);
+                return;
+            }
+        }
+        throw new IllegalStateException("Recipe ingredient line not found at position " + position);
+    }
+
     private void touchUpdatedAt(Instant now) {
         Instant candidate = (now == null ? Instant.now() : now).truncatedTo(ChronoUnit.MICROS);
         if (this.updatedAt != null && !candidate.isAfter(this.updatedAt)) {

@@ -248,9 +248,7 @@ public class RecipeValidator {
             if (!NameNormalizer.hasText(line.ingredientId()) || !catalog.hasIngredient(line.ingredientId())) {
                 errors.add(new Violation(linePath + ".ingredientId", UNKNOWN_INGREDIENT, "Nguyên liệu không tồn tại"));
             }
-            if (line.unitId() != null && (!NameNormalizer.hasText(line.unitId()) || !catalog.hasUnit(line.unitId()))) {
-                errors.add(new Violation(linePath + ".unitId", UNKNOWN_UNIT, "Đơn vị không tồn tại"));
-            }
+            validateUnitId(line.unitId(), linePath + ".unitId", catalog, errors);
             if (line.role() == null || !VALID_ROLES.contains(line.role())) {
                 errors.add(new Violation(linePath + ".role", INVALID_ROLE, "Vai trò nguyên liệu phải là main hoặc secondary"));
             }
@@ -261,7 +259,14 @@ public class RecipeValidator {
         }
     }
 
-    private static void validateAmountText(String amountText, String path, List<Violation> errors) {
+    public static void validateUnitId(
+            String unitId, String path, CatalogLookup catalog, List<Violation> errors) {
+        if (unitId != null && (!NameNormalizer.hasText(unitId) || !catalog.hasUnit(unitId))) {
+            errors.add(new Violation(path, UNKNOWN_UNIT, "Đơn vị không tồn tại"));
+        }
+    }
+
+    public static void validateAmountText(String amountText, String path, List<Violation> errors) {
         if (!NameNormalizer.hasText(amountText)) {
             errors.add(new Violation(path, REQUIRED, "Định lượng không được để trống"));
             return;

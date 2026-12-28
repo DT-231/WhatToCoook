@@ -246,7 +246,10 @@ public class SecurityConfig {
                                     "/api/member/feed",
                                     "/api/member/members/*/relation",
                                     "/api/member/members/*/posts",
-                                    "/api/member/suggestions")
+                                    "/api/member/suggestions",
+                                    "/api/member/quantity-suggestions",
+                                    "/api/member/quantity-suggestions/incoming",
+                                    "/api/member/quantity-suggestions/incoming/*")
                             .hasRole("MEMBER")
                             .requestMatchers(
                                     HttpMethod.POST,
@@ -255,11 +258,13 @@ public class SecurityConfig {
                                     "/api/member/posts/*/comments",
                                     "/api/member/posts/*/typing",
                                     "/api/member/posts/*/report",
+                                    "/api/member/posts/*/quantity-suggestions",
                                     "/api/member/comments/*/report",
                                     "/api/member/posts",
                                     "/api/member/suggestions/ingredients",
                                     "/api/member/suggestions/ingredients/*/rename",
-                                    "/api/member/suggestions/units/*/rename")
+                                    "/api/member/suggestions/units/*/rename",
+                                    "/api/member/quantity-suggestions/incoming/*/decision")
                             .hasRole("MEMBER")
                             .requestMatchers(
                                     HttpMethod.PUT,

@@ -105,7 +105,7 @@ public class CatalogSuggestionMemberController {
         return readJsonObject(req, strictMapper, true);
     }
 
-    static Map<String, Object> readJsonObject(
+    public static Map<String, Object> readJsonObject(
             HttpServletRequest req, ObjectMapper strictMapper, boolean required) {
         String contentType = req.getContentType();
         if (contentType != null && !isJsonContentType(contentType)) {

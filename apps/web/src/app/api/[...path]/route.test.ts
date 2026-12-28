@@ -1610,4 +1610,148 @@ describe('/api/[...path] narrow same-origin proxy', () => {
     expect(upstream).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['member/posts/1/quantity-suggestions', 'POST'],
+    ['member/quantity-suggestions', 'GET'],
+    ['member/quantity-suggestions/incoming', 'GET'],
+    ['member/quantity-suggestions/incoming/1', 'GET'],
+    ['member/quantity-suggestions/incoming/1/decision', 'POST'],
+  ])('restricts T40c route %s to %s', async (path, allowed) => {
+    const upstream = vi.fn();
+    globalThis.fetch = upstream;
+    for (const [method, handler] of [
+      ['GET', GET],
+      ['POST', POST],
+      ['PUT', PUT],
+      ['DELETE', DELETE],
+      ['PATCH', PATCH],
+      ['HEAD', HEAD],
+      ['OPTIONS', OPTIONS],
+    ] as const) {
+      if (method === allowed) continue;
+      const response = await handler(
+        new NextRequest(`http://localhost:3000/api/${path}`, { method }),
+        { params: Promise.resolve({ path: path.split('/') }) },
+      );
+      expect(response.status).toBe(405);
+      expect(response.headers.get('allow')).toBe(allowed);
+    }
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('forwards exact T40c routes with cookie isolation and canonical query rebuild', async () => {
+    const calls: Array<{ url: string; headers: Headers }> = [];
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), headers: new Headers(init?.headers) });
+      return Response.json({ ok: true });
+    }) as unknown as typeof fetch;
+
+    const myRes = await GET(
+      new NextRequest('http://localhost:3000/api/member/quantity-suggestions?size=20&cursor=abc', {
+        headers: {
+          host: 'localhost:3000',
+          cookie: 'JSESSIONID=adm-secret; WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=mxsrf',
+        },
+      }),
+      { params: Promise.resolve({ path: ['member', 'quantity-suggestions'] }) },
+    );
+    expect(myRes.status).toBe(200);
+    expect(calls[0].url).toBe('http://127.0.0.1:18080/api/member/quantity-suggestions?cursor=abc&size=20');
+    expect(calls[0].headers.get('cookie')).toBe('WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=mxsrf');
+
+    const incRes = await GET(
+      new NextRequest('http://localhost:3000/api/member/quantity-suggestions/incoming?size=10&status=open&cursor=xyz', {
+        headers: {
+          host: 'localhost:3000',
+          cookie: 'JSESSIONID=adm-secret; WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=mxsrf',
+        },
+      }),
+      { params: Promise.resolve({ path: ['member', 'quantity-suggestions', 'incoming'] }) },
+    );
+    expect(incRes.status).toBe(200);
+    expect(calls[1].url).toBe(
+      'http://127.0.0.1:18080/api/member/quantity-suggestions/incoming?status=open&cursor=xyz&size=10',
+    );
+    expect(calls[1].headers.get('cookie')).toBe('WTC_MEMBER_SESSION=m1; WTC_MEMBER_XSRF=mxsrf');
+
+    for (const [path, handler, method] of [
+      ['member/posts/42/quantity-suggestions', POST, 'POST'],
+      ['member/quantity-suggestions/incoming/42', GET, 'GET'],
+      ['member/quantity-suggestions/incoming/42/decision', POST, 'POST'],
+    ] as const) {
+      const res = await handler(
+        new NextRequest(`http://localhost:3000/api/${path}`, {
+          method,
+          ...(method === 'POST' ? { body: '{}' } : {}),
+        }),
+        { params: Promise.resolve({ path: path.split('/') }) },
+      );
+      expect(res.status).toBe(200);
+    }
+  });
+
+  it.each([
+    'member/posts/0/quantity-suggestions',
+    'member/posts/01/quantity-suggestions',
+    'member/posts/9223372036854775808/quantity-suggestions',
+    'member/posts/1/quantity-suggestions/extra',
+    'member/quantity-suggestions/extra',
+    'member/quantity-suggestions/incoming/0',
+    'member/quantity-suggestions/incoming/01',
+    'member/quantity-suggestions/incoming/9223372036854775808',
+    'member/quantity-suggestions/incoming/1/extra',
+    'member/quantity-suggestions/incoming/1/decision/extra',
+    'public/quantity-suggestions',
+    'public/posts/1/quantity-suggestions',
+  ])('rejects invalid T40c path %s with 404', async path => {
+    const upstream = vi.fn();
+    globalThis.fetch = upstream;
+    const response = await GET(new NextRequest(`http://localhost:3000/api/${path}`), {
+      params: Promise.resolve({ path: path.split('/') }),
+    });
+    expect(response.status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['member/quantity-suggestions', 'size='],
+    ['member/quantity-suggestions', 'size=51'],
+    ['member/quantity-suggestions', 'cursor='],
+    ['member/quantity-suggestions', 'cursor=a%2Fb'],
+    ['member/quantity-suggestions', 'extra=1'],
+    ['member/quantity-suggestions', 'size=1&size=2'],
+    ['member/quantity-suggestions/incoming', 'status=bad'],
+    ['member/quantity-suggestions/incoming', 'size=51'],
+    ['member/quantity-suggestions/incoming', 'cursor='],
+    ['member/quantity-suggestions/incoming', 'status=open&status=open'],
+    ['member/quantity-suggestions/incoming', 'extra=1'],
+  ])('rejects hostile T40c query %s?%s with 400', async (path, query) => {
+    const upstream = vi.fn();
+    globalThis.fetch = upstream;
+    const response = await GET(new NextRequest(`http://localhost:3000/api/${path}?${query}`), {
+      params: Promise.resolve({ path: path.split('/') }),
+    });
+    expect(response.status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'member/posts/1/quantity-suggestions',
+    'member/quantity-suggestions/incoming/1/decision',
+  ])('bounds T40c body at 4096 bytes for %s', async path => {
+    const upstream = vi.fn(async () => Response.json({ ok: true }));
+    globalThis.fetch = upstream;
+    const okRes = await POST(
+      new NextRequest(`http://localhost:3000/api/${path}`, { method: 'POST', body: ' '.repeat(4096) }),
+      { params: Promise.resolve({ path: path.split('/') }) },
+    );
+    expect(okRes.status).toBe(200);
+    const failRes = await POST(
+      new NextRequest(`http://localhost:3000/api/${path}`, { method: 'POST', body: ' '.repeat(4097) }),
+      { params: Promise.resolve({ path: path.split('/') }) },
+    );
+    expect(failRes.status).toBe(413);
+    expect(upstream).toHaveBeenCalledOnce();
+  });
+
 });

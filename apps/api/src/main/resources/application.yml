@@ -162,6 +162,12 @@ whattocook:
       per-day: ${REPORT_PER_DAY:30}
       max-open: ${REPORT_MAX_OPEN:50}
       max-tracked-members: ${REPORT_MAX_TRACKED_MEMBERS:50000}
+    # OPEN: Q13 — quantity suggestion limits per member, single instance
+    quantity-suggestion:
+      per-hour: ${QUANTITY_SUGGESTION_PER_HOUR:10}
+      per-day: ${QUANTITY_SUGGESTION_PER_DAY:30}
+      max-open: ${QUANTITY_SUGGESTION_MAX_OPEN:50}
+      max-tracked-members: ${QUANTITY_SUGGESTION_MAX_TRACKED_MEMBERS:50000}
     # OPEN: Q04 — độ dài tối đa văn bản thuần bài đăng cộng đồng
     body-max-length: ${POST_BODY_MAX_LENGTH:5000}
     # OPEN: Q13 — giới hạn kích thước request body cho endpoint bài đăng (mặc định 256 KB)
