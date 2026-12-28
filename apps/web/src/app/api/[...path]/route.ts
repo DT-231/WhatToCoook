@@ -102,6 +102,27 @@ const ADMIN_SUGGESTION_QUERY: readonly QueryParamSpec[] = [
   ['size', value => /^[1-9][0-9]?$/.test(value) && Number(value) <= 50],
 ];
 
+function quantitySuggestionMethods(s: string[]): string[] | null {
+  if (s[0] !== 'member') return null;
+  if (s[1] === 'posts' && s[3] === 'quantity-suggestions') {
+    return s.length === 4 && isPositiveIntegerSegment(s[2]) ? ['POST'] : [];
+  }
+  if (s[1] === 'quantity-suggestions') {
+    if (s.length === 2) return ['GET'];
+    if (s[2] !== 'incoming') return [];
+    if (s.length === 3) return ['GET'];
+    if (!isPositiveIntegerSegment(s[3] ?? '')) return [];
+    if (s.length === 4) return ['GET'];
+    return s.length === 5 && s[4] === 'decision' ? ['POST'] : [];
+  }
+  return null;
+}
+const QUANTITY_INCOMING_QUERY: readonly QueryParamSpec[] = [
+  ['status', value => ['open', 'accepted', 'rejected', 'obsolete'].includes(value)],
+  ['cursor', value => /^[A-Za-z0-9_-]{1,256}$/.test(value)],
+  ['size', value => /^[1-9][0-9]?$/.test(value) && Number(value) <= 50],
+];
+
 function reportMethods(s: string[]): string[] | null {
   const member = s[0] === 'member' && (s[1] === 'posts' || s[1] === 'comments') && s[3] === 'report';
   const admin = s[0] === 'admin' && (s[1] === 'reports' || ((s[1] === 'posts' || s[1] === 'comments') && s[3] === 'unhide'));
@@ -137,6 +158,7 @@ const CHANGES_QUERY: readonly QueryParamSpec[] = [['since', value => /^[A-Za-z0-
 
 function isExactAllowedMemberEndpoint(method: string, segments: string[]): boolean {
   if (segments[0] === 'member' && suggestionMethods(segments)?.includes(method)) return true;
+  if (segments[0] === 'member' && quantitySuggestionMethods(segments)?.includes(method)) return true;
   if (segments[0] === 'member' && reportMethods(segments)?.includes(method)) return true;
   if (segments[0] === 'member' && isCommentRoute(method, segments)) return true;
   if (segments.length < 2 || segments[0] !== 'member') {
@@ -595,6 +617,11 @@ async function handleProxy(
     if (suggestionAllowed.length === 0) return problemResponse(404, 'Not Found', 'NOT_FOUND', 'Không tìm thấy endpoint.');
     if (!suggestionAllowed.includes(method)) return problemResponse(405, 'Method Not Allowed', 'METHOD_NOT_ALLOWED', 'Phương thức không hợp lệ.', rawPath, { Allow: suggestionAllowed.join(', ') });
   }
+  const quantitySuggestionAllowed = quantitySuggestionMethods(segments);
+  if (quantitySuggestionAllowed !== null) {
+    if (quantitySuggestionAllowed.length === 0) return problemResponse(404, 'Not Found', 'NOT_FOUND', 'Không tìm thấy endpoint.');
+    if (!quantitySuggestionAllowed.includes(method)) return problemResponse(405, 'Method Not Allowed', 'METHOD_NOT_ALLOWED', 'Phương thức không hợp lệ.', rawPath, { Allow: quantitySuggestionAllowed.join(', ') });
+  }
   const reportAllowed = reportMethods(segments);
   if (reportAllowed !== null) {
     if (reportAllowed.length === 0) return problemResponse(404, 'Not Found', 'NOT_FOUND', 'Không tìm thấy endpoint.');
@@ -624,7 +651,7 @@ async function handleProxy(
   }
 
   let forwardSearch = '';
-  if (suggestionAllowed !== null || reportAllowed !== null || exactMemberEndpoint || exactPublicViewEvent || exactPublicFeed || isAuthPrefix) {
+  if (suggestionAllowed !== null || quantitySuggestionAllowed !== null || reportAllowed !== null || exactMemberEndpoint || exactPublicViewEvent || exactPublicFeed || isAuthPrefix) {
     const isMemberPostsList =
       exactMemberEndpoint &&
       method === 'GET' &&
@@ -638,6 +665,8 @@ async function handleProxy(
           (segments.length === 4 && segments[1] === 'members' && segments[3] === 'posts')));
     const queryContract = suggestionAllowed !== null
       ? segments.length === 2 ? (segments[0] === 'admin' ? ADMIN_SUGGESTION_QUERY : MEMBER_SUGGESTION_QUERY) : EMPTY_QUERY_CONTRACT
+      : quantitySuggestionAllowed !== null
+      ? segments.length === 2 ? MEMBER_SUGGESTION_QUERY : segments.length === 3 ? QUANTITY_INCOMING_QUERY : EMPTY_QUERY_CONTRACT
       : reportAllowed !== null
       ? segments[0] === 'admin' && segments[1] === 'reports' && segments.length === 2 ? REPORT_QUERY : EMPTY_QUERY_CONTRACT
       : isCommentRoute(method, segments)
@@ -734,7 +763,7 @@ async function handleProxy(
   let bodyBuffer: ArrayBuffer | undefined;
   if (MUTATING_METHODS.has(method)) {
     // Byte limits mirror PostReactionController, PostMemberController, ViewEventController and CatalogSuggestionMemberController.
-    const maxBytes = suggestionAllowed !== null ? 4096 : reportAllowed !== null ? 2048 : isCommentRoute(method, segments) ? segments[3] === 'typing' ? 64 : 8192 : exactMemberEndpoint && segments[1] === 'posts'
+    const maxBytes = (suggestionAllowed !== null || quantitySuggestionAllowed !== null) ? 4096 : reportAllowed !== null ? 2048 : isCommentRoute(method, segments) ? segments[3] === 'typing' ? 64 : 8192 : exactMemberEndpoint && segments[1] === 'posts'
       ? segments[3] === 'reaction' ? 1024 : 262144
       : exactPublicViewEvent ? 4096 : undefined;
     const buf = maxBytes === undefined ? await request.arrayBuffer() : await readBoundedBody(request, maxBytes);

@@ -141,6 +141,13 @@ public class Post {
         touchUpdatedAt(now);
     }
 
+    public void touchForRecipeQuantityUpdate(Instant now) {
+        if (this.status == PostStatus.DELETED) {
+            throw new IllegalStateException("Cannot update a deleted post");
+        }
+        touchUpdatedAt(now);
+    }
+
     public PostVisibilityPolicy.PostView toPolicyView() {
         return new PostVisibilityPolicy.PostView(authorMemberId, visibility, status);
     }

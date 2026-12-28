@@ -149,7 +149,7 @@ public class CatalogSuggestionService {
     public record DecisionResult(
             long id, String status, String approvedValue, String createdTargetId, Instant resolvedAt) {}
 
-    private record Cursor(Instant time, long id) {}
+    public record Cursor(Instant time, long id) {}
 
     private record SuggestionRow(
             long id,
@@ -1007,7 +1007,7 @@ public class CatalogSuggestionService {
         return collapsed;
     }
 
-    static String cleanNote(Object raw, boolean required) {
+    public static String cleanNote(Object raw, boolean required) {
         if (raw == null) {
             if (required) {
                 throw invalidField("note", INVALID_PARAMETER, "Lý do từ chối không được để trống");
@@ -1031,7 +1031,7 @@ public class CatalogSuggestionService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private static boolean containsControlOrFormatOrSurrogate(String s) {
+    public static boolean containsControlOrFormatOrSurrogate(String s) {
         for (int i = 0; i < s.length(); ) {
             int cp = s.codePointAt(i);
             i += Character.charCount(cp);
@@ -1125,7 +1125,7 @@ public class CatalogSuggestionService {
         return s.substring(start, end);
     }
 
-    private static int parseSize(String rawSize) {
+    public static int parseSize(String rawSize) {
         if (rawSize == null) {
             return DEFAULT_PAGE_SIZE;
         }
@@ -1139,13 +1139,13 @@ public class CatalogSuggestionService {
         return size;
     }
 
-    private static String encodeCursor(Instant time, long id) {
+    public static String encodeCursor(Instant time, long id) {
         return Base64.getUrlEncoder()
                 .withoutPadding()
                 .encodeToString((time + "|" + id).getBytes(StandardCharsets.UTF_8));
     }
 
-    private static Cursor decodeCursor(String raw) {
+    public static Cursor decodeCursor(String raw) {
         try {
             if (!raw.matches("[A-Za-z0-9_-]{1,256}")) {
                 throw new IllegalArgumentException();
@@ -1197,7 +1197,7 @@ public class CatalogSuggestionService {
                 rs.getString("normalized_key"));
     }
 
-    private static ErrorResponseException invalidField(String field, String code, String message) {
+    public static ErrorResponseException invalidField(String field, String code, String message) {
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, message);
         pd.setProperty("code", "VALIDATION_FAILED");
         pd.setProperty("errors", List.of(new FieldError(field, code, message)));
@@ -1241,7 +1241,7 @@ public class CatalogSuggestionService {
         return noStoreProblem(HttpStatus.CONFLICT, pd);
     }
 
-    static ErrorResponseException problem(HttpStatus status, String code, String detail) {
+    public static ErrorResponseException problem(HttpStatus status, String code, String detail) {
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(status, detail);
         pd.setProperty("code", code);
         return noStoreProblem(status, pd);

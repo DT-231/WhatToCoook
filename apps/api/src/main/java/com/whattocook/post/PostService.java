@@ -100,6 +100,7 @@ public class PostService {
     private final RecipeValidator recipeValidator;
     private final PostValidator postValidator;
     private final PostRateLimiter rateLimiter;
+    private final QuantitySuggestionService quantitySuggestions;
     private final EntityManager entityManager;
     private final TransactionTemplate txTemplate;
     private final Clock clock;
@@ -115,6 +116,7 @@ public class PostService {
             RecipeValidator recipeValidator,
             PostValidator postValidator,
             PostRateLimiter rateLimiter,
+            QuantitySuggestionService quantitySuggestions,
             EntityManager entityManager,
             PlatformTransactionManager transactionManager,
             Clock clock,
@@ -130,6 +132,7 @@ public class PostService {
         this.recipeValidator = recipeValidator;
         this.postValidator = postValidator;
         this.rateLimiter = rateLimiter;
+        this.quantitySuggestions = quantitySuggestions;
         this.entityManager = entityManager;
         this.txTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -297,9 +300,13 @@ public class PostService {
             boolean removeVideo) {
         Post post = lockOwnedPostOrThrow(memberId, postId, request.version());
         Instant now = clock.instant();
+        Recipe updatedRecipe = null;
+        boolean recipeChanged = false;
         if (removeRecipe) {
-            withdrawLinkedRecipe(post, now);
+            recipeChanged = true;
+            updatedRecipe = withdrawLinkedRecipe(post, now);
         } else if (request.recipe() != null) {
+            recipeChanged = true;
             if (post.getRecipeId() != null) {
                 Recipe existingRecipe = posts.findRecipeByIdForUpdate(post.getRecipeId())
                         .orElseThrow(() -> new IllegalStateException("Linked recipe missing: " + post.getRecipeId()));
@@ -320,6 +327,7 @@ public class PostService {
                 if (existingRecipe.getStatus() != RecipeStatus.APPROVED) {
                     existingRecipe.changeStatus(RecipeStatus.APPROVED, now);
                 }
+                updatedRecipe = existingRecipe;
             } else {
                 String createdRecipeId = persistApprovedCommunityRecipe(memberId, request.recipe(), now);
                 post.attachRecipe(createdRecipeId, now);
@@ -335,6 +343,9 @@ public class PostService {
         // Sửa bài đang hidden tuyệt đối không tự bỏ ẩn (Post.updateContent giữ nguyên status).
         post.updateContent(body, visibility, now);
         flushOrThrowConflict(post);
+        if (recipeChanged) {
+            quantitySuggestions.obsoleteInapplicableAfterRecipeChange(post, updatedRecipe);
+        }
 
         acquireRateLimitOrThrow(memberId, Action.EDIT);
         return loadMemberPostDto(post.getId(), memberId);
@@ -422,15 +433,16 @@ public class PostService {
         return post;
     }
 
-    private void withdrawLinkedRecipe(Post post, Instant now) {
+    private Recipe withdrawLinkedRecipe(Post post, Instant now) {
         if (post.getRecipeId() == null) {
-            return;
+            return null;
         }
         Recipe linked = posts.findRecipeByIdForUpdate(post.getRecipeId())
                 .orElseThrow(() -> new IllegalStateException("Linked recipe missing: " + post.getRecipeId()));
         if (linked.getStatus() != RecipeStatus.WITHDRAWN) {
             linked.changeStatus(RecipeStatus.WITHDRAWN, now);
         }
+        return linked;
     }
 
     private String persistApprovedCommunityRecipe(long memberId, PostRecipeInput input, Instant now) {
