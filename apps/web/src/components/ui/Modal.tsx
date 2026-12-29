@@ -8,6 +8,7 @@ type Props = {
   title: string;
   onClose: () => void;
   closeLabel: string;
+  closeOnBackdropClick?: boolean;
   initialFocusId?: string;
   maxWidthClassName?: string;
   children: ReactNode;
@@ -27,12 +28,14 @@ export function Modal({
   title,
   onClose,
   closeLabel,
+  closeOnBackdropClick = false,
   initialFocusId,
   maxWidthClassName = 'max-w-[580px]',
   children,
 }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const backdropPressRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -63,13 +66,18 @@ export function Modal({
     }
     if (e.key !== 'Tab' || !dialogRef.current) return;
     const focusables = getFocusableElements(dialogRef.current);
-    if (!focusables || focusables.length === 0) return;
+    if (!focusables || focusables.length === 0) {
+      e.preventDefault();
+      return;
+    }
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last?.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
+    if (e.shiftKey) {
+      if (document.activeElement === first || document.activeElement === dialogRef.current) {
+        e.preventDefault();
+        last?.focus();
+      }
+    } else if (document.activeElement === last || document.activeElement === dialogRef.current) {
       e.preventDefault();
       first?.focus();
     }
@@ -77,7 +85,21 @@ export function Modal({
 
   return (
     <div
+      data-testid="modal-backdrop"
       className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4"
+      onMouseDown={(e) => {
+        const isBackdrop = e.target === e.currentTarget;
+        if (isBackdrop) {
+          e.preventDefault();
+        }
+        backdropPressRef.current = closeOnBackdropClick && isBackdrop;
+      }}
+      onClick={(e) => {
+        if (closeOnBackdropClick && backdropPressRef.current && e.target === e.currentTarget) {
+          onClose();
+        }
+        backdropPressRef.current = false;
+      }}
       onKeyDown={handleKeyDown}
     >
       <div
@@ -85,7 +107,8 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`flex max-h-[90vh] w-full ${maxWidthClassName} flex-col gap-4 overflow-y-auto rounded-nb border-3 border-black bg-white p-5 shadow-nb-lg md:p-7`}
+        tabIndex={-1}
+        className={`flex max-h-[90vh] w-full ${maxWidthClassName} flex-col gap-4 overflow-y-auto rounded-nb border-3 border-black bg-white p-5 shadow-nb-lg focus:outline-none md:p-7`}
       >
         <div className="flex items-start justify-between gap-3">
           <h2

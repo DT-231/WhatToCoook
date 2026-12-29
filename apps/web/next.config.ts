@@ -80,6 +80,7 @@ const config: NextConfig = {
       { source: '/:locale/forgot-password', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },
       { source: '/:locale/account', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },
       { source: '/:locale/suggestions', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },
+      { source: '/:locale/suggestions/:path*', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },
       { source: '/:locale/my-posts', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },
       { source: '/:locale/members/:path*', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },
       { source: '/:locale/posts/new', headers: MEMBER_NOINDEX_NOSTORE_HEADERS },

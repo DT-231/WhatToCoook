@@ -334,6 +334,16 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
                   >
                     {m.nav.mySuggestions}
                   </Link>
+                  <Link
+                    href={`/${locale}/suggestions/incoming`}
+                    role="menuitem"
+                    tabIndex={-1}
+                    data-testid="header-member-incoming-suggestions"
+                    onClick={() => closeAccountMenu(false)}
+                    className="inline-flex min-h-11 items-center rounded-nb px-3 py-2 font-mono text-xs font-bold text-black no-underline hover:bg-yellow focus-visible:bg-yellow"
+                  >
+                    {m.nav.incomingSuggestions}
+                  </Link>
                 </div>
               )}
             </div>
@@ -445,6 +455,14 @@ export function Header({ locale, m }: { locale: Locale; m: Messages }) {
                   className="inline-flex min-h-11 items-center rounded-nb border-3 border-black bg-white px-3 py-2 font-mono text-sm font-bold text-black no-underline"
                 >
                   {m.nav.mySuggestions}
+                </Link>
+                <Link
+                  href={`/${locale}/suggestions/incoming`}
+                  onClick={closeMenu}
+                  data-testid="mobile-header-member-incoming-suggestions"
+                  className="inline-flex min-h-11 items-center rounded-nb border-3 border-black bg-white px-3 py-2 font-mono text-sm font-bold text-black no-underline"
+                >
+                  {m.nav.incomingSuggestions}
                 </Link>
                 {logoutError && (
                   <MemberStatusBanner
