@@ -219,13 +219,22 @@ export function MyPostsClient({ locale, m, member }: Props) {
           </div>
         </div>
 
-        <Link
-          href={`/${locale}/posts/new`}
-          data-testid="my-posts-create-btn"
-          className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-orange px-5 py-2.5 font-mono text-[13px] font-bold text-black no-underline shadow-nb transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb-hover motion-safe:hover:[transform:translate(-2px,-2px)] motion-reduce:transition-none"
-        >
-          {mp.createButton}
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href={`/${locale}/suggestions/incoming`}
+            data-testid="my-posts-incoming-suggestions"
+            className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-white px-4 py-2.5 font-mono text-[13px] font-bold text-black no-underline shadow-nb-sm hover:bg-yellow"
+          >
+            {m.nav.incomingSuggestions}
+          </Link>
+          <Link
+            href={`/${locale}/posts/new`}
+            data-testid="my-posts-create-btn"
+            className="inline-flex min-h-11 items-center justify-center rounded-nb border-3 border-black bg-orange px-5 py-2.5 font-mono text-[13px] font-bold text-black no-underline shadow-nb transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:shadow-nb-hover motion-safe:hover:[transform:translate(-2px,-2px)] motion-reduce:transition-none"
+          >
+            {mp.createButton}
+          </Link>
+        </div>
       </Card>
 
       {loadingInitial ? (

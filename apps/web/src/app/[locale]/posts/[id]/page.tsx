@@ -6,6 +6,7 @@ import { MemberPostDetailClient } from '@/components/posts/MemberPostDetailClien
 import { PostDetailView } from '@/components/posts/PostDetailView';
 import { getMessages, isLocale, type Locale } from '@/lib/i18n';
 import { checkServerMemberPostAccess, loadPublicPostResult } from '@/lib/posts/serverApi';
+import { loadPublicCatalogSafe } from '@/lib/posts/serverGate';
 import { buildPublicPostMetadata, buildPostShareUrl } from '@/lib/posts/metadata';
 
 export const dynamic = 'force-dynamic';
@@ -59,12 +60,17 @@ export default async function PostDetailPage({ params }: PageProps) {
   const publicLookup = await loadPublicPostCached(id);
   if (publicLookup.kind === 'ok') {
     const { post } = publicLookup;
+    const [initialComments, catalog] = await Promise.all([
+      loadPublicComments(post.id),
+      post.recipe ? loadPublicCatalogSafe() : Promise.resolve(null),
+    ]);
     return (
       <PostDetailView
         shareUrl={buildPostShareUrl(post, locale)}
         locale={locale}
         m={m}
-        initialComments={await loadPublicComments(post.id)}
+        initialComments={initialComments}
+        catalogUnits={catalog?.units ?? []}
         postId={post.id}
         authorId={post.authorId}
         authorDisplayName={post.authorDisplayName}

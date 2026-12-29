@@ -126,6 +126,7 @@ test('guest Q06, picker & account entrypoints, client validation, and 401/404/42
     const menu = page.getByRole('menu');
     const accountItem = page.getByTestId('header-menu-account');
     const suggestionsItem = page.getByTestId('header-member-suggestions');
+    const incomingItem = page.getByTestId('header-member-incoming-suggestions');
 
     await toggle.focus();
     await toggle.press('Enter');
@@ -133,7 +134,7 @@ test('guest Q06, picker & account entrypoints, client validation, and 401/404/42
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
       'header-menu-account',
     );
-    for (const el of [toggle, accountItem, suggestionsItem]) {
+    for (const el of [toggle, accountItem, suggestionsItem, incomingItem]) {
       const box = await el.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.width).toBeGreaterThanOrEqual(44);
@@ -146,22 +147,26 @@ test('guest Q06, picker & account entrypoints, client validation, and 401/404/42
     );
     await suggestionsItem.press('ArrowDown');
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
+      'header-member-incoming-suggestions',
+    );
+    await incomingItem.press('ArrowDown');
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
       'header-menu-account',
     );
     await accountItem.press('ArrowUp');
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
-      'header-member-suggestions',
+      'header-member-incoming-suggestions',
     );
-    await suggestionsItem.press('Home');
+    await incomingItem.press('Home');
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
       'header-menu-account',
     );
     await accountItem.press('End');
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
-      'header-member-suggestions',
+      'header-member-incoming-suggestions',
     );
 
-    await suggestionsItem.press('Escape');
+    await incomingItem.press('Escape');
     await expect(menu).toHaveCount(0);
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
       'header-account-menu-toggle',

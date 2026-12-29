@@ -197,6 +197,98 @@ const mockSuggestions = new Map();
 const ingredientVersions = new Map(BASE_INGREDIENTS.map((i) => [i.id, 0]));
 const unitVersions = new Map(BASE_UNITS.map((u) => [u.id, 0]));
 
+let qtySuggestionNextId = 1;
+let qtySuggestionClockMs = Date.UTC(2026, 11, 29, 8, 0, 0);
+const mockQuantitySuggestions = new Map();
+
+function resetMockQuantitySuggestions() {
+  qtySuggestionNextId = 1;
+  qtySuggestionClockMs = Date.UTC(2026, 11, 29, 8, 0, 0);
+  mockQuantitySuggestions.clear();
+}
+
+function toQuantityCatalogRef(item) {
+  return item ? { id: item.id, nameVi: item.name.vi, nameEn: item.name.en } : null;
+}
+
+function toMockMyQuantityDto(row, viewerMemberId) {
+  const post = mockPosts.get(row.postId);
+  const postAvailable = Boolean(
+    post &&
+      post.status === 'published' &&
+      (post.visibility === 'public' ||
+        post.authorMemberId === viewerMemberId ||
+        (post.visibility === 'friends' && isMutualFriends(viewerMemberId, post.authorMemberId))),
+  );
+  const recipeTitle = postAvailable && post?.recipe && !post.recipeWithdrawn ? post.recipe.title : null;
+  const ing = INGREDIENTS.find((i) => i.id === row.ingredientId) ?? { id: row.ingredientId, name: { vi: row.ingredientId, en: row.ingredientId } };
+  const baseUnit = row.baseUnitId ? UNITS.find((u) => u.id === row.baseUnitId) : null;
+  const propUnit = row.proposedUnitId ? UNITS.find((u) => u.id === row.proposedUnitId) : null;
+  return {
+    id: row.id,
+    postId: row.postId,
+    recipeTitle,
+    ingredient: toQuantityCatalogRef(ing),
+    base: { amountText: row.baseAmountText, unit: toQuantityCatalogRef(baseUnit), servings: row.baseServings },
+    proposed: { amountText: row.proposedAmountText, unit: toQuantityCatalogRef(propUnit) },
+    status: row.status,
+    decisionNote: row.status === 'rejected' ? row.decisionNote : null,
+    createdAt: row.createdAt,
+    resolvedAt: row.resolvedAt,
+    postAvailable,
+  };
+}
+
+function isQuantityRowApplicable(post, row) {
+  if (!post || post.status === 'deleted' || !post.recipe || post.recipeWithdrawn) return false;
+  if (post.recipe.id !== row.recipeId || post.recipe.servings !== row.baseServings) return false;
+  const line = post.recipe.ingredients.find((l) => l.position === row.linePosition);
+  if (!line) return false;
+  return (
+    line.ingredient.id === row.ingredientId &&
+    line.amountText === row.baseAmountText &&
+    (line.unit?.id ?? null) === row.baseUnitId
+  );
+}
+
+function buildQuantityCurrentTarget(post, position) {
+  if (!post || !post.recipe || post.recipeWithdrawn) return null;
+  const line = post.recipe.ingredients.find((l) => l.position === position);
+  if (!line) return null;
+  return {
+    position: line.position,
+    ingredient: toQuantityCatalogRef(line.ingredient),
+    amountText: line.amountText,
+    unit: toQuantityCatalogRef(line.unit),
+    servings: post.recipe.servings,
+  };
+}
+
+function toMockIncomingQuantityDto(row) {
+  const post = mockPosts.get(row.postId);
+  const postHidden = Boolean(post && post.status === 'hidden');
+  const recipeTitle = !postHidden && post?.recipe && !post.recipeWithdrawn ? post.recipe.title : null;
+  const ing = INGREDIENTS.find((i) => i.id === row.ingredientId) ?? { id: row.ingredientId, name: { vi: row.ingredientId, en: row.ingredientId } };
+  const baseUnit = row.baseUnitId ? UNITS.find((u) => u.id === row.baseUnitId) : null;
+  const propUnit = row.proposedUnitId ? UNITS.find((u) => u.id === row.proposedUnitId) : null;
+  const acc = row.submitterMemberId ? findAccountById(row.submitterMemberId) : null;
+  return {
+    id: row.id,
+    postId: row.postId,
+    postHidden,
+    recipeTitle,
+    linePosition: row.linePosition,
+    ingredient: toQuantityCatalogRef(ing),
+    base: { amountText: row.baseAmountText, unit: toQuantityCatalogRef(baseUnit), servings: row.baseServings },
+    proposed: { amountText: row.proposedAmountText, unit: toQuantityCatalogRef(propUnit) },
+    status: row.status,
+    decisionNote: row.status === 'rejected' ? row.decisionNote : null,
+    createdAt: row.createdAt,
+    resolvedAt: row.resolvedAt,
+    submitter: { id: row.submitterMemberId, displayName: acc ? acc.displayName : null },
+  };
+}
+
 function resetMockSuggestions() {
   suggestionNextId = 1;
   suggestionClockMs = Date.UTC(2026, 11, 28, 8, 0, 0);
@@ -317,6 +409,7 @@ function resetMockMembers() {
   memberOutbox.length = 0;
   resetMockPosts();
   resetMockSuggestions();
+  resetMockQuantitySuggestions();
 }
 
 function isMutualFriends(idA, idB) {
@@ -972,6 +1065,65 @@ const apiServer = http.createServer(async (req, res) => {
   if (method === 'POST' && url.pathname === '/__e2e/reset-suggestions') {
     resetMockSuggestions();
     return sendJson(res, 200, { ok: true });
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/reset-quantity-suggestions') {
+    resetMockQuantitySuggestions();
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/seed-quantity-suggestion') {
+    const body = await readJsonBody(req);
+    const post = mockPosts.get(Number(body?.postId));
+    if (!post || !post.recipe) return sendJson(res, 404, { code: 'POST_NOT_FOUND' });
+    const acc = body?.authorEmail ? memberAccounts.get(String(body.authorEmail).trim().toLowerCase()) : null;
+    const pos = Number.isInteger(body?.linePosition) ? body.linePosition : 0;
+    const line = post.recipe.ingredients.find((l) => l.position === pos) ?? post.recipe.ingredients[0];
+    qtySuggestionClockMs += 1000;
+    const nowIso = body?.createdAt ?? new Date(qtySuggestionClockMs).toISOString();
+    const id = qtySuggestionNextId++;
+    const row = {
+      id,
+      submitterMemberId: acc ? acc.id : (body?.submitterMemberId ?? null),
+      postId: post.id,
+      recipeId: post.recipe.id,
+      linePosition: line.position,
+      ingredientId: body?.ingredientId ?? line.ingredient.id,
+      baseAmountText: body?.baseAmountText ?? line.amountText,
+      baseUnitId: body?.baseUnitId !== undefined ? body.baseUnitId : (line.unit?.id ?? null),
+      baseServings: body?.baseServings ?? post.recipe.servings,
+      proposedAmountText: String(body?.proposedAmountText ?? '3'),
+      proposedUnitId: body?.proposedUnitId !== undefined ? body.proposedUnitId : (line.unit?.id ?? null),
+      status: body?.status ?? 'open',
+      decisionNote: body?.decisionNote ?? null,
+      createdAt: nowIso,
+      resolvedAt: body?.resolvedAt ?? null,
+    };
+    mockQuantitySuggestions.set(id, row);
+    return sendJson(res, 201, toMockIncomingQuantityDto(row));
+  }
+
+  if (method === 'POST' && url.pathname === '/__e2e/mutate-post-recipe') {
+    const body = await readJsonBody(req);
+    const post = mockPosts.get(Number(body?.id));
+    if (!post) return sendJson(res, 404, { code: 'NOT_FOUND' });
+    if (body?.status) post.status = body.status;
+    if (typeof body?.recipeWithdrawn === 'boolean') post.recipeWithdrawn = body.recipeWithdrawn;
+    if (post.recipe) {
+      if (typeof body?.servings === 'number') post.recipe.servings = body.servings;
+      if (Array.isArray(body?.ingredients)) {
+        post.recipe.ingredients = body.ingredients.map((l, idx) => ({
+          position: Number.isInteger(l.position) ? l.position : idx,
+          ingredient: byId.get(l.ingredientId) ?? { id: l.ingredientId, name: { vi: l.ingredientId, en: l.ingredientId } },
+          amountText: String(l.amountText),
+          unit: l.unitId ? UNITS.find((u) => u.id === l.unitId) ?? null : null,
+          role: l.role === 'secondary' ? 'secondary' : 'main',
+          optional: Boolean(l.optional),
+        }));
+      }
+    }
+    post.version += 1;
+    return sendJson(res, 200, toMockMemberPostDto(post, post.authorMemberId));
   }
 
   if (method === 'POST' && url.pathname === '/__e2e/seed-suggestion') {
@@ -1846,6 +1998,172 @@ const apiServer = http.createServer(async (req, res) => {
       createdAt: new Date(suggestionClockMs).toISOString(),
     });
     return sendJson(res, 201, { id, status: 'open', kind });
+  }
+
+  // MOCK T40c/T40d: /api/member/posts/{id}/quantity-suggestions & /api/member/quantity-suggestions*
+  const qtySubmitMatch = /^\/api\/member\/posts\/([1-9]\d*)\/quantity-suggestions$/.exec(url.pathname);
+  if (qtySubmitMatch && method === 'POST') {
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) return sendJson(res, 401, { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' }, 'application/problem+json; charset=utf-8');
+    if (!requireMockMemberCsrf(req, res)) return;
+    const post = mockPosts.get(Number(qtySubmitMatch[1]));
+    if (!post || post.status === 'deleted') return sendJson(res, 404, { status: 404, code: 'NOT_FOUND', detail: 'Not found' }, 'application/problem+json; charset=utf-8');
+    const isAuthor = post.authorMemberId === authed.acc.id;
+    const mutual = isMutualFriends(authed.acc.id, post.authorMemberId);
+    if ((post.status === 'hidden' && !isAuthor) || (post.visibility === 'private' && !isAuthor) || (post.visibility === 'friends' && !isAuthor && !mutual)) {
+      return sendJson(res, 404, { status: 404, code: 'NOT_FOUND', detail: 'Not found' }, 'application/problem+json; charset=utf-8');
+    }
+    if (post.visibility !== 'public') return sendJson(res, 400, { status: 400, code: 'RECIPE_NOT_PUBLIC', detail: 'Not public' }, 'application/problem+json; charset=utf-8');
+    if (!post.recipe || post.recipeWithdrawn) return sendJson(res, 400, { status: 400, code: 'TARGET_NOT_FOUND', detail: 'No recipe' }, 'application/problem+json; charset=utf-8');
+    if (isAuthor) return sendJson(res, 400, { status: 400, code: 'CANNOT_SUGGEST_OWN', detail: 'Own post' }, 'application/problem+json; charset=utf-8');
+
+    const body = await readJsonBody(req);
+    const allowed = new Set(['position', 'ingredientId', 'baseAmountText', 'baseUnitId', 'servings', 'amountText', 'unitId']);
+    if (!body || Object.keys(body).some((k) => !allowed.has(k)) || !Number.isInteger(body.position) || body.position < 0 || !Number.isInteger(body.servings) || body.servings <= 0) {
+      return sendJson(res, 400, { status: 400, code: 'VALIDATION_FAILED', errors: [{ field: 'body', code: 'INVALID_PARAMETER', message: 'Invalid body' }] }, 'application/problem+json; charset=utf-8');
+    }
+    const targetLine = post.recipe.ingredients.find((l) => l.position === body.position);
+    if (!targetLine) return sendJson(res, 400, { status: 400, code: 'TARGET_NOT_FOUND', detail: 'Target line not found' }, 'application/problem+json; charset=utf-8');
+    const matchesBase = post.recipe.servings === body.servings && targetLine.ingredient.id === body.ingredientId && targetLine.amountText === body.baseAmountText && (targetLine.unit?.id ?? null) === (body.baseUnitId ?? null);
+    if (!matchesBase) {
+      return sendJson(res, 409, { status: 409, code: 'STALE', detail: 'Stale recipe', current: buildQuantityCurrentTarget(post, body.position) }, 'application/problem+json; charset=utf-8');
+    }
+    const collapsedAmount = String(body.amountText ?? '').normalize('NFC').trim().replace(/\s+/gu, ' ');
+    if (!collapsedAmount) return sendJson(res, 400, { status: 400, code: 'VALIDATION_FAILED', errors: [{ field: 'amountText', code: 'REQUIRED', message: 'Định lượng không được để trống' }] }, 'application/problem+json; charset=utf-8');
+    if (Array.from(collapsedAmount).length > 100) return sendJson(res, 400, { status: 400, code: 'VALIDATION_FAILED', errors: [{ field: 'amountText', code: 'TOO_LONG', message: 'Định lượng vượt quá 100 ký tự' }] }, 'application/problem+json; charset=utf-8');
+    if (/^[+-]?\d+(?:\.\d+)?$/.test(collapsedAmount) && Number(collapsedAmount) <= 0) {
+      return sendJson(res, 400, { status: 400, code: 'VALIDATION_FAILED', errors: [{ field: 'amountText', code: 'INVALID_QUANTITY', message: 'Định lượng dạng số phải lớn hơn 0' }] }, 'application/problem+json; charset=utf-8');
+    }
+    const unitId = body.unitId ?? null;
+    if (unitId !== null && !UNITS.some((u) => u.id === unitId)) {
+      return sendJson(res, 400, { status: 400, code: 'VALIDATION_FAILED', errors: [{ field: 'unitId', code: 'UNKNOWN_UNIT', message: 'Đơn vị không tồn tại' }] }, 'application/problem+json; charset=utf-8');
+    }
+    if (collapsedAmount === targetLine.amountText && unitId === (targetLine.unit?.id ?? null)) {
+      return sendJson(res, 400, { status: 400, code: 'NO_CHANGE', detail: 'No change' }, 'application/problem+json; charset=utf-8');
+    }
+    const existing = [...mockQuantitySuggestions.values()].find((s) => s.submitterMemberId === authed.acc.id && s.postId === post.id && s.linePosition === body.position && s.status === 'open');
+    if (existing) {
+      if (existing.proposedAmountText === collapsedAmount && existing.proposedUnitId === unitId) {
+        return sendJson(res, 200, { id: existing.id, status: 'open' });
+      }
+      const existingUnit = existing.proposedUnitId ? UNITS.find((u) => u.id === existing.proposedUnitId) : null;
+      return sendJson(res, 409, { status: 409, code: 'ALREADY_OPEN', openSuggestion: { id: existing.id, amountText: existing.proposedAmountText, unit: toQuantityCatalogRef(existingUnit), status: 'open' } }, 'application/problem+json; charset=utf-8');
+    }
+    qtySuggestionClockMs += 1000;
+    const id = qtySuggestionNextId++;
+    mockQuantitySuggestions.set(id, {
+      id,
+      submitterMemberId: authed.acc.id,
+      postId: post.id,
+      recipeId: post.recipe.id,
+      linePosition: targetLine.position,
+      ingredientId: targetLine.ingredient.id,
+      baseAmountText: targetLine.amountText,
+      baseUnitId: targetLine.unit?.id ?? null,
+      baseServings: post.recipe.servings,
+      proposedAmountText: collapsedAmount,
+      proposedUnitId: unitId,
+      status: 'open',
+      decisionNote: null,
+      createdAt: new Date(qtySuggestionClockMs).toISOString(),
+      resolvedAt: null,
+    });
+    return sendJson(res, 201, { id, status: 'open' });
+  }
+
+  if (url.pathname === '/api/member/quantity-suggestions' && method === 'GET') {
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) return sendJson(res, 401, { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' }, 'application/problem+json; charset=utf-8');
+    const items = [...mockQuantitySuggestions.values()].filter((r) => r.submitterMemberId === authed.acc.id);
+    return sendJson(res, 200, paginateMockFeed(items, url, (r) => toMockMyQuantityDto(r, authed.acc.id)));
+  }
+
+  if (url.pathname === '/api/member/quantity-suggestions/incoming' && method === 'GET') {
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) return sendJson(res, 401, { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' }, 'application/problem+json; charset=utf-8');
+    const st = url.searchParams.get('status') ?? 'open';
+    const filtered = [...mockQuantitySuggestions.values()]
+      .filter((r) => {
+        const post = mockPosts.get(r.postId);
+        return post && post.status !== 'deleted' && post.authorMemberId === authed.acc.id && r.status === st;
+      })
+      .sort((a, b) => st === 'open' ? (a.createdAt.localeCompare(b.createdAt) || a.id - b.id) : (b.createdAt.localeCompare(a.createdAt) || b.id - a.id));
+    const size = Math.min(50, Math.max(1, Number.parseInt(url.searchParams.get('size') ?? '20', 10) || 20));
+    const cursor = url.searchParams.get('cursor');
+    let startIdx = 0;
+    if (cursor) {
+      let cid = null;
+      try { cid = Number.parseInt(Buffer.from(cursor, 'base64url').toString('utf8').split(':')[1] ?? '', 10); } catch { cid = null; }
+      const idx = cid ? filtered.findIndex((x) => x.id === cid) : -1;
+      startIdx = idx >= 0 ? idx + 1 : filtered.length;
+    }
+    const slice = filtered.slice(startIdx, startIdx + size);
+    const hasMore = startIdx + size < filtered.length;
+    const last = slice[slice.length - 1];
+    const nextCursor = hasMore && last ? Buffer.from(`${Date.parse(last.createdAt)}:${last.id}`, 'utf8').toString('base64url') : null;
+    return sendJson(res, 200, { items: slice.map(toMockIncomingQuantityDto), nextCursor, hasMore });
+  }
+
+  const incomingQtyMatch = /^\/api\/member\/quantity-suggestions\/incoming\/([1-9]\d*)(?:\/(decision))?$/.exec(url.pathname);
+  if (incomingQtyMatch) {
+    const authed = getAuthenticatedMockMember(req);
+    if (!authed) return sendJson(res, 401, { status: 401, code: 'UNAUTHORIZED', detail: 'Unauthorized' }, 'application/problem+json; charset=utf-8');
+    const row = mockQuantitySuggestions.get(Number(incomingQtyMatch[1]));
+    const post = row ? mockPosts.get(row.postId) : null;
+    if (!row || !post || post.status === 'deleted' || post.authorMemberId !== authed.acc.id) {
+      return sendJson(res, 404, { status: 404, code: 'NOT_FOUND', detail: 'Not found' }, 'application/problem+json; charset=utf-8');
+    }
+    if (method === 'GET' && !incomingQtyMatch[2]) {
+      const postHidden = post.status === 'hidden';
+      const current = postHidden ? null : buildQuantityCurrentTarget(post, row.linePosition);
+      const applicable = isQuantityRowApplicable(post, row);
+      return sendJson(res, 200, { ...toMockIncomingQuantityDto(row), current, applicable });
+    }
+    if (method === 'POST' && incomingQtyMatch[2] === 'decision') {
+      if (!requireMockMemberCsrf(req, res)) return;
+      const input = await readJsonBody(req);
+      if (!input || (input.decision !== 'accept' && input.decision !== 'reject') || Object.keys(input).some((k) => k !== 'decision' && k !== 'note')) {
+        return sendJson(res, 400, { status: 400, code: 'VALIDATION_FAILED', detail: 'Invalid decision' }, 'application/problem+json; charset=utf-8');
+      }
+      if (input.decision === 'accept' && input.note != null) {
+        return sendJson(res, 400, { status: 400, code: 'VALIDATION_FAILED', detail: 'Accept must not include note' }, 'application/problem+json; charset=utf-8');
+      }
+      if (input.decision === 'reject' && input.note != null && (typeof input.note !== 'string' || Array.from(input.note.trim()).length > 500 || input.note.includes('<') || input.note.includes('>'))) {
+        return sendJson(res, 400, { status: 400, code: 'VALIDATION_FAILED', errors: [{ field: 'note', code: 'INVALID_PARAMETER', message: 'Ghi chú không hợp lệ' }] }, 'application/problem+json; charset=utf-8');
+      }
+      if (row.status !== 'open') {
+        return sendJson(res, 409, { status: 409, code: 'ALREADY_DECIDED', currentDecision: { status: row.status, decisionNote: row.decisionNote, resolvedAt: row.resolvedAt } }, 'application/problem+json; charset=utf-8');
+      }
+      if (input.decision === 'reject') {
+        row.status = 'rejected';
+        row.decisionNote = typeof input.note === 'string' && input.note.trim() ? input.note.trim() : null;
+        row.resolvedAt = new Date().toISOString();
+        return sendJson(res, 200, { id: row.id, status: 'rejected', decisionNote: row.decisionNote, resolvedAt: row.resolvedAt });
+      }
+      if (post.status === 'hidden') {
+        return sendJson(res, 409, { status: 409, code: 'POST_HIDDEN', detail: 'Post is hidden' }, 'application/problem+json; charset=utf-8');
+      }
+      if (!isQuantityRowApplicable(post, row)) {
+        row.status = 'obsolete';
+        row.resolvedAt = new Date().toISOString();
+        return sendJson(res, 409, { status: 409, code: 'STALE', current: buildQuantityCurrentTarget(post, row.linePosition) }, 'application/problem+json; charset=utf-8');
+      }
+      const line = post.recipe.ingredients.find((l) => l.position === row.linePosition);
+      line.amountText = row.proposedAmountText;
+      line.unit = row.proposedUnitId ? UNITS.find((u) => u.id === row.proposedUnitId) ?? null : null;
+      post.version += 1;
+      post.updatedAt = new Date().toISOString();
+      row.status = 'accepted';
+      row.resolvedAt = new Date().toISOString();
+      for (const other of mockQuantitySuggestions.values()) {
+        if (other.id !== row.id && other.postId === row.postId && other.linePosition === row.linePosition && other.status === 'open') {
+          const same = other.proposedAmountText === row.proposedAmountText && other.proposedUnitId === row.proposedUnitId;
+          other.status = same ? 'accepted' : 'obsolete';
+          other.resolvedAt = row.resolvedAt;
+        }
+      }
+      return sendJson(res, 200, { id: row.id, status: 'accepted', decisionNote: null, resolvedAt: row.resolvedAt });
+    }
   }
 
   // MOCK T35: /api/public/feed, /api/member/feed, /api/public/members/{id}*, /api/member/members/{id}*

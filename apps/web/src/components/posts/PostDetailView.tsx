@@ -4,18 +4,18 @@ import { Comments } from '@/components/community/Comments';
 import type { CommentPage } from '@/lib/community/types';
 
 import Link from 'next/link';
-import { ShareButton } from './ShareButton';
-import { ReactionBar } from '@/components/community/ReactionBar';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { FollowButton } from '@/components/community/FollowButton';
 import { useMemberSession } from '@/components/member/MemberSessionProvider';
 import { IngredientTable } from '@/components/recipe/IngredientTable';
 import { SourceNote } from '@/components/recipe/SourceNote';
 import { StepList } from '@/components/recipe/StepList';
+import { QuantitySuggestionModal } from '@/components/suggestions/QuantitySuggestionModal';
 import { Card } from '@/components/ui/Card';
 import { Toast } from '@/components/ui/Toast';
 import { formatMessage, type Locale, type Messages } from '@/lib/i18n';
+import type { CatalogRef } from '@/lib/kitchen/catalog';
 import { formatMemberErrorMessage, MemberApiError } from '@/lib/member/client';
 import { deleteMemberPost, getMemberPost, updateMemberPost } from '@/lib/posts/client';
 import type { MemberPostDto, PostVideoDto, PostVisibility } from '@/lib/posts/types';
@@ -24,7 +24,10 @@ import {
   pickLocalizedName,
   resolveRecipeContentLocale,
   type PublicRecipeDetail,
+  type RecipeIngredientLine,
 } from '@/lib/recipe/detail';
+import { ShareButton } from './ShareButton';
+import { ReactionBar } from '@/components/community/ReactionBar';
 import {
   ChangeVisibilityModal,
   DeletePostModal,
@@ -39,12 +42,14 @@ export function PostOwnerActionsBar({
   m,
   postId,
   initialOwnerPost,
+  skipFetch = false,
   onUpdated,
 }: {
   locale: Locale;
   m: Messages;
   postId: number;
   initialOwnerPost?: MemberPostDto;
+  skipFetch?: boolean;
   onUpdated?: (updated: MemberPostDto) => void;
 }) {
   const router = useRouter();
@@ -67,7 +72,7 @@ export function PostOwnerActionsBar({
   const inFlightRef = useRef(false);
 
   useEffect(() => {
-    if (initialOwnerPost?.isAuthor || !member) {
+    if (skipFetch || initialOwnerPost?.isAuthor || !member) {
       return;
     }
     let cancelled = false;
@@ -83,7 +88,7 @@ export function PostOwnerActionsBar({
     return () => {
       cancelled = true;
     };
-  }, [initialOwnerPost, member, postId, locale]);
+  }, [skipFetch, initialOwnerPost, member, postId, locale]);
 
   useEffect(() => {
     if (!toast) return;
@@ -238,6 +243,7 @@ export function PostDetailView({
   onOwnerUpdated,
   initialComments,
   shareUrl,
+  catalogUnits = [],
 }: {
   shareUrl?: string;
   initialComments?: CommentPage | null;
@@ -255,12 +261,59 @@ export function PostDetailView({
   backLabel: string;
   ownerPost?: MemberPostDto;
   onOwnerUpdated?: (updated: MemberPostDto) => void;
+  catalogUnits?: readonly CatalogRef[];
 }) {
+  const pathname = usePathname() ?? `/${locale}/posts/${postId}`;
+  const { member } = useMemberSession();
   const pd = m.posts.detail;
   const authorName = authorDisplayName?.trim() || pd.authorFallback;
   const authorInitial = Array.from(authorName)[0]?.toUpperCase() || '?';
   const contentLocale = recipe ? resolveRecipeContentLocale(recipe.language, locale) : locale;
   const cuisineLabel = recipe ? pickLocalizedName(recipe.cuisine, locale) : null;
+
+  const [fetchedViewerPost, setFetchedViewerPost] = useState<MemberPostDto | null>(null);
+  const [viewerSessionExpired, setViewerSessionExpired] = useState(false);
+  const [suggestLine, setSuggestLine] = useState<RecipeIngredientLine | null>(null);
+  const [suggestNextPath, setSuggestNextPath] = useState(pathname);
+
+  useEffect(() => {
+    if (ownerPost || !member) {
+      return;
+    }
+    let cancelled = false;
+    void getMemberPost(postId, locale)
+      .then((res) => {
+        if (!cancelled) {
+          setFetchedViewerPost(res);
+          setViewerSessionExpired(false);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setFetchedViewerPost(null);
+          if (err instanceof MemberApiError && err.status === 401) {
+            setViewerSessionExpired(true);
+          }
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ownerPost, member, postId, locale]);
+
+  const effectivePost = ownerPost ?? fetchedViewerPost;
+  const canSuggestQuantity = Boolean(
+    recipe &&
+      visibility === 'public' &&
+      (!ownerPost || ownerPost.status === 'published') &&
+      (!member ||
+        viewerSessionExpired ||
+        (effectivePost !== null &&
+          !effectivePost.isAuthor &&
+          effectivePost.status === 'published' &&
+          effectivePost.visibility === 'public' &&
+          effectivePost.recipe !== null)),
+  );
 
   return (
     <article
@@ -280,8 +333,14 @@ export function PostDetailView({
           locale={locale}
           m={m}
           postId={postId}
-          initialOwnerPost={ownerPost}
-          onUpdated={onOwnerUpdated}
+          initialOwnerPost={effectivePost ?? undefined}
+          skipFetch={Boolean(!ownerPost && member && !fetchedViewerPost && !viewerSessionExpired)}
+          onUpdated={(updated) => {
+            if (!ownerPost) {
+              setFetchedViewerPost(updated);
+            }
+            onOwnerUpdated?.(updated);
+          }}
         />
       </nav>
 
@@ -391,6 +450,16 @@ export function PostDetailView({
                   m={m}
                   ingredients={recipe.ingredients}
                   missingIdSet={null}
+                  onSuggestLine={
+                    canSuggestQuantity
+                      ? (line) => {
+                          const search =
+                            typeof window !== 'undefined' ? window.location.search : '';
+                          setSuggestNextPath(`${pathname}${search}`);
+                          setSuggestLine(line);
+                        }
+                      : undefined
+                  }
                 />
               </div>
               <div className="flex flex-col gap-5 lg:col-span-6">
@@ -412,6 +481,23 @@ export function PostDetailView({
         )}
       </Card>
       <Comments key={postId} postId={postId} locale={locale} m={m} initial={initialComments} />
+      {recipe && (
+        <QuantitySuggestionModal
+          open={suggestLine !== null}
+          postId={postId}
+          recipeTitle={recipe.title}
+          contentLocale={contentLocale}
+          locale={locale}
+          m={m}
+          member={member}
+          forceGuestPrompt={viewerSessionExpired}
+          servings={recipe.servings}
+          line={suggestLine}
+          catalogUnits={catalogUnits}
+          nextPath={suggestNextPath}
+          onClose={() => setSuggestLine(null)}
+        />
+      )}
     </article>
   );
 }

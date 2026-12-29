@@ -38,6 +38,8 @@ export default async function SuggestionsPage({
   const rawIngredient = Array.isArray(rawSearch.ingredient)
     ? rawSearch.ingredient[0]
     : rawSearch.ingredient;
+  const rawTab = Array.isArray(rawSearch.tab) ? rawSearch.tab[0] : rawSearch.tab;
+  const initialListTab = rawTab === 'quantity' ? 'quantity' : 'catalog';
   const initialIngredientName = sanitizeIngredientPrefill(rawIngredient);
 
   const [session, catalog] = await Promise.all([
@@ -63,6 +65,7 @@ export default async function SuggestionsPage({
       member={session.status === 'authenticated' ? session.member : null}
       catalog={catalog}
       initialIngredientName={initialIngredientName}
+      initialListTab={initialListTab}
     />
   );
 }

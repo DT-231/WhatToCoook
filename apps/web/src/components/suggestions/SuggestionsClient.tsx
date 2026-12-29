@@ -17,6 +17,14 @@ import { MemberApiError } from '@/lib/member/client';
 import type { MemberProfile } from '@/lib/member/types';
 import { pickLocalizedName } from '@/lib/recipe/detail';
 import {
+  MyQuantitySuggestionsTab,
+  type QuantityListAlert,
+} from '@/components/suggestions/MyQuantitySuggestionsTab';
+import {
+  listMyQuantitySuggestions,
+  type MyQuantitySuggestionItem,
+} from '@/lib/suggestions/quantity';
+import {
   MAX_INGREDIENT_SUGGESTION_LENGTH,
   codePointLength,
   collapseWhitespaceNfc,
@@ -37,6 +45,7 @@ type Props = {
   member: MemberProfile | null;
   catalog: PublicCatalog | null;
   initialIngredientName?: string;
+  initialListTab?: 'catalog' | 'quantity';
 };
 
 type FormAlert = {
@@ -103,11 +112,11 @@ function SuggestionAlertBox({
   );
 }
 
-function mergeDeduplicatedSuggestions(
-  existing: readonly MemberSuggestionItem[],
-  incoming: readonly MemberSuggestionItem[],
-): MemberSuggestionItem[] {
-  const map = new Map<number, MemberSuggestionItem>();
+function mergeDeduplicatedById<T extends { id: number }>(
+  existing: readonly T[],
+  incoming: readonly T[],
+): T[] {
+  const map = new Map<number, T>();
   for (const item of existing) map.set(item.id, item);
   for (const item of incoming) map.set(item.id, item);
   return [...map.values()];
@@ -119,12 +128,16 @@ export function SuggestionsClient({
   member,
   catalog,
   initialIngredientName = '',
+  initialListTab = 'catalog',
 }: Props) {
   const cs = m.catalogSuggestions;
+  const qs = m.quantitySuggestions;
   const uid = useId();
-  const nextPath = initialIngredientName
-    ? `/${locale}/suggestions?ingredient=${encodeURIComponent(initialIngredientName)}`
-    : `/${locale}/suggestions`;
+  const nextPairs: string[] = [];
+  if (initialIngredientName) nextPairs.push(`ingredient=${encodeURIComponent(initialIngredientName)}`);
+  if (initialListTab === 'quantity') nextPairs.push('tab=quantity');
+  const nextPath =
+    nextPairs.length > 0 ? `/${locale}/suggestions?${nextPairs.join('&')}` : `/${locale}/suggestions`;
   const loginHref = `/${locale}/login?next=${encodeURIComponent(nextPath)}`;
 
   // Notice & focus refs (seq đảm bảo focus và vùng live chạy lại cả khi hai 201 liên tiếp cùng chuỗi)
@@ -155,10 +168,13 @@ export function SuggestionsClient({
   const [removedUnitIds, setRemovedUnitIds] = useState<ReadonlySet<string>>(() => new Set());
 
   // List state
+  const [activeListTab, setActiveListTab] = useState<'catalog' | 'quantity'>(initialListTab);
   const [items, setItems] = useState<MemberSuggestionItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
-  const [loadingInitial, setLoadingInitial] = useState(Boolean(member));
+  const [loadingInitial, setLoadingInitial] = useState(
+    Boolean(member && initialListTab === 'catalog'),
+  );
   const [loadingMore, setLoadingMore] = useState(false);
   const [listError, setListError] = useState<FormAlert | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<FormAlert | null>(null);
@@ -166,6 +182,35 @@ export function SuggestionsClient({
 
   const listControllerRef = useRef<AbortController | null>(null);
   const listGenRef = useRef(0);
+  const catalogLoadedRef = useRef(false);
+  const catalogDirtyRef = useRef(false);
+  const catalogPendingMoreCursorRef = useRef<string | null>(null);
+  const [catalogHasLoaded, setCatalogHasLoaded] = useState(false);
+
+  const [qtyItems, setQtyItems] = useState<MyQuantitySuggestionItem[]>([]);
+  const [qtyNextCursor, setQtyNextCursor] = useState<string | null>(null);
+  const [qtyHasMore, setQtyHasMore] = useState(false);
+  const [qtyLoadingInitial, setQtyLoadingInitial] = useState(
+    Boolean(member && initialListTab === 'quantity'),
+  );
+  const [qtyLoadingMore, setQtyLoadingMore] = useState(false);
+  const [qtyListError, setQtyListError] = useState<QuantityListAlert | null>(null);
+  const [qtyLoadMoreError, setQtyLoadMoreError] = useState<QuantityListAlert | null>(null);
+  const qtyControllerRef = useRef<AbortController | null>(null);
+  const qtyGenRef = useRef(0);
+  const qtyLoadedRef = useRef(false);
+  const qtyDirtyRef = useRef(false);
+  const qtyPendingMoreCursorRef = useRef<string | null>(null);
+  const [qtyHasLoaded, setQtyHasLoaded] = useState(false);
+  const activeListTabRef = useRef(activeListTab);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => setNowMs(Date.now()), 0);
@@ -272,16 +317,19 @@ export function SuggestionsClient({
 
   const loadList = useCallback(
     async (cursor?: string | null) => {
-      if (!member) return;
+      if (!member || !mountedRef.current) return;
       listControllerRef.current?.abort();
       const abort = new AbortController();
       listControllerRef.current = abort;
       const gen = ++listGenRef.current;
 
       if (cursor) {
+        catalogPendingMoreCursorRef.current = cursor;
         setLoadingMore(true);
         setLoadMoreError(null);
       } else {
+        catalogDirtyRef.current = true;
+        catalogPendingMoreCursorRef.current = null;
         setLoadingInitial(true);
         setListError(null);
         setLoadMoreError(null);
@@ -289,12 +337,24 @@ export function SuggestionsClient({
 
       try {
         const page = await listMySuggestions({ cursor, signal: abort.signal }, locale);
-        if (gen !== listGenRef.current || abort.signal.aborted) return;
-        setItems((prev) => (cursor ? mergeDeduplicatedSuggestions(prev, page.items) : page.items));
+        if (!mountedRef.current || gen !== listGenRef.current || abort.signal.aborted) return;
+        catalogLoadedRef.current = true;
+        setCatalogHasLoaded(true);
+        if (cursor) {
+          catalogPendingMoreCursorRef.current = null;
+        } else {
+          catalogDirtyRef.current = false;
+        }
+        setItems((prev) => (cursor ? mergeDeduplicatedById(prev, page.items) : page.items));
         setNextCursor(page.nextCursor);
         setHasMore(page.hasMore);
       } catch (err) {
-        if (gen !== listGenRef.current || abort.signal.aborted) return;
+        if (!mountedRef.current || gen !== listGenRef.current || abort.signal.aborted) return;
+        if (cursor) {
+          catalogPendingMoreCursorRef.current = null;
+        } else {
+          catalogDirtyRef.current = false;
+        }
         const alert: FormAlert =
           err instanceof MemberApiError && err.status === 401
             ? { message: cs.errors.unauthorized, loginRequired: true }
@@ -305,7 +365,7 @@ export function SuggestionsClient({
           setListError(alert);
         }
       } finally {
-        if (gen === listGenRef.current) {
+        if (mountedRef.current && gen === listGenRef.current && !abort.signal.aborted) {
           setLoadingInitial(false);
           setLoadingMore(false);
         }
@@ -314,14 +374,125 @@ export function SuggestionsClient({
     [member, locale, cs.errors.unauthorized, cs.list.loadError],
   );
 
+  const loadQtyList = useCallback(
+    async (cursor?: string | null) => {
+      if (!member || !mountedRef.current) return;
+      qtyControllerRef.current?.abort();
+      const abort = new AbortController();
+      qtyControllerRef.current = abort;
+      const gen = ++qtyGenRef.current;
+
+      if (cursor) {
+        qtyPendingMoreCursorRef.current = cursor;
+        setQtyLoadingMore(true);
+        setQtyLoadMoreError(null);
+      } else {
+        qtyDirtyRef.current = true;
+        qtyPendingMoreCursorRef.current = null;
+        setQtyLoadingInitial(true);
+        setQtyListError(null);
+        setQtyLoadMoreError(null);
+      }
+
+      try {
+        const page = await listMyQuantitySuggestions({ cursor, signal: abort.signal }, locale);
+        if (!mountedRef.current || gen !== qtyGenRef.current || abort.signal.aborted) return;
+        qtyLoadedRef.current = true;
+        setQtyHasLoaded(true);
+        if (cursor) {
+          qtyPendingMoreCursorRef.current = null;
+        } else {
+          qtyDirtyRef.current = false;
+        }
+        setQtyItems((prev) => (cursor ? mergeDeduplicatedById(prev, page.items) : page.items));
+        setQtyNextCursor(page.nextCursor);
+        setQtyHasMore(page.hasMore);
+      } catch (err) {
+        if (!mountedRef.current || gen !== qtyGenRef.current || abort.signal.aborted) return;
+        if (cursor) {
+          qtyPendingMoreCursorRef.current = null;
+        } else {
+          qtyDirtyRef.current = false;
+        }
+        const alert: QuantityListAlert =
+          err instanceof MemberApiError && err.status === 401
+            ? { message: cs.errors.unauthorized, loginRequired: true }
+            : { message: qs.myList.loadError, canRetry: true };
+        if (cursor) {
+          setQtyLoadMoreError(alert);
+        } else {
+          setQtyListError(alert);
+        }
+      } finally {
+        if (mountedRef.current && gen === qtyGenRef.current && !abort.signal.aborted) {
+          setQtyLoadingInitial(false);
+          setQtyLoadingMore(false);
+        }
+      }
+    },
+    [member, locale, cs.errors.unauthorized, qs.myList.loadError],
+  );
+
   useEffect(() => {
     if (!member) return;
-    const timer = setTimeout(() => void loadList(), 0);
+    if (activeListTab === 'catalog') {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      if (!catalogLoadedRef.current || catalogDirtyRef.current) {
+        timer = setTimeout(() => void loadList(), 0);
+      } else if (catalogPendingMoreCursorRef.current) {
+        const pendingCursor = catalogPendingMoreCursorRef.current;
+        timer = setTimeout(() => void loadList(pendingCursor), 0);
+      }
+      return () => {
+        if (timer !== undefined) clearTimeout(timer);
+        listControllerRef.current?.abort();
+      };
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (!qtyLoadedRef.current || qtyDirtyRef.current) {
+      timer = setTimeout(() => void loadQtyList(), 0);
+    } else if (qtyPendingMoreCursorRef.current) {
+      const pendingCursor = qtyPendingMoreCursorRef.current;
+      timer = setTimeout(() => void loadQtyList(pendingCursor), 0);
+    }
     return () => {
-      clearTimeout(timer);
-      listControllerRef.current?.abort();
+      if (timer !== undefined) clearTimeout(timer);
+      qtyControllerRef.current?.abort();
     };
-  }, [member, loadList]);
+  }, [member, activeListTab, loadList, loadQtyList]);
+
+  function selectListTab(nextTab: 'catalog' | 'quantity') {
+    if (nextTab === activeListTabRef.current) return;
+    activeListTabRef.current = nextTab;
+    if (nextTab === 'quantity') {
+      if (!qtyLoadedRef.current || qtyDirtyRef.current) {
+        setQtyLoadingInitial(true);
+        setQtyListError(null);
+      } else if (qtyPendingMoreCursorRef.current) {
+        setQtyLoadingMore(true);
+        setQtyLoadMoreError(null);
+      }
+    } else {
+      if (!catalogLoadedRef.current || catalogDirtyRef.current) {
+        setLoadingInitial(true);
+        setListError(null);
+      } else if (catalogPendingMoreCursorRef.current) {
+        setLoadingMore(true);
+        setLoadMoreError(null);
+      }
+    }
+    setActiveListTab(nextTab);
+  }
+
+  async function refreshCatalogAfterSubmit() {
+    if (!mountedRef.current) return;
+    catalogPendingMoreCursorRef.current = null;
+    if (activeListTabRef.current === 'catalog') {
+      await loadList();
+    } else {
+      catalogDirtyRef.current = true;
+    }
+  }
 
   const newMaxLen = MAX_INGREDIENT_SUGGESTION_LENGTH;
   const renameMaxLen = maxSuggestionLengthForKind(renameKind);
@@ -358,18 +529,20 @@ export function SuggestionsClient({
         { nameVi: checkVi.collapsed, nameEn: checkEn.collapsed },
         locale,
       );
+      if (!mountedRef.current) return;
       showReceipt(result.created);
       setNameVi('');
       setNameEn('');
       setNameViError(undefined);
       setNameEnError(undefined);
       setNewFormAlert(null);
-      await loadList();
+      await refreshCatalogAfterSubmit();
     } catch (err) {
+      if (!mountedRef.current) return;
       setNewFormAlert(mapMemberErrorToAlert(err, { targetKind: 'new_ingredient' }));
     } finally {
       newBusyRef.current = false;
-      setNewPending(false);
+      if (mountedRef.current) setNewPending(false);
     }
   }
 
@@ -422,20 +595,22 @@ export function SuggestionsClient({
         },
         locale,
       );
+      if (!mountedRef.current) return;
       showReceipt(result.created);
       setSelectedTargetId('');
       setRenameValue('');
       setRenameTargetError(undefined);
       setRenameValueError(undefined);
       setRenameFormAlert(null);
-      await loadList();
+      await refreshCatalogAfterSubmit();
     } catch (err) {
+      if (!mountedRef.current) return;
       setRenameFormAlert(
         mapMemberErrorToAlert(err, { targetKind: renameKind, targetId: selectedTarget.id }),
       );
     } finally {
       renameBusyRef.current = false;
-      setRenamePending(false);
+      if (mountedRef.current) setRenamePending(false);
     }
   }
 
@@ -466,7 +641,7 @@ export function SuggestionsClient({
   }
 
   function handleRetryNew() {
-    if (newBusyRef.current) return;
+    if (newBusyRef.current || !member) return;
     const collapsedVi = collapseWhitespaceNfc(nameVi);
     const collapsedEn = collapseWhitespaceNfc(nameEn);
     if (!collapsedVi || !collapsedEn) return;
@@ -475,20 +650,24 @@ export function SuggestionsClient({
     setNewFormAlert(null);
     void submitNewIngredientSuggestion({ nameVi: collapsedVi, nameEn: collapsedEn }, locale)
       .then(async (res) => {
+        if (!mountedRef.current) return;
         showReceipt(res.created);
         setNameVi('');
         setNameEn('');
-        await loadList();
+        await refreshCatalogAfterSubmit();
       })
-      .catch((err) => setNewFormAlert(mapMemberErrorToAlert(err, { targetKind: 'new_ingredient' })))
+      .catch((err) => {
+        if (!mountedRef.current) return;
+        setNewFormAlert(mapMemberErrorToAlert(err, { targetKind: 'new_ingredient' }));
+      })
       .finally(() => {
         newBusyRef.current = false;
-        setNewPending(false);
+        if (mountedRef.current) setNewPending(false);
       });
   }
 
   function handleRetryRename() {
-    if (renameBusyRef.current || !selectedTarget) return;
+    if (renameBusyRef.current || !member || !selectedTarget) return;
     const collapsed = collapseWhitespaceNfc(renameValue);
     if (!collapsed) return;
     renameBusyRef.current = true;
@@ -504,22 +683,24 @@ export function SuggestionsClient({
       locale,
     )
       .then(async (res) => {
+        if (!mountedRef.current) return;
         showReceipt(res.created);
         setSelectedTargetId('');
         setRenameValue('');
-        await loadList();
+        await refreshCatalogAfterSubmit();
       })
-      .catch((err) =>
+      .catch((err) => {
+        if (!mountedRef.current) return;
         setRenameFormAlert(
           mapMemberErrorToAlert(err, {
             targetKind: renameKind,
             targetId: selectedTarget.id,
           }),
-        ),
-      )
+        );
+      })
       .finally(() => {
         renameBusyRef.current = false;
-        setRenamePending(false);
+        if (mountedRef.current) setRenamePending(false);
       });
   }
 
@@ -565,11 +746,20 @@ export function SuggestionsClient({
 
   return (
     <section className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-6">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="!m-0 font-display text-[28px] leading-[34px] font-extrabold text-black md:text-[38px] md:leading-[46px]">
-          {cs.heading}
-        </h1>
-        <p className="!m-0 font-body text-base leading-6 text-ink-muted">{cs.subtitle}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="!m-0 font-display text-[28px] leading-[34px] font-extrabold text-black md:text-[38px] md:leading-[46px]">
+            {cs.heading}
+          </h1>
+          <p className="!m-0 font-body text-base leading-6 text-ink-muted">{cs.subtitle}</p>
+        </div>
+        <Link
+          href={`/${locale}/suggestions/incoming`}
+          data-testid="suggestions-incoming-link"
+          className="inline-flex min-h-11 items-center rounded-nb border-3 border-black bg-white px-4 py-2 font-mono text-xs font-bold text-black no-underline shadow-nb-sm hover:bg-yellow"
+        >
+          {qs.tabs.openIncomingLink}
+        </Link>
       </div>
 
       <div
@@ -865,162 +1055,240 @@ export function SuggestionsClient({
       </div>
 
       <section aria-labelledby={`${uid}-list-heading`} className="flex min-w-0 flex-col gap-4">
-        <h2
-          id={`${uid}-list-heading`}
-          className="!m-0 font-display text-[22px] leading-[28px] font-bold text-black"
-        >
-          {cs.list.title}
-        </h2>
-
-        {loadingInitial && (
-          <Card aria-busy="true" className="flex flex-col gap-3 p-4">
-            <p className="!m-0 font-mono text-sm text-ink-muted">{cs.list.loading}</p>
-            <div className="h-14 rounded-nb border-2 border-ink/30 bg-paper motion-safe:animate-pulse" />
-            <div className="h-14 rounded-nb border-2 border-ink/30 bg-paper motion-safe:animate-pulse" />
-          </Card>
-        )}
-
-        {listError && (
-          <SuggestionAlertBox
-            alert={listError}
-            locale={locale}
-            cs={cs}
-            ingredientById={ingredientById}
-            loginHref={loginHref}
-            onRetry={() => void loadList()}
-          />
-        )}
-
-        {!loadingInitial && !listError && items.length === 0 && (
-          <Card className="p-5">
-            <p className="!m-0 text-base text-ink-muted">{cs.list.empty}</p>
-          </Card>
-        )}
-
-        {items.length > 0 && (
-          <ul
-            data-testid="my-suggestions-list"
-            className="!m-0 grid min-w-0 list-none grid-cols-1 gap-4 !p-0"
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2
+            id={`${uid}-list-heading`}
+            className="!m-0 font-display text-[22px] leading-[28px] font-bold text-black"
           >
-            {items.map((item) => {
-              const targetLabel = resolveItemTargetLabel(item);
-              const statusTone =
-                item.status === 'accepted'
-                  ? 'bg-green'
-                  : item.status === 'open'
-                    ? 'bg-yellow'
-                    : item.status === 'rejected'
-                      ? 'bg-error-bg border-red'
-                      : 'bg-paper';
-
+            {cs.list.title}
+          </h2>
+          <div role="tablist" aria-label={qs.tabs.listTabsLabel} className="flex flex-wrap gap-2">
+            {(['catalog', 'quantity'] as const).map((tabKey, idx) => {
+              const selected = activeListTab === tabKey;
               return (
-                <li key={item.id} className="min-w-0">
-                  <Card className="flex min-w-0 flex-col gap-2.5 p-4 shadow-nb wrap-anywhere">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center rounded-nb border-2 border-black bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-black">
-                          {cs.list.kinds[item.kind]}
-                        </span>
-                        <span
-                          className={`inline-flex items-center rounded-nb border-2 border-black px-2.5 py-0.5 font-mono text-xs font-bold text-black ${statusTone}`}
-                        >
-                          {cs.list.statuses[item.status]}
-                        </span>
-                      </div>
-                      <time
-                        dateTime={item.createdAt}
-                        className="font-mono text-xs text-ink-muted"
-                      >
-                        {formatSuggestionRelativeTime(item.createdAt, locale, nowMs)}
-                      </time>
-                    </div>
-
-                    {item.kind === 'new_ingredient' ? (
-                      <div className="flex flex-col gap-1 text-base font-bold text-black">
-                        <p className="!m-0 wrap-anywhere">
-                          {cs.list.proposedVi} {item.proposedValue}
-                        </p>
-                        {item.proposedValueEn && (
-                          <p className="!m-0 text-sm font-medium text-ink-muted wrap-anywhere">
-                            {cs.list.proposedEn} {item.proposedValueEn}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="flex flex-col gap-1 text-black">
-                        {targetLabel && (
-                          <p className="!m-0 text-sm text-ink-muted wrap-anywhere">
-                            {cs.list.targetLabel} {targetLabel}
-                          </p>
-                        )}
-                        <p className="!m-0 text-base font-bold wrap-anywhere">
-                          {item.proposedValue}
-                          {item.lang && (
-                            <span className="ml-2 font-mono text-xs font-normal text-ink-muted">
-                              ({formatMessage(cs.list.langBadge, { lang: item.lang.toUpperCase() })})
-                            </span>
-                          )}
-                        </p>
-                      </div>
-                    )}
-
-                    {item.status === 'accepted' && item.approvedValue && (
-                      <p className="!m-0 rounded-nb border-2 border-black bg-green/30 px-3 py-2 text-sm text-black wrap-anywhere">
-                        <strong>{cs.list.approvedLabel}</strong> {item.approvedValue}
-                      </p>
-                    )}
-
-                    {item.status === 'rejected' && item.decisionNote && (
-                      <p className="!m-0 rounded-nb border-2 border-red bg-error-bg px-3 py-2 text-sm text-black wrap-anywhere">
-                        <strong>{cs.list.decisionNoteLabel}</strong> {item.decisionNote}
-                      </p>
-                    )}
-
-                    {item.status === 'obsolete' && (
-                      <div className="flex flex-col gap-2 rounded-nb border-2 border-black bg-paper px-3 py-2.5 text-sm text-ink">
-                        <p className="!m-0 wrap-anywhere">{cs.list.obsoleteExplanation}</p>
-                        <div>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={() => handleResubmit(item)}
-                            className="px-4 py-2 text-xs"
-                          >
-                            {cs.list.resubmit}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </Card>
-                </li>
+                <button
+                  key={tabKey}
+                  type="button"
+                  role="tab"
+                  id={`${uid}-tab-${tabKey}`}
+                  aria-selected={selected}
+                  aria-controls={`${uid}-panel-${tabKey}`}
+                  tabIndex={selected ? 0 : -1}
+                  data-testid={`suggestions-list-tab-${tabKey}`}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'ArrowRight' ||
+                      e.key === 'ArrowLeft' ||
+                      e.key === 'Home' ||
+                      e.key === 'End'
+                    ) {
+                      e.preventDefault();
+                      const nextIdx =
+                        e.key === 'Home'
+                          ? 0
+                          : e.key === 'End'
+                            ? 1
+                            : (idx + 1) % 2;
+                      const nextTab = nextIdx === 0 ? 'catalog' : 'quantity';
+                      selectListTab(nextTab);
+                      const tabs = e.currentTarget.parentElement?.querySelectorAll('button');
+                      (tabs?.[nextIdx] as HTMLButtonElement | undefined)?.focus();
+                    }
+                  }}
+                  onClick={() => selectListTab(tabKey)}
+                  className={`inline-flex min-h-11 cursor-pointer items-center rounded-nb border-3 border-black px-4 py-2 font-mono text-xs font-bold text-black shadow-nb-sm ${
+                    selected ? 'bg-yellow' : 'bg-white hover:bg-paper'
+                  }`}
+                >
+                  {selected ? `✓ ${qs.tabs[tabKey]}` : qs.tabs[tabKey]}
+                </button>
               );
             })}
-          </ul>
-        )}
+          </div>
+        </div>
 
-        {loadMoreError && (
-          <SuggestionAlertBox
-            alert={loadMoreError}
-            locale={locale}
-            cs={cs}
-            ingredientById={ingredientById}
-            loginHref={loginHref}
-            onRetry={() => void loadList(nextCursor)}
-          />
-        )}
+        {activeListTab === 'quantity' ? (
+          <div
+            role="tabpanel"
+            id={`${uid}-panel-quantity`}
+            aria-labelledby={`${uid}-tab-quantity`}
+            className="min-w-0"
+          >
+            <MyQuantitySuggestionsTab
+              locale={locale}
+              m={m}
+              items={qtyItems}
+              loadingInitial={qtyLoadingInitial}
+              hasLoaded={qtyHasLoaded}
+              loadingMore={qtyLoadingMore}
+              hasMore={qtyHasMore}
+              nextCursor={qtyNextCursor}
+              listError={qtyListError}
+              loadMoreError={qtyLoadMoreError}
+              loginHref={loginHref}
+              nowMs={nowMs}
+              onRetryInitial={() => void loadQtyList()}
+              onLoadMore={(c) => void loadQtyList(c)}
+            />
+          </div>
+        ) : (
+          <div
+            role="tabpanel"
+            id={`${uid}-panel-catalog`}
+            aria-labelledby={`${uid}-tab-catalog`}
+            className="flex min-w-0 flex-col gap-4"
+          >
+            {(loadingInitial || (!catalogHasLoaded && !listError)) && (
+              <Card aria-busy="true" className="flex flex-col gap-3 p-4">
+                <p className="!m-0 font-mono text-sm text-ink-muted">{cs.list.loading}</p>
+                <div className="h-14 rounded-nb border-2 border-ink/30 bg-paper motion-safe:animate-pulse" />
+                <div className="h-14 rounded-nb border-2 border-ink/30 bg-paper motion-safe:animate-pulse" />
+              </Card>
+            )}
 
-        {hasMore && nextCursor && (
-          <div>
-            <Button
-              type="button"
-              variant="secondary"
-              aria-disabled={loadingMore}
-              onClick={() => {
-                if (!loadingMore) void loadList(nextCursor);
-              }}
-            >
-              {loadingMore ? cs.list.loadingMore : cs.list.loadMore}
-            </Button>
+            {listError && (
+              <SuggestionAlertBox
+                alert={listError}
+                locale={locale}
+                cs={cs}
+                ingredientById={ingredientById}
+                loginHref={loginHref}
+                onRetry={() => void loadList()}
+              />
+            )}
+
+            {catalogHasLoaded && !loadingInitial && !listError && items.length === 0 && (
+              <Card className="p-5">
+                <p className="!m-0 text-base text-ink-muted">{cs.list.empty}</p>
+              </Card>
+            )}
+
+            {items.length > 0 && (
+              <ul
+                data-testid="my-suggestions-list"
+                className="!m-0 grid min-w-0 list-none grid-cols-1 gap-4 !p-0"
+              >
+                {items.map((item) => {
+                  const targetLabel = resolveItemTargetLabel(item);
+                  const statusTone =
+                    item.status === 'accepted'
+                      ? 'bg-green'
+                      : item.status === 'open'
+                        ? 'bg-yellow'
+                        : item.status === 'rejected'
+                          ? 'bg-error-bg border-red'
+                          : 'bg-paper';
+
+                  return (
+                    <li key={item.id} className="min-w-0">
+                      <Card className="flex min-w-0 flex-col gap-2.5 p-4 shadow-nb wrap-anywhere">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center rounded-nb border-2 border-black bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-black">
+                              {cs.list.kinds[item.kind]}
+                            </span>
+                            <span
+                              className={`inline-flex items-center rounded-nb border-2 border-black px-2.5 py-0.5 font-mono text-xs font-bold text-black ${statusTone}`}
+                            >
+                              {cs.list.statuses[item.status]}
+                            </span>
+                          </div>
+                          <time
+                            dateTime={item.createdAt}
+                            className="font-mono text-xs text-ink-muted"
+                          >
+                            {formatSuggestionRelativeTime(item.createdAt, locale, nowMs)}
+                          </time>
+                        </div>
+
+                        {item.kind === 'new_ingredient' ? (
+                          <div className="flex flex-col gap-1 text-base font-bold text-black">
+                            <p className="!m-0 wrap-anywhere">
+                              {cs.list.proposedVi} {item.proposedValue}
+                            </p>
+                            {item.proposedValueEn && (
+                              <p className="!m-0 text-sm font-medium text-ink-muted wrap-anywhere">
+                                {cs.list.proposedEn} {item.proposedValueEn}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-1 text-black">
+                            {targetLabel && (
+                              <p className="!m-0 text-sm text-ink-muted wrap-anywhere">
+                                {cs.list.targetLabel} {targetLabel}
+                              </p>
+                            )}
+                            <p className="!m-0 text-base font-bold wrap-anywhere">
+                              {item.proposedValue}
+                              {item.lang && (
+                                <span className="ml-2 font-mono text-xs font-normal text-ink-muted">
+                                  ({formatMessage(cs.list.langBadge, { lang: item.lang.toUpperCase() })})
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                        )}
+
+                        {item.status === 'accepted' && item.approvedValue && (
+                          <p className="!m-0 rounded-nb border-2 border-black bg-green/30 px-3 py-2 text-sm text-black wrap-anywhere">
+                            <strong>{cs.list.approvedLabel}</strong> {item.approvedValue}
+                          </p>
+                        )}
+
+                        {item.status === 'rejected' && item.decisionNote && (
+                          <p className="!m-0 rounded-nb border-2 border-red bg-error-bg px-3 py-2 text-sm text-black wrap-anywhere">
+                            <strong>{cs.list.decisionNoteLabel}</strong> {item.decisionNote}
+                          </p>
+                        )}
+
+                        {item.status === 'obsolete' && (
+                          <div className="flex flex-col gap-2 rounded-nb border-2 border-black bg-paper px-3 py-2.5 text-sm text-ink">
+                            <p className="!m-0 wrap-anywhere">{cs.list.obsoleteExplanation}</p>
+                            <div>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => handleResubmit(item)}
+                                className="px-4 py-2 text-xs"
+                              >
+                                {cs.list.resubmit}
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </Card>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {loadMoreError && (
+              <SuggestionAlertBox
+                alert={loadMoreError}
+                locale={locale}
+                cs={cs}
+                ingredientById={ingredientById}
+                loginHref={loginHref}
+                onRetry={() => void loadList(nextCursor)}
+              />
+            )}
+
+            {hasMore && nextCursor && (
+              <div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-disabled={loadingMore}
+                  onClick={() => {
+                    if (!loadingMore) void loadList(nextCursor);
+                  }}
+                >
+                  {loadingMore ? cs.list.loadingMore : cs.list.loadMore}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </section>

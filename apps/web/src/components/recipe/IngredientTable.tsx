@@ -1,4 +1,4 @@
-import type { Locale, Messages } from '@/lib/i18n';
+import { formatMessage, type Locale, type Messages } from '@/lib/i18n';
 import {
   pickLocalizedName,
   sortByPosition,
@@ -11,6 +11,7 @@ type Props = {
   m: Messages;
   ingredients: readonly RecipeIngredientLine[];
   missingIdSet: ReadonlySet<string> | null;
+  onSuggestLine?: (line: RecipeIngredientLine) => void;
 };
 
 type RowStatus = 'have' | 'missing' | 'optional';
@@ -30,9 +31,11 @@ export function IngredientTable({
   m,
   ingredients,
   missingIdSet,
+  onSuggestLine,
 }: Props) {
   const ordered = sortByPosition(ingredients);
   const hasMatching = missingIdSet !== null;
+  const hasSuggest = Boolean(onSuggestLine);
   const countLabel =
     ordered.length === 1
       ? m.recipe.ingredientsCountOne
@@ -60,13 +63,16 @@ export function IngredientTable({
             'hidden border-b-2 border-black bg-paper px-4 py-2.5 font-mono text-xs leading-4 font-bold tracking-[0.02em] text-ink-muted uppercase sm:grid sm:items-center sm:gap-3',
             hasMatching
               ? 'sm:grid-cols-[minmax(0,1fr)_9.5rem_6.5rem_7.25rem] lg:grid-cols-[minmax(0,1fr)_6.5rem_5.25rem_6rem] xl:grid-cols-[minmax(0,1fr)_9.5rem_6.5rem_7.25rem]'
-              : 'sm:grid-cols-[minmax(0,1fr)_10.5rem_auto]',
+              : hasSuggest
+                ? 'sm:grid-cols-[minmax(0,1fr)_9rem_auto_auto]'
+                : 'sm:grid-cols-[minmax(0,1fr)_10.5rem_auto]',
           ].join(' ')}
         >
           <span>{m.recipe.colIngredient}</span>
           <span>{m.recipe.colAmount}</span>
           <span>{m.recipe.colRole}</span>
           {hasMatching && <span>{m.recipe.colStatus}</span>}
+          {!hasMatching && hasSuggest && <span>{m.quantitySuggestions.colAction}</span>}
         </div>
 
         <ul
@@ -91,7 +97,9 @@ export function IngredientTable({
                   'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3',
                   hasMatching
                     ? 'sm:grid-cols-[minmax(0,1fr)_9.5rem_6.5rem_7.25rem] lg:grid-cols-[minmax(0,1fr)_6.5rem_5.25rem_6rem] xl:grid-cols-[minmax(0,1fr)_9.5rem_6.5rem_7.25rem]'
-                    : 'sm:grid-cols-[minmax(0,1fr)_10.5rem_auto]',
+                    : hasSuggest
+                      ? 'sm:grid-cols-[minmax(0,1fr)_9rem_auto_auto]'
+                      : 'sm:grid-cols-[minmax(0,1fr)_10.5rem_auto]',
                 ].join(' ')}
               >
                 <span className="col-start-1 row-start-1 min-w-0 text-base leading-snug font-bold break-words text-ink">
@@ -156,6 +164,21 @@ export function IngredientTable({
                       </span>
                     )}
                   </span>
+                )}
+                {onSuggestLine && (
+                  <div className="col-span-2 row-start-3 justify-self-start pt-1 sm:col-span-1 sm:col-start-4 sm:row-start-1 sm:justify-self-end sm:pt-0">
+                    <button
+                      type="button"
+                      data-testid={`suggest-quantity-line-${line.position}`}
+                      aria-label={formatMessage(m.quantitySuggestions.suggestLineAria, {
+                        ingredient: ingredientLabel,
+                      })}
+                      onClick={() => onSuggestLine(line)}
+                      className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-nb border-2 border-black bg-white px-3 py-1.5 font-mono text-xs font-bold text-black shadow-nb-sm transition-[transform,box-shadow] duration-(--dur) ease-(--ease) hover:bg-yellow motion-reduce:transition-none"
+                    >
+                      {m.quantitySuggestions.suggestLineButton}
+                    </button>
+                  </div>
                 )}
               </li>
             );
