@@ -12,7 +12,7 @@
     "check:i18n": "node ../../scripts/check-ui-strings.mjs"
   },
   "dependencies": {
-    "next": "^16.5.2",
+    "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
